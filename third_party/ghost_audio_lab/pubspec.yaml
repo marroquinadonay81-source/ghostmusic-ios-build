@@ -1,0 +1,19 @@
+name: ghost_audio_lab
+description: GhostMusic - Audio Lab de Android (ecualizador de 10 bandas, bajos, sonido 3D, volumen extra y normalizador) sobre la sesión de audio del reproductor.
+version: 0.1.0
+publish_to: 'none'
+
+environment:
+  sdk: ^3.6.0
+  flutter: ">=3.27.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: gm.lab
+        pluginClass: GhostAudioLabPlugin

@@ -45,7 +45,7 @@ dependencies:
     path: third_party/just_audio
   # Android: Audio Lab (ecualizador 10 bandas, bajos, 3D, volumen, normalizar).
   ghost_audio_lab:
-    path: ../ghost_audio_lab
+    path: third_party/ghost_audio_lab
   path_provider: ^2.1.5
   ffi: any
   path: ^1.9.1
