@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=GhostMusic
+Comment=Reproductor y gestor musical
+Exec=ghost-music %u
+Icon=com.ghost.ghost_music
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+StartupWMClass=com.ghost.ghost_music
+MimeType=x-scheme-handler/ghostmusic;text/csv;text/comma-separated-values;application/csv;

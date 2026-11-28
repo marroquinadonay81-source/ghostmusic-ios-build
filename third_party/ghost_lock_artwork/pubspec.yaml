@@ -1,0 +1,18 @@
+name: ghost_lock_artwork
+description: GhostMusic - portada animada en la pantalla de bloqueo del iPhone (iOS 26+).
+version: 0.1.0
+publish_to: 'none'
+
+environment:
+  sdk: ^3.6.0
+  flutter: ">=3.27.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      ios:
+        pluginClass: GhostLockArtworkPlugin

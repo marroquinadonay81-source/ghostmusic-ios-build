@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_player_name">GhostMusic</string>
+    <string name="widget_description">GhostMusic: canción actual y controles</string>
+    <string name="widget_artwork_description">Portada de la canción</string>
+    <string name="widget_previous">Anterior</string>
+    <string name="widget_play_pause">Reproducir o pausar</string>
+    <string name="widget_next">Siguiente</string>
+    <string name="widget_repeat">Repetir</string>
+    <string name="widget_repeat_all">Repetir cola</string>
+    <string name="widget_repeat_one">Repetir canción</string>
+    <string name="widget_favorite">Favoritos</string>
+    <string name="widget_queue_title">Cola de reproducción</string>
+    <string name="widget_queue_empty">No hay canciones en la cola</string>
+</resources>

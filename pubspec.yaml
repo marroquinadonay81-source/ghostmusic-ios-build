@@ -1,0 +1,264 @@
+name: ghost_music
+description: "Cross-platform music player, downloader, and local library manager."
+# The following line prevents the package from being accidentally published to
+# pub.dev using `flutter pub publish`. This is preferred for private packages.
+publish_to: 'none' # Remove this line if you wish to publish to pub.dev
+
+# The following defines the version and build number for your application.
+# A version number is three numbers separated by dots, like 1.2.43
+# followed by an optional build number separated by a +.
+# Both the version and the builder number may be overridden in flutter
+# build by specifying --build-name and --build-number, respectively.
+# In Android, build-name is used as versionName while build-number used as versionCode.
+# Read more about Android versioning at https://developer.android.com/studio/publish/versioning
+# In iOS, build-name is used as CFBundleShortVersionString while build-number is used as CFBundleVersion.
+# Read more about iOS versioning at
+# https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
+# In Windows, build-name is used as the major, minor, and patch parts
+# of the product and file versions while build-number is used as the build suffix.
+version: 1.6.0+160
+
+environment:
+  sdk: ^3.12.0
+  flutter: ">=3.47.9"
+
+# Dependencies specify other packages that your package needs in order to work.
+# To automatically upgrade your package dependencies to the latest versions
+# consider running `flutter pub upgrade --major-versions`. Alternatively,
+# dependencies can be manually updated by changing the version numbers below to
+# the latest version available on pub.dev. To see which dependencies have newer
+# versions available, run `flutter pub outdated`.
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+
+  # The following adds the Cupertino Icons font to your application.
+  # Use with the CupertinoIcons class for iOS style icons.
+  cupertino_icons: ^1.0.8
+  flutter_riverpod: ^3.4.2
+  flutter_cache_manager: ^3.4.2
+  # Local fork of just_audio 0.10.6. The Android implementation installs a
+  # music-safe silence detector; see third_party/just_audio/GHOST.md.
+  just_audio:
+    path: third_party/just_audio
+  # Android: Audio Lab (ecualizador 10 bandas, bajos, 3D, volumen, normalizar).
+  ghost_audio_lab:
+    path: ../ghost_audio_lab
+  path_provider: ^2.1.5
+  ffi: any
+  path: ^1.9.1
+  sqflite: ^2.4.3
+  sqflite_common_ffi: ^2.4.2
+  shared_preferences: ^2.5.5
+  romanize: ^0.0.3
+  # The compact dictionary loader uses kuromoji's private tokenizer/dictionary
+  # APIs. Keep this exact until that adapter is migrated to a public contract.
+  kuromoji: 1.0.5
+  crypto: ^3.0.7
+  image: ^4.8.0
+  uuid: ^4.5.3
+  file_picker: ^12.2.0
+  image_picker: ^1.2.4
+  media_kit: ^1.2.6
+  media_kit_video: ^2.0.1
+  media_kit_libs_windows_video: ^1.0.11
+  media_kit_libs_linux: ^1.2.1
+  media_kit_libs_macos_audio: ^1.1.4
+  # Keep Android's video decoder on Media3 1.4.1, the version strictly pinned
+  # by our just_audio silence-skipping fork. Newer video_player_android pulls
+  # Media3 1.5+ and makes the Android build unsatisfiable.
+  video_player: 2.10.1
+  video_player_android: 2.8.7
+  video_player_win: ^3.3.0
+  video_player_platform_interface: 6.9.0
+  audio_metadata_reader: ^1.7.1
+  audio_service: ^0.18.18
+  audio_service_mpris: ^0.2.1
+  smtc_windows: ^1.1.0
+  archive: ^4.0.9
+  csv: ^8.0.0
+  xml: ^6.6.1
+  url_launcher: ^6.3.2
+  app_links: ^7.2.1
+  flutter_inappwebview: 6.1.5
+  # Version 11 requires Android SDK 37/AGP 9, while the latest
+  # flutter_inappwebview Android plugin is not yet compatible with AGP 9.
+  flutter_secure_storage: 10.0.0
+  share_plus: ^13.3.0
+  # Ghost AI: voz (reconocimiento y lectura en voz alta).
+  speech_to_text: '>=7.0.0 <8.0.0'
+  flutter_tts: '>=4.0.0 <5.0.0'
+  piratetok_live:
+    path: third_party/piratetok_live
+  # iPhone: sesión de audio de música (isla dinámica / pantalla de bloqueo).
+  audio_session: any
+  # iPhone (iOS 26+): portada animada en la pantalla de bloqueo.
+  ghost_lock_artwork:
+    path: third_party/ghost_lock_artwork
+
+# smtc_windows 1.1.0 was generated against this exact bridge version and its
+# runtime intentionally rejects a different codegen version.
+dependency_overrides:
+  flutter_rust_bridge: 2.11.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+
+  # The "flutter_lints" package below contains a set of recommended lints to
+  # encourage good coding practices. The lint set provided by the package is
+  # activated in the `analysis_options.yaml` file located at the root of your
+  # package. See that file for information about deactivating specific lint
+  # rules and activating additional ones.
+  flutter_lints: ^6.0.0
+
+# For information on the generic Dart part of this file, see the
+# following page: https://dart.dev/tools/pub/pubspec
+
+# The following section is specific to Flutter packages.
+flutter:
+
+  # The following line ensures that the Material Icons font is
+  # included with your application, so that you can use the icons in
+  # the material Icons class.
+  uses-material-design: true
+
+  # To add assets to your application, add an assets section, like this:
+  assets:
+    - assets/icons/ghost_icon.png
+    - assets/themes/
+    - assets/fonts/Roboto-LICENSE.txt
+    - assets/fonts/Nunito-OFL.txt
+    - assets/fonts/Lora-OFL.txt
+    - assets/fonts/SpaceMono-OFL.txt
+    - assets/fonts/Fredoka-OFL.txt
+    - assets/fonts/aether/OFL-EBGaramond.txt
+    - assets/fonts/aether/OFL-PinyonScript.txt
+    - assets/dictionaries/kuromoji-ipadic.bin.bz2
+    - assets/youtube/po_token.html
+    - assets/youtube/ejs/0.8.0/yt.solver.lib.min.js.b64
+    - assets/youtube/ejs/0.8.0/yt.solver.core.min.js.b64
+
+  shaders:
+    - shaders/liquid_glass_refraction.frag
+
+  fonts:
+    - family: Roboto
+      fonts:
+        - asset: assets/fonts/Roboto-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Roboto-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Roboto-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Roboto-Black.ttf
+          weight: 900
+    - family: Nunito
+      fonts:
+        - asset: assets/fonts/Nunito-Variable.ttf
+    - family: Lora
+      fonts:
+        - asset: assets/fonts/Lora-Variable.ttf
+    - family: Space Mono
+      fonts:
+        - asset: assets/fonts/SpaceMono-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/SpaceMono-Bold.ttf
+          weight: 700
+    - family: Fredoka
+      fonts:
+        - asset: assets/fonts/Fredoka-Variable.ttf
+    - family: Poppins
+      fonts:
+        - asset: assets/fonts/Poppins-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Poppins-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Poppins-Bold.ttf
+          weight: 700
+    - family: Caladea
+      fonts:
+        - asset: assets/fonts/Caladea-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Caladea-Bold.ttf
+          weight: 700
+    - family: EB Garamond
+      fonts:
+        - asset: assets/fonts/aether/EBGaramond.ttf
+        - asset: assets/fonts/aether/EBGaramond-Italic.ttf
+          style: italic
+    - family: Pinyon Script
+      fonts:
+        - asset: assets/fonts/aether/PinyonScript.ttf
+    - family: Montserrat
+      fonts:
+        - asset: assets/fonts/ghost/Montserrat.ttf
+    - family: Oswald
+      fonts:
+        - asset: assets/fonts/ghost/Oswald.ttf
+    - family: Bebas Neue
+      fonts:
+        - asset: assets/fonts/ghost/BebasNeue.ttf
+    - family: Playfair Display
+      fonts:
+        - asset: assets/fonts/ghost/PlayfairDisplay.ttf
+    - family: Comfortaa
+      fonts:
+        - asset: assets/fonts/ghost/Comfortaa.ttf
+    - family: Righteous
+      fonts:
+        - asset: assets/fonts/ghost/Righteous.ttf
+    - family: Orbitron
+      fonts:
+        - asset: assets/fonts/ghost/Orbitron.ttf
+    - family: Press Start 2P
+      fonts:
+        - asset: assets/fonts/ghost/PressStart2P.ttf
+    - family: Bangers
+      fonts:
+        - asset: assets/fonts/ghost/Bangers.ttf
+    - family: Permanent Marker
+      fonts:
+        - asset: assets/fonts/ghost/PermanentMarker.ttf
+    - family: Caveat
+      fonts:
+        - asset: assets/fonts/ghost/Caveat.ttf
+    - family: Dancing Script
+      fonts:
+        - asset: assets/fonts/ghost/DancingScript.ttf
+    - family: Pacifico
+      fonts:
+        - asset: assets/fonts/ghost/Pacifico.ttf
+    - family: Lobster
+      fonts:
+        - asset: assets/fonts/ghost/Lobster.ttf
+
+  # An image asset can refer to one or more resolution-specific "variants", see
+  # https://flutter.dev/to/resolution-aware-images
+
+  # For details regarding adding assets from package dependencies, see
+  # https://flutter.dev/to/asset-from-package
+
+  # To add custom fonts to your application, add a fonts section here,
+  # in this "flutter" section. Each entry in this list should have a
+  # "family" key with the font family name, and a "fonts" key with a
+  # list giving the asset and other descriptors for the font. For
+  # example:
+  # fonts:
+  #   - family: Schyler
+  #     fonts:
+  #       - asset: fonts/Schyler-Regular.ttf
+  #       - asset: fonts/Schyler-Italic.ttf
+  #         style: italic
+  #   - family: Trajan Pro
+  #     fonts:
+  #       - asset: fonts/TrajanPro.ttf
+  #       - asset: fonts/TrajanPro_Bold.ttf
+  #         weight: 700
+  #
+  # For details regarding fonts from package dependencies,
+  # see https://flutter.dev/to/font-from-package

@@ -1,0 +1,438 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../core/constants/app_constants.dart';
+
+/// Una versión con sus mejoras y bugs arreglados.
+class GhostRelease {
+  const GhostRelease({
+    required this.version,
+    required this.date,
+    required this.improvements,
+    required this.fixes,
+  });
+
+  final String version;
+  final String date;
+  final List<String> improvements;
+  final List<String> fixes;
+}
+
+/// Historial de cambios. La primera es la versión actual: al subir la versión
+/// en AppConstants.appVersion se agrega una entrada nueva arriba.
+const List<GhostRelease> ghostReleases = <GhostRelease>[
+  GhostRelease(
+    version: '1.6.0',
+    date: '28 nov 2026',
+    improvements: <String>[
+      'Inicio nuevo estilo BitChord: el logo grande con el botón Recap, '
+          '"Top Picks para ti" con tarjetas altas, "Recientes" en páginas de '
+          '4 canciones, "Encuentra tu mood" y estantes con portadas '
+          'cuadradas.',
+      'Ajustes rehechos desde cero estilo Mochy: "Ajustes" grande con el '
+          'logo, buscador, tarjeta de Recomendado y una burbuja por apartado '
+          'con su color y su dibujo. Cada opción aparece una sola vez.',
+      'En el reproductor, a la par del nombre de la canción sale la calidad '
+          '(OPUS, HIFI, FLAC, HI-RES); al tocarla se abre la información del '
+          'audio.',
+      'Inicio de sesión de Spotify dentro de la app: se abre la página real '
+          'de Spotify, entrás con tu cuenta (correo, Google, Facebook o '
+          'Apple) y ya podés pasar tus playlists. No hace falta Client ID.',
+    ],
+    fixes: <String>[
+      'Portadas borrosas: ahora se pide la portada según el tamaño real de '
+          'la pantalla y se usa una versión más nítida en las tarjetas.',
+      'Ajustes repetidos: el crossfade, el ecualizador, la calidad, las '
+          'portadas animadas, el estilo del reproductor y la fuente ya no '
+          'salen dos veces.',
+      'El inicio de sesión de Spotify ya no falla.',
+    ],
+  ),
+  GhostRelease(
+    version: '1.5.0',
+    date: '28 nov 2026',
+    improvements: <String>[
+      'Dos reproductores nuevos: Prisma (vidrio con los colores de la '
+          'portada) y Lienzo (portada o video de borde a borde). Al tocar '
+          'Letra o deslizar la portada hacia arriba, la carátula sube y '
+          'aparece la letra; Prisma la ilumina línea por línea y Lienzo la '
+          'llena palabra por palabra estilo karaoke.',
+      'Vinilo renovado: la portada cubre todo el disco y al cambiar de '
+          'canción el brazo se levanta, el disco se va y se pone el nuevo.',
+      'Botones editables: cambiá "Me encanta" por Descargar, Agregar a '
+          'playlist, Compartir, Letra, Cola... y elegí el diseño de '
+          'anterior / pausa / siguiente (Ajustes > Botones del reproductor o '
+          'el ícono de ajustes en el reproductor).',
+      'Video o portada animada en todos los reproductores (también '
+          'Constelación). Tocá la pantalla para esconder los controles y ver '
+          'solo el video; otro toque los regresa.',
+      'Tocá la etiqueta de calidad (Hi-Res, FLAC, Opus) en el reproductor '
+          'para ver toda la información del audio.',
+      'En Inicio y Búsqueda la calidad ahora es un ícono pequeño con '
+          'Hi-Res, FLAC u Opus (ya no dice YouTube).',
+      'Letras Verso, Constelaciones y Línea ahora son exclusivas del '
+          'reproductor Constelación.',
+      'Audio Lab (Android): ecualizador de 10 bandas reales con curva que '
+          'se arrastra, preamp, bajos, sonido 3D, volumen extra, normalizar '
+          'volumen, escenarios (Concierto, Club, Carro...), velocidad y tono '
+          '(Nightcore, Slowed) y transiciones con Crossfade y Automix. '
+          'Reemplaza al ecualizador anterior.',
+      'Ajustes nuevos: buscador, tu tarjeta GhostMusic, tiempo total '
+          'escuchado, recomendado y la versión en grande.',
+      'Inicio nuevo: tu última canción de borde a borde con botones de '
+          'reproducir y aleatorio, y tarjetas para seguir escuchando.',
+      'Importar playlists de Spotify (pantalla nueva para conectar tu '
+          'cuenta), Deezer, Apple Music o una lista de texto.',
+      'Estadísticas por mes y año (tiempo escuchado, artista dominante, a '
+          'qué hora escuchás, tops) y "Tu Resumen" del año tipo historias.',
+      'Escuchar juntos: creá una sala, pasá el código y escuchen la misma '
+          'canción al mismo tiempo.',
+      'Temporizador para dormir (también "al terminar esta canción") y nuevo '
+          'diseño de botones "Flechas dobles".',
+      'Más fluida en Android: se detectan los tirones según la pantalla '
+          '(60/90/120 Hz), menos desenfoques en listas y las letras no gastan '
+          'batería en pausa.',
+    ],
+    fixes: <String>[
+      'Constelaciones: los signos del zodiaco (Piscis, Sagitario, Virgo y '
+          'los demás) ahora se forman con sus estrellas reales.',
+      'Se quitaron los reproductores Onda, Aurora y Espectro neón (si '
+          'tenías uno, pasás a Prisma).',
+    ],
+  ),
+  GhostRelease(
+    version: '1.4.2',
+    date: '20 nov 2026',
+    improvements: <String>[
+      'Todas las carátulas muestran la calidad del sonido: Inicio, '
+          'recomendaciones, álbumes y playlists, Biblioteca y búsqueda '
+          '(Lossless en dorado cuando el archivo lo es).',
+    ],
+    fixes: <String>[],
+  ),
+  GhostRelease(
+    version: '1.4.1',
+    date: '20 nov 2026',
+    improvements: <String>[
+      'Ajustes nuevo y minimalista: tu perfil en grande con tu nombre, '
+          'cuánto tiempo llevás escuchando, tu artista y tu canción favorita, '
+          'y apartados animados (Sonido, Reproducción, Portadas animadas, '
+          'Apariencia, Letras, Descargas, Cuentas, Privacidad, General).',
+      'Portadas animadas: ahora elegís fácil entre Apple Music, Spotify '
+          'Canvas, las dos o apagadas.',
+      'Descargas: ves cuánto pesa cada canción descargada y el total.',
+      'Inicio: arriba salen en grande las carátulas de lo escuchado '
+          'recientemente, cada una con su calidad de audio (y dice Lossless '
+          'cuando el archivo lo es).',
+      'Letras Constelaciones: mientras suena música sin letra (intro o '
+          'partes instrumentales) se va formando un signo del zodiaco; '
+          'cuando vuelve la voz, la letra sale normal.',
+    ],
+    fixes: <String>[
+      'iPhone: el modo karaoke ahora sí quita la voz del cantante.',
+      'iPhone: saltar los minutos de silencio en canciones descargadas no '
+          'funcionaba porque el iPhone no podía leer esos archivos para '
+          'buscar el silencio; ya se leen bien.',
+    ],
+  ),
+  GhostRelease(
+    version: '1.4.0',
+    date: '20 nov 2026',
+    improvements: <String>[
+      'iPhone: las canciones descargadas ahora se bajan en Opus (~160 kbps, '
+          'lo mejor que da YouTube sin Premium) en vez de AAC 128. Si alguna '
+          'no se puede, se baja en AAC como antes.',
+    ],
+    fixes: <String>[
+      'iPhone: los minutos de silencio dentro de una canción (dura 3 min '
+          'pero el audio 7) ahora sí se quitan: se revisa la canción entera, '
+          'funciona aunque "Saltar silencios" esté apagado y también con '
+          'crossfade.',
+    ],
+  ),
+  GhostRelease(
+    version: '1.3.9',
+    date: '19 nov 2026',
+    improvements: <String>[
+      'iPhone: el botón de velocidad ahora está junto a la flechita de '
+          'regresar.',
+    ],
+    fixes: <String>[
+      'iPhone: el botón de velocidad tapaba el botón de video.',
+      'Canciones que duraban 3 minutos pero el audio decía 7 (el resto era '
+          'silencio): ahora pasa sola a la siguiente al terminar la canción.',
+    ],
+  ),
+  GhostRelease(
+    version: '1.3.8',
+    date: '19 nov 2026',
+    improvements: <String>[
+      'iPhone: velocidad de la música de 0.5x a 2x sin cambiar el tono. '
+          'Está en el reproductor (arriba a la derecha) y en Ajustes › Sonido.',
+    ],
+    fixes: <String>[],
+  ),
+  GhostRelease(
+    version: '1.3.7',
+    date: '19 nov 2026',
+    improvements: <String>[
+      'PC: velocidad de la música de 0.5x a 2x (sin cambiar el tono), en '
+          'todos los reproductores y en la barra de abajo. El video sigue la '
+          'misma velocidad.',
+      'Ruta alterna más fuerte: también funciona en redes que cortan la '
+          'conexión al ver el nombre del servidor.',
+    ],
+    fixes: <String>[
+      'PC: en algunas redes las letras cargaban pero la música no sonaba.',
+    ],
+  ),
+  GhostRelease(
+    version: '1.3.6',
+    date: '19 nov 2026',
+    improvements: <String>[
+      'Ruta alterna automática: si una red no deja conectar directo a '
+          'YouTube, la app busca otro camino sola (búsqueda, portadas, '
+          'música y video).',
+      'Diagnóstico de Wi-Fi muestra por qué camino se conectó cada servidor.',
+    ],
+    fixes: <String>[
+      'En algunas redes Wi-Fi la app no cargaba nada (sobre todo en PC).',
+    ],
+  ),
+  GhostRelease(
+    version: '1.3.5',
+    date: '18 nov 2026',
+    improvements: <String>[
+      'Si una portada animada no carga por falta de internet, se vuelve a '
+          'buscar en minutos (antes esperaba días).',
+    ],
+    fixes: <String>[
+      'iPhone: algunas portadas animadas de Apple Music dejaron de salir en '
+          'la pantalla de bloqueo, con y sin internet.',
+    ],
+  ),
+  GhostRelease(
+    version: '1.3.4',
+    date: '18 nov 2026',
+    improvements: <String>[
+      'La aguja de Constelación lee el segundo directo del reproductor.',
+    ],
+    fixes: <String>[
+      'Constelación: al dar pausa y play la aguja volvía al comienzo.',
+      'Constelación: al pasar a otra canción la aguja se quedaba pegada al '
+          'final.',
+    ],
+  ),
+  GhostRelease(
+    version: '1.3.3',
+    date: '18 nov 2026',
+    improvements: <String>[
+      'La aguja del reproductor Constelación sigue al audio real: si la '
+          'música se detiene, la aguja también.',
+    ],
+    fixes: <String>[
+      'Reproductor Constelación: al cambiar de canción la aguja no volvía '
+          'al comienzo.',
+      'Crossfade: la siguiente canción volvía a empezar desde cero cuando '
+          'terminaba la mezcla.',
+      'A veces sonaban dos canciones a la vez y después se pausaba todo.',
+    ],
+  ),
+  GhostRelease(
+    version: '1.3.2',
+    date: '18 nov 2026',
+    improvements: <String>[
+      'Android recibe todo lo nuevo: reproductor Constelación, tema Blanco y '
+          'negro, video en ventanita, Spotify por link, letras sin internet, '
+          'sincronización con YouTube Music y continuar escuchando entre '
+          'equipos.',
+      'Android: portada nítida y sin marco en la notificación y la pantalla '
+          'de bloqueo.',
+      'Diagnóstico de Wi-Fi también detecta el proxy del Wi-Fi en Android.',
+    ],
+    fixes: <String>[
+      'Android: las canciones descargadas no sonaban sin internet.',
+      'La portada de la notificación se veía borrosa en Android.',
+    ],
+  ),
+  GhostRelease(
+    version: '1.3.1',
+    date: '18 nov 2026',
+    improvements: <String>[
+      'Continuar escuchando entre equipos: lo que suena en tu iPhone se ve '
+          'en la PC (y al revés) con "Continuar aquí". Si pausás y cerrás la '
+          'app en un equipo, al abrirla en el otro queda la misma canción en '
+          'el segundo exacto. Usa tu cuenta de YouTube Music.',
+      'iPhone: el modo Video carga con el formato de Apple (HLS), más rápido '
+          'y estable.',
+    ],
+    fixes: <String>[
+      'iPhone: en la sección de video se buscaba el video pero no cargaba.',
+      'iPhone: a media canción la música se quedaba muda aunque la animación '
+          'siguiera; ahora se recupera sola.',
+    ],
+  ),
+  GhostRelease(
+    version: '1.3.0',
+    date: '18 nov 2026',
+    improvements: <String>[
+      'Cuenta de YouTube Music (Ajustes, arriba): tus playlists y tus "Me gusta" '
+          'se sincronizan entre PC, iPhone y Android. Si das "Me gusta" en '
+          'YouTube Music también aparece aquí.',
+      'Las playlists hechas en GhostMusic (también las importadas de Spotify) '
+          'se guardan en tu cuenta y se ven en todos tus equipos.',
+      'Reproductor "Constelación": negro minimalista con letras en estrellas, '
+          'verso o línea y portadas pixel, ASCII o halftone.',
+      'Tema nuevo "Blanco y negro", elegante y minimalista.',
+      'Video musical en ventanita con controles tipo YouTube. En PC: flechas '
+          '±10 s, espacio pausa y F pantalla completa.',
+      'Importar una playlist de Spotify con solo pegar el link.',
+      'Saltar silencios, ahora también en PC e iPhone.',
+      'Letras guardadas en el equipo para verlas sin internet.',
+      'iPhone: portada animada de Apple Music en la pantalla de bloqueo, '
+          'también sin internet.',
+    ],
+    fixes: <String>[
+      'Las canciones descargadas no sonaban sin internet (se quedaba en '
+          'silencio después de unas pocas).',
+      'PC: no sonaba nada si la salida de audio elegida (DAC USB) no estaba '
+          'conectada; ahora usa la de Windows sola.',
+      'iPhone: portadas borrosas en la pantalla de bloqueo y la música que no '
+          'salía en la isla dinámica.',
+    ],
+  ),
+];
+
+/// Muestra "Novedades" la primera vez que se abre cada versión nueva.
+class GhostWhatsNewGate extends StatefulWidget {
+  const GhostWhatsNewGate({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  State<GhostWhatsNewGate> createState() => _GhostWhatsNewGateState();
+}
+
+class _GhostWhatsNewGateState extends State<GhostWhatsNewGate> {
+  static const _seenKey = 'ghost_whats_new_seen_v1';
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_check());
+  }
+
+  Future<void> _check() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      const current = AppConstants.appVersion;
+      if (prefs.getString(_seenKey) == current) return;
+      // Espera a que la pantalla principal termine de aparecer.
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      if (!mounted) return;
+      await prefs.setString(_seenKey, current);
+      if (!mounted) return;
+      await showGhostWhatsNew(context);
+    } catch (error) {
+      debugPrint('[GhostWhatsNew] $error');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+/// También se puede abrir a mano (por ejemplo desde Ajustes).
+Future<void> showGhostWhatsNew(BuildContext context) {
+  final release = ghostReleases.first;
+  return showDialog<void>(
+    context: context,
+    builder: (context) {
+      final scheme = Theme.of(context).colorScheme;
+      Widget section(String title, IconData icon, Color color, List<String> items) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, color: color, size: 20),
+                const SizedBox(width: 8),
+                Text(
+                  title,
+                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            for (final item in items)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 7, left: 4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 7),
+                      child: Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(item, style: const TextStyle(height: 1.35))),
+                  ],
+                ),
+              ),
+          ],
+        );
+      }
+
+      return AlertDialog(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Novedades de GhostMusic'),
+            const SizedBox(height: 4),
+            Text(
+              'Versión ${release.version} · ${release.date}',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+        content: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: 520,
+            maxHeight: MediaQuery.sizeOf(context).height * 0.6,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                section('Mejoras', Icons.auto_awesome_rounded, scheme.primary,
+                    release.improvements),
+                if (release.fixes.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  section('Bugs arreglados', Icons.build_circle_rounded,
+                      const Color(0xFF4DE3A1), release.fixes),
+                ],
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('¡Listo!'),
+          ),
+        ],
+      );
+    },
+  );
+}

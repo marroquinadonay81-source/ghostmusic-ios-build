@@ -1,0 +1,134 @@
+name: GhostMusic iOS (IPA)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ios-ipa
+  cancel-in-progress: true
+
+jobs:
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Usar el Xcode mas nuevo
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Versiones
+        run: |
+          flutter --version
+          xcodebuild -version
+
+      - name: Crear la parte de iOS
+        run: |
+          flutter create --platforms=ios --org com.ghostmusic --project-name ghost_music .
+          rm -f test/widget_test.dart || true
+
+      - name: Permisos y ajustes de iPhone (Info.plist)
+        run: |
+          P=ios/Runner/Info.plist
+          pb() { /usr/libexec/PlistBuddy -c "$1" "$P" 2>/dev/null || true; }
+          pb "Set :CFBundleDisplayName GhostMusic"
+          pb "Set :CFBundleName GhostMusic"
+          pb "Delete :UIBackgroundModes"
+          pb "Add :UIBackgroundModes array"
+          pb "Add :UIBackgroundModes:0 string audio"
+          pb "Add :UIBackgroundModes:1 string fetch"
+          pb "Delete :NSAppTransportSecurity"
+          pb "Add :NSAppTransportSecurity dict"
+          pb "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true"
+          pb "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true"
+          pb "Add :NSMicrophoneUsageDescription string GhostMusic usa el micrófono para Ghost AI por voz."
+          pb "Add :NSSpeechRecognitionUsageDescription string GhostMusic reconoce tu voz para Ghost AI."
+          pb "Add :NSPhotoLibraryUsageDescription string GhostMusic usa tus fotos para portadas y fondos."
+          pb "Add :NSPhotoLibraryAddUsageDescription string GhostMusic guarda las tarjetas para compartir."
+          pb "Add :NSCameraUsageDescription string GhostMusic usa la cámara para fotos de portada."
+          pb "Add :NSLocalNetworkUsageDescription string GhostMusic usa la red local para iniciar sesión en Spotify."
+          pb "Add :UIFileSharingEnabled bool true"
+          pb "Add :LSSupportsOpeningDocumentsInPlace bool true"
+          pb "Add :ITSAppUsesNonExemptEncryption bool false"
+          # 60 cuadros por segundo (no 120): menos calor y mucha menos batería.
+          pb "Delete :CADisableMinimumFrameDurationOnPhone"
+          pb "Add :CADisableMinimumFrameDurationOnPhone bool false"
+          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' ios/Runner.xcodeproj/project.pbxproj
+          cat "$P"
+
+      - name: Icono del fantasmita
+        run: |
+          D=ios/Runner/Assets.xcassets/AppIcon.appiconset
+          rm -f "$D"/*.png
+          cp ios_extra/AppIcon-1024.png "$D/AppIcon-1024.png"
+          cp ios_extra/Contents.json "$D/Contents.json"
+          ls -l "$D"
+
+      - name: Dependencias
+        run: flutter pub get
+
+      - name: Preparar CocoaPods (iOS 15)
+        run: |
+          flutter build ios --config-only --release --no-codesign || true
+          if [ -f ios/Podfile ]; then
+            sed -i '' "s/^# *platform :ios.*/platform :ios, '15.0'/" ios/Podfile
+            grep -q "^platform :ios" ios/Podfile || sed -i '' "1s/^/platform :ios, '15.0'\n/" ios/Podfile
+            # Ningún pod debe pedir firma (compilamos sin firmar).
+            ruby -e '
+              p = "ios/Podfile"; s = File.read(p)
+              hook = "    target.build_configurations.each do |c|\n      c.build_settings[\"CODE_SIGNING_ALLOWED\"] = \"NO\"\n      c.build_settings[\"CODE_SIGNING_REQUIRED\"] = \"NO\"\n      c.build_settings[\"CODE_SIGN_IDENTITY\"] = \"\"\n    end\n"
+              s = s.sub(/flutter_additional_ios_build_settings\(target\)\n/) { |m| m + hook } unless s.include?("CODE_SIGNING_ALLOWED")
+              File.write(p, s)'
+            cat ios/Podfile
+            (cd ios && pod install --repo-update) || true
+          fi
+
+      - name: Compilar (sin firmar)
+        run: |
+          set -o pipefail
+          flutter build ios --release --no-codesign --build-number=${{ github.run_number }} --dart-define=GHOST_AI_KEY=${{ secrets.GHOST_AI_KEY }} -v 2>&1 | tee build.log | grep -E "^\[ +\+?[0-9]+ ms\] (Running|Xcode|Build|Failed)|error:|Error:|warning: .*ghost" || true
+          test -d build/ios/iphoneos/Runner.app
+
+      - name: Errores de compilación (si falló)
+        if: failure()
+        run: |
+          {
+            echo '## Errores'
+            echo '```'
+            grep -E " error:|\.dart:[0-9]+:[0-9]+: Error|Error: |requires a development team|Signing for|No profiles|Provisioning profile" build.log \
+              | grep -v -E "CODE_SIGN|SIGNING_|warning:" | sed 's/^\[[^]]*\] //' | sort -u | head -80
+            echo '```'
+            echo '## Final del log'
+            echo '```'
+            grep -v -E "CODE_SIGN|SIGNING_|^\s*$" build.log | tail -60
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v5
+        if: failure()
+        with:
+          name: build-log
+          path: build.log
+          retention-days: 3
+
+      - name: Empaquetar IPA
+        run: |
+          rm -rf Payload && mkdir Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qry GhostMusic.ipa Payload
+          ls -lh GhostMusic.ipa
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: GhostMusic-iOS
+          path: GhostMusic.ipa
+          retention-days: 1

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ghost_widget_card_description">GhostMusic Tarjeta: portada grande con controles</string>
+    <string name="ghost_widget_vinyl_description">GhostMusic Vinilo: disco con la portada y controles</string>
+    <string name="ghost_widget_pill_description">GhostMusic Píldora: barra delgada con controles</string>
+</resources>
