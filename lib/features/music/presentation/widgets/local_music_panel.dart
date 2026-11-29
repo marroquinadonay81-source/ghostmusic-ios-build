@@ -150,7 +150,7 @@ class _LocalMusicPanelState extends ConsumerState<LocalMusicPanel>
         title: strings.localTab,
         bottomContentPadding: widget.bottomContentPadding,
         loading: settings.isLoading,
-        icon: Icons.folder_off_rounded,
+        icon: Icons.sd_card_alert_rounded,
         message: strings.localMusicLoadError,
       );
     }
@@ -186,7 +186,7 @@ class _LocalMusicPanelState extends ConsumerState<LocalMusicPanel>
       error: (_, _) => _LocalCatalogMessageFrame(
         title: strings.localTab,
         bottomContentPadding: widget.bottomContentPadding,
-        icon: Icons.folder_off_rounded,
+        icon: Icons.sd_card_alert_rounded,
         message: strings.localMusicLoadError,
         actionLabel: strings.retry,
         onAction: () => ref.invalidate(deviceAudioCatalogResultProvider(query)),
@@ -204,7 +204,7 @@ class _LocalMusicPanelState extends ConsumerState<LocalMusicPanel>
           return _LocalCatalogMessageFrame(
             title: strings.localTab,
             bottomContentPadding: widget.bottomContentPadding,
-            icon: Icons.folder_off_rounded,
+            icon: Icons.sd_card_alert_rounded,
             message: strings.localMusicEmptyBody,
           );
         }
@@ -352,7 +352,7 @@ class _LocalMusicRootView extends ConsumerWidget {
                     dimension: 20,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Icon(Icons.refresh_rounded),
+                : const Icon(Icons.sync_rounded),
           ),
         ],
       ),
@@ -366,9 +366,8 @@ class _LocalMusicRootView extends ConsumerWidget {
               6,
               0,
             ),
-            child: AppListCard(
+            child: _GhostLocalHero(
               key: const ValueKey('local-all-songs-entry'),
-              icon: Icons.library_music_rounded,
               title: strings.allLocalSongs,
               subtitle: strings.songCountWithDuration(
                 tracks.length,
@@ -403,9 +402,9 @@ class _LocalMusicRootView extends ConsumerWidget {
               final folder = folders[index];
               return Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: AppListCard(
+                child: _GhostLocalEntry(
                   key: ValueKey('local-folder-${folder.id}'),
-                  icon: Icons.folder_rounded,
+                  index: index,
                   title: folder.name,
                   subtitle: strings.songCountWithDuration(
                     folder.tracks.length,
@@ -639,20 +638,18 @@ class _DeviceAudioTrackCard extends StatelessWidget {
       if (album != null && album.isNotEmpty) album,
       formatDuration(track.duration),
     ].join(' · ');
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(appCardRadius),
+      borderRadius: BorderRadius.circular(22),
       side: BorderSide(
-        color: isCurrent
-            ? colors.primary
-            : AppColors.cardBorderFor(context, solidInLiquidGlass: true),
+        color: isCurrent ? colors.primary : Colors.transparent,
+        width: 1.5,
       ),
     );
-    return AppCardGradientBorder(
-      solidInLiquidGlass: true,
-      emphasized: isCurrent,
+    return SizedBox(
       child: Material(
         key: ValueKey('local-track-${track.id}'),
-        color: AppColors.cardSurfaceFor(context),
+        color: dark ? const Color(0xFF1C1C1E) : colors.surfaceContainerHigh,
         shape: shape,
         clipBehavior: Clip.antiAlias,
         child: ListTile(
@@ -662,7 +659,7 @@ class _DeviceAudioTrackCard extends StatelessWidget {
           horizontalTitleGap: 10,
           onTap: onTap,
           leading: ClipRRect(
-            borderRadius: BorderRadius.circular(appListCardIconRadius),
+            borderRadius: BorderRadius.circular(14),
             child: SizedBox.square(
               dimension: 52,
               child: SourceImage(
@@ -707,13 +704,19 @@ class _DeviceAudioTrackCard extends StatelessWidget {
               ),
             ],
           ),
-          trailing: IconButton(
-            key: ValueKey('local-track-play-${track.id}'),
-            tooltip: isPlaying ? pauseTooltip : playTooltip,
-            onPressed: onPlayPause,
-            icon: Icon(
-              isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-              color: colors.primary,
+          trailing: Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: IconButton.filled(
+              key: ValueKey('local-track-play-${track.id}'),
+              tooltip: isPlaying ? pauseTooltip : playTooltip,
+              onPressed: onPlayPause,
+              style: IconButton.styleFrom(
+                backgroundColor: colors.primary,
+                foregroundColor: colors.onPrimary,
+              ),
+              icon: Icon(
+                isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+              ),
             ),
           ),
         ),
@@ -758,7 +761,7 @@ class _LocalPermissionView extends ConsumerWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      Icons.audio_file_rounded,
+                      Icons.multitrack_audio_rounded,
                       size: 58,
                       color: Theme.of(context).colorScheme.primary,
                     ),
@@ -785,7 +788,7 @@ class _LocalPermissionView extends ConsumerWidget {
                               dimension: 18,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
-                          : const Icon(Icons.folder_open_rounded),
+                          : const Icon(Icons.drive_folder_upload_rounded),
                       label: Text(
                         openSettingsInstead
                             ? strings.openSettings
@@ -859,7 +862,7 @@ class _LocalEmptyState extends StatelessWidget {
   const _LocalEmptyState({
     required this.title,
     required this.message,
-    this.icon = Icons.audio_file_rounded,
+    this.icon = Icons.multitrack_audio_rounded,
     this.actionLabel,
     this.onAction,
   });
@@ -912,3 +915,184 @@ class _LocalEmptyState extends StatelessWidget {
     );
   }
 }
+
+/// Tarjeta grande "Todas las canciones" (diseño GhostMusic).
+class _GhostLocalHero extends StatelessWidget {
+  const _GhostLocalHero({
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+    super.key,
+  });
+
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = Theme.of(context).colorScheme.primary;
+    return Material(
+      borderRadius: BorderRadius.circular(26),
+      clipBehavior: Clip.antiAlias,
+      child: Ink(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [accent, Color.lerp(accent, Colors.black, 0.55)!],
+          ),
+        ),
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Row(
+              children: [
+                Container(
+                  width: 56,
+                  height: 56,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white.withValues(alpha: 0.2),
+                  ),
+                  child: const Icon(
+                    Icons.phone_iphone_rounded,
+                    color: Colors.white,
+                    size: 28,
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 19,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.8),
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: const BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white,
+                  ),
+                  child: Icon(Icons.play_arrow_rounded, color: accent),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Carpeta de música (burbuja con círculo de color).
+class _GhostLocalEntry extends StatelessWidget {
+  const _GhostLocalEntry({
+    required this.index,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+    super.key,
+  });
+
+  final int index;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  static const _palette = <(Color, Color)>[
+    (Color(0xFFFFB74D), Color(0xFFE65100)),
+    (Color(0xFF64B5F6), Color(0xFF1565C0)),
+    (Color(0xFF81C784), Color(0xFF2E7D32)),
+    (Color(0xFFBA68C8), Color(0xFF6A1B9A)),
+    (Color(0xFF4DD0E1), Color(0xFF00838F)),
+    (Color(0xFFF06292), Color(0xFFAD1457)),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final onSurface = theme.colorScheme.onSurface;
+    final (a, b) = _palette[index % _palette.length];
+    return Material(
+      color: dark ? const Color(0xFF1C1C1E) : theme.colorScheme.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(22),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(colors: [a, b]),
+                ),
+                child: const Icon(
+                  Icons.folder_special_rounded,
+                  color: Colors.white,
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: onSurface,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: onSurface.withValues(alpha: 0.55),
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: onSurface.withValues(alpha: 0.4),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+

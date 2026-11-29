@@ -130,6 +130,26 @@ public class GhostLockArtworkPlugin: NSObject, FlutterPlugin {
       }
     case "systemProxy":
       result(Self.systemProxy())
+    case "makeShareVideo":
+      guard let args = call.arguments as? [String: Any],
+            let videoPath = args["video"] as? String,
+            let overlayPath = args["overlay"] as? String,
+            let outPath = args["out"] as? String
+      else {
+        result(nil)
+        return
+      }
+      let startMs = (args["startMs"] as? NSNumber)?.intValue ?? 0
+      let durationMs = (args["durationMs"] as? NSNumber)?.intValue ?? 15000
+      Self.makeShareVideo(
+        videoPath: videoPath,
+        overlayPath: overlayPath,
+        outPath: outPath,
+        startMs: startMs,
+        durationMs: durationMs
+      ) { ok in
+        DispatchQueue.main.async { result(ok ? outPath : nil) }
+      }
     default:
       result(FlutterMethodNotImplemented)
     }
@@ -479,3 +499,138 @@ extension MPNowPlayingInfoCenter {
     ghost_setNowPlayingInfo(merged)
   }
 }
+
+// MARK: - Compartir como video (estilo Spotify)
+
+extension GhostLockArtworkPlugin {
+  /// Arma un video vertical 1080x1920: el clip del video musical atrás (con
+  /// su audio, que es la canción) y encima la imagen con la portada, el
+  /// nombre y el artista. Se comparte como archivo .mp4, sin enlaces.
+  static func makeShareVideo(
+    videoPath: String,
+    overlayPath: String,
+    outPath: String,
+    startMs: Int,
+    durationMs: Int,
+    completion: @escaping (Bool) -> Void
+  ) {
+    DispatchQueue.global(qos: .userInitiated).async {
+      let asset = AVURLAsset(url: URL(fileURLWithPath: videoPath))
+      guard let videoTrack = asset.tracks(withMediaType: .video).first else {
+        completion(false)
+        return
+      }
+      let audioTrack = asset.tracks(withMediaType: .audio).first
+      let total = asset.duration
+      var duration = CMTime(value: CMTimeValue(max(durationMs, 3000)), timescale: 1000)
+      var start = CMTime(value: CMTimeValue(max(startMs, 0)), timescale: 1000)
+      if CMTimeCompare(duration, total) > 0 {
+        duration = total
+        start = .zero
+      } else if CMTimeCompare(CMTimeAdd(start, duration), total) > 0 {
+        start = CMTimeSubtract(total, duration)
+      }
+      let range = CMTimeRange(start: start, duration: duration)
+
+      let composition = AVMutableComposition()
+      guard let compVideo = composition.addMutableTrack(
+        withMediaType: .video,
+        preferredTrackID: kCMPersistentTrackID_Invalid
+      ) else {
+        completion(false)
+        return
+      }
+      var compAudio: AVMutableCompositionTrack?
+      do {
+        try compVideo.insertTimeRange(range, of: videoTrack, at: .zero)
+        if let audioTrack {
+          compAudio = composition.addMutableTrack(
+            withMediaType: .audio,
+            preferredTrackID: kCMPersistentTrackID_Invalid
+          )
+          try compAudio?.insertTimeRange(range, of: audioTrack, at: .zero)
+        }
+      } catch {
+        completion(false)
+        return
+      }
+
+      let renderSize = CGSize(width: 1080, height: 1920)
+      let natural = videoTrack.naturalSize.applying(videoTrack.preferredTransform)
+      let sourceSize = CGSize(width: abs(natural.width), height: abs(natural.height))
+      guard sourceSize.width > 0, sourceSize.height > 0 else {
+        completion(false)
+        return
+      }
+      // Llena la pantalla vertical (se recorta a los lados).
+      let scale = max(renderSize.width / sourceSize.width, renderSize.height / sourceSize.height)
+      let tx = (renderSize.width - sourceSize.width * scale) / 2
+      let ty = (renderSize.height - sourceSize.height * scale) / 2
+      let transform = videoTrack.preferredTransform
+        .concatenating(CGAffineTransform(scaleX: scale, y: scale))
+        .concatenating(CGAffineTransform(translationX: tx, y: ty))
+
+      let layerInstruction = AVMutableVideoCompositionLayerInstruction(assetTrack: compVideo)
+      layerInstruction.setTransform(transform, at: .zero)
+      let instruction = AVMutableVideoCompositionInstruction()
+      instruction.timeRange = CMTimeRange(start: .zero, duration: duration)
+      instruction.layerInstructions = [layerInstruction]
+
+      let videoComposition = AVMutableVideoComposition()
+      videoComposition.renderSize = renderSize
+      videoComposition.frameDuration = CMTime(value: 1, timescale: 30)
+      videoComposition.instructions = [instruction]
+
+      let frame = CGRect(origin: .zero, size: renderSize)
+      let parent = CALayer()
+      parent.frame = frame
+      let videoLayer = CALayer()
+      videoLayer.frame = frame
+      let overlay = CALayer()
+      overlay.frame = frame
+      overlay.contents = UIImage(contentsOfFile: overlayPath)?.cgImage
+      overlay.contentsGravity = .resizeAspectFill
+      parent.addSublayer(videoLayer)
+      parent.addSublayer(overlay)
+      videoComposition.animationTool = AVVideoCompositionCoreAnimationTool(
+        postProcessingAsVideoLayer: videoLayer,
+        in: parent
+      )
+
+      guard let export = AVAssetExportSession(
+        asset: composition,
+        presetName: AVAssetExportPresetHighestQuality
+      ) else {
+        completion(false)
+        return
+      }
+      try? FileManager.default.removeItem(atPath: outPath)
+      export.outputURL = URL(fileURLWithPath: outPath)
+      export.outputFileType = .mp4
+      export.shouldOptimizeForNetworkUse = true
+      export.videoComposition = videoComposition
+      if let compAudio {
+        // El audio entra y sale suave.
+        let params = AVMutableAudioMixInputParameters(track: compAudio)
+        let fade = CMTime(value: 800, timescale: 1000)
+        params.setVolumeRamp(
+          fromStartVolume: 0,
+          toEndVolume: 1,
+          timeRange: CMTimeRange(start: .zero, duration: fade)
+        )
+        params.setVolumeRamp(
+          fromStartVolume: 1,
+          toEndVolume: 0,
+          timeRange: CMTimeRange(start: CMTimeSubtract(duration, fade), duration: fade)
+        )
+        let mix = AVMutableAudioMix()
+        mix.inputParameters = [params]
+        export.audioMix = mix
+      }
+      export.exportAsynchronously {
+        completion(export.status == .completed)
+      }
+    }
+  }
+}
+

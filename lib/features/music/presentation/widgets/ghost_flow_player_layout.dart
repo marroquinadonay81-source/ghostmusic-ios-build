@@ -170,7 +170,18 @@ class _GhostFlowPlayerLayoutState extends ConsumerState<_GhostFlowPlayerLayout>
       _lyrics.forward();
     } else if (velocity > 320) {
       _lyrics.reverse();
-    } else if (_lyrics.value > 0.5) {
+    } else if (_lyrics.value > 0.35) {
+      _lyrics.forward();
+    } else {
+      _lyrics.reverse();
+    }
+  }
+
+  /// Si otro gesto (por ejemplo el de cerrar el reproductor) se queda con el
+  /// deslizamiento a medias, la letra quedaba a medio camino: la portada
+  /// encima y la letra tenue detrás. Ahora siempre termina en un lado.
+  void _onDragCancel() {
+    if (_lyrics.value > 0.2) {
       _lyrics.forward();
     } else {
       _lyrics.reverse();
@@ -277,6 +288,7 @@ class _GhostFlowPlayerLayoutState extends ConsumerState<_GhostFlowPlayerLayout>
                           ? null
                           : (d) => _onDragUpdate(d, bigArt.height * 0.85),
                       onVerticalDragEnd: im > 0 ? null : _onDragEnd,
+                      onVerticalDragCancel: im > 0 ? null : _onDragCancel,
                       child: _FlowArtwork(
                         source: widget.artworkSource,
                         fallbackSource: widget.artworkFallbackSource,
@@ -328,6 +340,7 @@ class _GhostFlowPlayerLayoutState extends ConsumerState<_GhostFlowPlayerLayout>
                         onVerticalDragUpdate: (d) =>
                             _onDragUpdate(d, bigArt.height * 0.85),
                         onVerticalDragEnd: _onDragEnd,
+                        onVerticalDragCancel: _onDragCancel,
                         onTap: t > 0.5 ? _toggleLyrics : widget.onOpenArtist,
                         child: _FlowTitle(
                           title: snapshot.title ?? widget.strings.noTitle,

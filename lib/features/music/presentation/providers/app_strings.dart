@@ -606,11 +606,11 @@ class AppStrings {
       };
   String get lyricsPreview => choose('Vista previa', 'Preview');
   String get lyricsPreviewPreviousLine =>
-      choose('La noche empieza a brillar', 'The night begins to glow');
+      choose('Un fantasma con audífonos', 'A ghost with headphones');
   String get lyricsPreviewActiveLine =>
-      choose('Cantamos juntos esta canción', 'We sing this song together');
+      choose('baila solo por la ciudad', 'dances alone across the city');
   String get lyricsPreviewNextLine =>
-      choose('Y el ritmo vuelve a empezar', 'And the rhythm starts again');
+      choose('y la luna le sube el volumen', 'and the moon turns up the volume');
   String get replayAnimation =>
       choose('Reproducir animación', 'Play animation');
   String lyricsAnimationLabel(LyricsAnimationStyle style) => switch (style) {
@@ -1457,6 +1457,7 @@ class AppStrings {
   String miniPlayerModeLabel(MiniPlayerMode mode) => switch (mode) {
     MiniPlayerMode.standard => miniPlayerClassic,
     MiniPlayerMode.capsule => miniPlayerCapsule,
+    MiniPlayerMode.floating => 'Flotante',
   };
   String playerStyleLabel(PlayerStyle style) => switch (style) {
     PlayerStyle.ghostMusic => playerStyleGhostMusic,

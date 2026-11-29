@@ -1,3 +1,4 @@
+import 'features/sound/ghost_shared_playlists.dart';
 import 'features/sound/ghost_discord.dart';
 import 'features/sound/ghost_license.dart';
 import 'features/sound/ghost_sound.dart';
@@ -351,6 +352,7 @@ class GhostMusicApp extends ConsumerWidget {
         userFont: playerFont.fontFamily,
       ),
       builder: (context, child) => GhostDiscordBridge(
+        child: GhostSharedPlaylistSync(
         child: GhostSilenceSkipper(
         child: GhostOfflinePrefetcher(
         child: GhostHandoff(
@@ -358,6 +360,7 @@ class GhostMusicApp extends ConsumerWidget {
           child: ScrollNotificationObserver(
             child: child ?? const SizedBox.shrink(),
           ),
+        ),
         ),
         ),
         ),

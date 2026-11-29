@@ -690,7 +690,7 @@ class _LyricsPageState extends ConsumerState<LyricsPage>
       children: [
         _LyricsRoundButton(
           buttonKey: const ValueKey('lyrics-settings-button'),
-          icon: Icons.settings_rounded,
+          icon: Icons.tune_rounded,
           tooltip: strings.lyricsSettings,
           onPressed: _showLyricsSettings,
         ),
@@ -1444,14 +1444,23 @@ class _LyricsRoundButton extends StatelessWidget {
       dimension: 48,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: surface,
           shape: BoxShape.circle,
-          border: Border.all(color: border),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Color.alphaBlend(accent.withValues(alpha: .55), surface),
+              Color.alphaBlend(accent.withValues(alpha: .22), surface),
+            ],
+          ),
+          border: Border.all(
+            color: Color.lerp(border, accent, .45) ?? border,
+          ),
           boxShadow: [
             BoxShadow(
-              color: isDark ? const Color(0x48000000) : const Color(0x20000000),
-              blurRadius: 12,
-              offset: const Offset(0, 3),
+              color: accent.withValues(alpha: isDark ? .30 : .20),
+              blurRadius: 14,
+              offset: const Offset(0, 4),
             ),
           ],
         ),
@@ -1465,7 +1474,7 @@ class _LyricsRoundButton extends StatelessWidget {
           style: IconButton.styleFrom(
             minimumSize: const Size.square(48),
             maximumSize: const Size.square(48),
-            foregroundColor: accent,
+            foregroundColor: Colors.white,
             backgroundColor: Colors.transparent,
             disabledBackgroundColor: Colors.transparent,
             shape: const CircleBorder(),
@@ -1902,25 +1911,52 @@ class _LyricsHeader extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    MarqueeText(
-                      strings.lyrics,
-                      key: const ValueKey('lyrics-header-title'),
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w900,
-                      ),
+                    Row(
+                      children: [
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: AppColors.downloadAccentFor(context),
+                            boxShadow: [
+                              BoxShadow(
+                                color: AppColors.downloadAccentFor(
+                                  context,
+                                ).withValues(alpha: .7),
+                                blurRadius: 8,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: MarqueeText(
+                            strings.lyrics.toUpperCase(),
+                            key: const ValueKey('lyrics-header-title'),
+                            style: TextStyle(
+                              color: AppColors.downloadAccentFor(context),
+                              fontSize: 11.5,
+                              letterSpacing: 1.6,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
+                    const SizedBox(height: 2),
                     MarqueeText(
                       currentLookup == null
                           ? strings.noPlayback
-                          : '${currentLookup.title} - ${currentLookup.artist}',
+                          : '${currentLookup.title} · ${currentLookup.artist}',
                       key: const ValueKey('lyrics-header-track-title'),
                       pause: const Duration(milliseconds: 1700),
                       travel: const Duration(milliseconds: 6200),
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.68),
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -.2,
                       ),
                     ),
                   ],
@@ -1990,18 +2026,32 @@ class _LyricsHeaderArtwork extends StatelessWidget {
       onTap: onTap,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(appArtworkRadius),
-        child: ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.all(2),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                AppColors.downloadAccentFor(context),
+                Colors.white.withValues(alpha: .25),
+              ],
+            ),
+          ),
+          child: ClipRRect(
           key: const ValueKey('lyrics-header-artwork'),
-          borderRadius: BorderRadius.circular(appArtworkRadius),
+          borderRadius: BorderRadius.circular(14),
           child: SizedBox.square(
-            dimension: 42,
+            dimension: 44,
             child: SourceImage(
               source: source,
               fallback: fallback,
               cacheWidth: 192,
             ),
           ),
+        ),
         ),
       ),
     );
@@ -3066,12 +3116,31 @@ class _LyricLineTile extends StatelessWidget {
         child: _LyricsLineSelectionDecoration(
           selecting: selecting,
           selected: selected,
-          child: LyricsAnimationTransition(
-            style: animationStyle,
-            active: active,
-            accent: accent,
-            alignment: lyricsCentered ? Alignment.center : Alignment.centerLeft,
-            child: styledLine,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeOutCubic,
+            padding: EdgeInsets.only(left: lyricsCentered ? 0 : 12),
+            decoration: lyricsCentered
+                ? const BoxDecoration()
+                : BoxDecoration(
+                    border: Border(
+                      left: BorderSide(
+                        width: 3,
+                        color: active && !selecting
+                            ? accent
+                            : Colors.transparent,
+                      ),
+                    ),
+                  ),
+            child: LyricsAnimationTransition(
+              style: animationStyle,
+              active: active,
+              accent: accent,
+              alignment: lyricsCentered
+                  ? Alignment.center
+                  : Alignment.centerLeft,
+              child: styledLine,
+            ),
           ),
         ),
       ),
@@ -3097,196 +3166,560 @@ class _LyricsSettingsMenu extends ConsumerWidget {
         ? ref.watch(currentLyricsTranslationProvider)
         : null;
     final foreground = AppColors.menuForegroundFor(context);
+    final accent = AppColors.downloadAccentFor(context);
+    final muted = foreground.withValues(alpha: .62);
     final canTranslate =
         lyrics != null && lyrics.hasContent && !lyrics.instrumental;
+    final alignment =
+        settings?.lyricsTextAlignment ?? LyricsTextAlignment.normal;
+    final nowPlaying = ref.watch(
+      playerControllerProvider.select((player) {
+        final snapshot = player.value;
+        final title = snapshot?.title?.trim() ?? '';
+        final artist = snapshot?.artist?.trim() ?? '';
+        if (title.isEmpty) return '';
+        return artist.isEmpty ? title : '$title · $artist';
+      }),
+    );
     return SafeArea(
       top: false,
       child: SingleChildScrollView(
         key: const ValueKey('lyrics-settings-menu'),
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+        padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
               children: [
+                _GhostLyricsMenuBadge(
+                  icon: Icons.tune_rounded,
+                  colors: [accent, Color.lerp(accent, Colors.white, .35)!],
+                  size: 46,
+                ),
+                const SizedBox(width: 12),
                 Expanded(
-                  child: Text(
-                    strings.lyricsSettings,
-                    style: Theme.of(
-                      context,
-                    ).textTheme.titleLarge?.copyWith(color: foreground),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        strings.choose('Ajustes de la letra', 'Lyrics settings'),
+                        style: TextStyle(
+                          color: foreground,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: -.3,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        nowPlaying.isEmpty ? strings.noPlayback : nowPlaying,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: muted,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                IconButton(
-                  key: const ValueKey('lyrics-settings-close'),
-                  tooltip: strings.close,
-                  color: foreground,
-                  icon: const Icon(Icons.close_rounded),
-                  onPressed: () => Navigator.of(context).pop(),
+                Material(
+                  color: foreground.withValues(alpha: .08),
+                  shape: const CircleBorder(),
+                  child: IconButton(
+                    key: const ValueKey('lyrics-settings-close'),
+                    tooltip: strings.close,
+                    color: foreground,
+                    icon: const Icon(Icons.keyboard_arrow_down_rounded),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
                 ),
               ],
             ),
-            const SizedBox(height: 12),
-            Text(
-              strings.lyricsOffset,
-              style: TextStyle(color: foreground, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              lyrics?.hasSyncedLyrics == true
-                  ? strings.lyricsOffsetHint
-                  : strings.lyricsOffsetUnavailable,
-              style: TextStyle(color: foreground.withValues(alpha: .7)),
-            ),
-            if (lyrics?.hasSyncedLyrics == true) ...[
-              const SizedBox(height: 12),
-              Center(
-                child: _LyricsOffsetControls(
-                  offset: offset,
-                  onDecrease: offset > LyricsOffsetController.minimum
-                      ? offsetController.decrease
-                      : null,
-                  onIncrease: offset < LyricsOffsetController.maximum
-                      ? offsetController.increase
-                      : null,
-                  onReset: offsetController.reset,
-                ),
-              ),
-            ],
-            const SizedBox(height: 16),
-            const Divider(),
-            Text(
-              strings.lyricsAlignment,
-              style: TextStyle(color: foreground, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              child: SegmentedButton<LyricsTextAlignment>(
-                key: const ValueKey('lyrics-menu-alignment-options'),
-                selected: {
-                  settings?.lyricsTextAlignment ?? LyricsTextAlignment.normal,
-                },
-                segments: [
-                  ButtonSegment(
-                    value: LyricsTextAlignment.normal,
-                    icon: const Icon(Icons.format_align_left_rounded),
-                    label: Text(strings.normalLyricsAlignment),
+            const SizedBox(height: 18),
+            _GhostLyricsMenuCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _GhostLyricsMenuRowHeader(
+                    icon: Icons.av_timer_rounded,
+                    colors: const [Color(0xFF00C6FF), Color(0xFF0072FF)],
+                    title: strings.choose('Sincronía', 'Sync'),
+                    subtitle: lyrics?.hasSyncedLyrics == true
+                        ? strings.lyricsOffsetHint
+                        : strings.lyricsOffsetUnavailable,
                   ),
-                  ButtonSegment(
-                    value: LyricsTextAlignment.centered,
-                    icon: const Icon(Icons.format_align_center_rounded),
-                    label: Text(strings.centeredLyricsAlignment),
+                  if (lyrics?.hasSyncedLyrics == true) ...[
+                    const SizedBox(height: 14),
+                    Center(
+                      child: _LyricsOffsetControls(
+                        offset: offset,
+                        onDecrease: offset > LyricsOffsetController.minimum
+                            ? offsetController.decrease
+                            : null,
+                        onIncrease: offset < LyricsOffsetController.maximum
+                            ? offsetController.increase
+                            : null,
+                        onReset: offsetController.reset,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            _GhostLyricsMenuCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _GhostLyricsMenuRowHeader(
+                    icon: Icons.format_line_spacing_rounded,
+                    colors: const [Color(0xFFFF9A44), Color(0xFFFF4E7A)],
+                    title: strings.lyricsAlignment,
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    key: const ValueKey('lyrics-menu-alignment-options'),
+                    children: [
+                      Expanded(
+                        child: _GhostLyricsAlignOption(
+                          key: const ValueKey('lyrics-menu-align-normal'),
+                          label: strings.normalLyricsAlignment,
+                          centered: false,
+                          selected: alignment == LyricsTextAlignment.normal,
+                          onTap: settings == null
+                              ? null
+                              : () => unawaited(
+                                  settingsController.setLyricsTextAlignment(
+                                    LyricsTextAlignment.normal,
+                                  ),
+                                ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _GhostLyricsAlignOption(
+                          key: const ValueKey('lyrics-menu-align-centered'),
+                          label: strings.centeredLyricsAlignment,
+                          centered: true,
+                          selected: alignment == LyricsTextAlignment.centered,
+                          onTap: settings == null
+                              ? null
+                              : () => unawaited(
+                                  settingsController.setLyricsTextAlignment(
+                                    LyricsTextAlignment.centered,
+                                  ),
+                                ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
-                onSelectionChanged: settings == null
-                    ? null
-                    : (selection) => unawaited(
-                        settingsController.setLyricsTextAlignment(
-                          selection.first,
-                        ),
-                      ),
               ),
             ),
             const SizedBox(height: 12),
-            const Divider(),
-            SwitchListTile(
-              key: const ValueKey('lyrics-menu-romanization-toggle'),
-              contentPadding: EdgeInsets.zero,
-              value: settings?.lyricsRomanizationEnabled == true,
-              title: Text(
-                strings.romanizeLyrics,
-                style: TextStyle(color: foreground),
-              ),
-              subtitle: Text(
-                strings.romanizeLyricsSummary,
-                style: TextStyle(color: foreground.withValues(alpha: .7)),
-              ),
-              onChanged: settings == null
-                  ? null
-                  : (enabled) => unawaited(
-                      settingsController.setLyricsRomanizationEnabled(enabled),
+            _GhostLyricsMenuCard(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _GhostLyricsMenuSwitch(
+                    key: const ValueKey('lyrics-menu-romanization-toggle'),
+                    icon: Icons.abc_rounded,
+                    colors: const [Color(0xFFB06AB3), Color(0xFF4568DC)],
+                    title: strings.romanizeLyrics,
+                    subtitle: strings.romanizeLyricsSummary,
+                    value: settings?.lyricsRomanizationEnabled == true,
+                    onChanged: settings == null
+                        ? null
+                        : (enabled) => unawaited(
+                            settingsController.setLyricsRomanizationEnabled(
+                              enabled,
+                            ),
+                          ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 66),
+                    child: Divider(
+                      height: 1,
+                      color: foreground.withValues(alpha: .08),
                     ),
-            ),
-            SwitchListTile(
-              key: const ValueKey('lyrics-menu-translation-toggle'),
-              contentPadding: EdgeInsets.zero,
-              value: translationEnabled,
-              title: Text(
-                strings.translateLyrics,
-                style: TextStyle(color: foreground),
-              ),
-              subtitle: Text(
-                strings.translateLyricsSummary,
-                style: TextStyle(color: foreground.withValues(alpha: .7)),
-              ),
-              onChanged:
-                  settings == null || (!canTranslate && !translationEnabled)
-                  ? null
-                  : (enabled) => unawaited(
-                      settingsController.setLyricsTranslationEnabled(enabled),
-                    ),
-            ),
-            if (canTranslate && translation != null)
-              translation.when(
-                skipLoadingOnRefresh: false,
-                loading: () => Row(
-                  children: [
-                    const SizedBox.square(
-                      dimension: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        strings.lyricsTranslationLoading,
-                        style: TextStyle(color: foreground),
+                  ),
+                  _GhostLyricsMenuSwitch(
+                    key: const ValueKey('lyrics-menu-translation-toggle'),
+                    icon: Icons.g_translate_rounded,
+                    colors: const [Color(0xFF11998E), Color(0xFF38EF7D)],
+                    title: strings.translateLyrics,
+                    subtitle: strings.translateLyricsSummary,
+                    value: translationEnabled,
+                    onChanged:
+                        settings == null ||
+                            (!canTranslate && !translationEnabled)
+                        ? null
+                        : (enabled) => unawaited(
+                            settingsController.setLyricsTranslationEnabled(
+                              enabled,
+                            ),
+                          ),
+                  ),
+                  if (canTranslate && translation != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(66, 0, 16, 10),
+                      child: translation.when(
+                        skipLoadingOnRefresh: false,
+                        loading: () => Row(
+                          children: [
+                            SizedBox.square(
+                              dimension: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: accent,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                strings.lyricsTranslationLoading,
+                                style: TextStyle(color: muted, fontSize: 12.5),
+                              ),
+                            ),
+                          ],
+                        ),
+                        error: (_, _) => Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                strings.lyricsTranslationError,
+                                style: TextStyle(color: muted, fontSize: 12.5),
+                              ),
+                            ),
+                            TextButton(
+                              key: const ValueKey('lyrics-translation-retry'),
+                              onPressed: () => ref.invalidate(
+                                currentLyricsTranslationProvider,
+                              ),
+                              child: Text(strings.retry),
+                            ),
+                          ],
+                        ),
+                        data: (view) => view?.alreadyInTargetLanguage == true
+                            ? Text(
+                                strings.lyricsAlreadyInAppLanguage,
+                                style: TextStyle(color: muted, fontSize: 12.5),
+                              )
+                            : const SizedBox.shrink(),
                       ),
                     ),
-                  ],
-                ),
-                error: (_, _) => Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      strings.lyricsTranslationError,
-                      style: TextStyle(color: foreground.withValues(alpha: .7)),
-                    ),
-                    TextButton(
-                      key: const ValueKey('lyrics-translation-retry'),
-                      onPressed: () =>
-                          ref.invalidate(currentLyricsTranslationProvider),
-                      child: Text(strings.retry),
-                    ),
-                  ],
-                ),
-                data: (view) => view?.alreadyInTargetLanguage == true
-                    ? Text(
-                        strings.lyricsAlreadyInAppLanguage,
-                        style: TextStyle(
-                          color: foreground.withValues(alpha: .7),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            _GhostLyricsMenuCard(
+              padding: EdgeInsets.zero,
+              child: InkWell(
+                key: const ValueKey('lyrics-menu-share-lines'),
+                borderRadius: BorderRadius.circular(22),
+                onTap: canTranslate ? onSelectLines : null,
+                child: Opacity(
+                  opacity: canTranslate ? 1 : .45,
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Row(
+                      children: [
+                        const _GhostLyricsMenuBadge(
+                          icon: Icons.format_quote_rounded,
+                          colors: [Color(0xFFF7971E), Color(0xFFFFD200)],
                         ),
-                      )
-                    : const SizedBox.shrink(),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                strings.lyricsShareTitle,
+                                style: TextStyle(
+                                  color: foreground,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 15,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                strings.lyricsShareSelectHint,
+                                style: TextStyle(color: muted, fontSize: 12.5),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(Icons.chevron_right_rounded, color: muted),
+                      ],
+                    ),
+                  ),
+                ),
               ),
-            const Divider(),
-            ListTile(
-              key: const ValueKey('lyrics-menu-share-lines'),
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(Icons.ios_share_rounded, color: foreground),
-              title: Text(
-                strings.lyricsShareTitle,
-                style: TextStyle(color: foreground),
-              ),
-              subtitle: Text(
-                strings.lyricsShareSelectHint,
-                style: TextStyle(color: foreground.withValues(alpha: .7)),
-              ),
-              enabled: canTranslate,
-              onTap: canTranslate ? onSelectLines : null,
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _GhostLyricsMenuCard extends StatelessWidget {
+  const _GhostLyricsMenuCard({
+    required this.child,
+    this.padding = const EdgeInsets.all(14),
+  });
+
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final foreground = AppColors.menuForegroundFor(context);
+    return Material(
+      color: foreground.withValues(alpha: .06),
+      borderRadius: BorderRadius.circular(22),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(padding: padding, child: child),
+    );
+  }
+}
+
+class _GhostLyricsMenuBadge extends StatelessWidget {
+  const _GhostLyricsMenuBadge({
+    required this.icon,
+    required this.colors,
+    this.size = 38,
+  });
+
+  final IconData icon;
+  final List<Color> colors;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: colors,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: colors.last.withValues(alpha: .35),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Icon(icon, color: Colors.white, size: size * .52),
+    );
+  }
+}
+
+class _GhostLyricsMenuRowHeader extends StatelessWidget {
+  const _GhostLyricsMenuRowHeader({
+    required this.icon,
+    required this.colors,
+    required this.title,
+    this.subtitle,
+  });
+
+  final IconData icon;
+  final List<Color> colors;
+  final String title;
+  final String? subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final foreground = AppColors.menuForegroundFor(context);
+    return Row(
+      children: [
+        _GhostLyricsMenuBadge(icon: icon, colors: colors),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: TextStyle(
+                  color: foreground,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 15,
+                ),
+              ),
+              if (subtitle != null) ...[
+                const SizedBox(height: 2),
+                Text(
+                  subtitle!,
+                  style: TextStyle(
+                    color: foreground.withValues(alpha: .62),
+                    fontSize: 12.5,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _GhostLyricsMenuSwitch extends StatelessWidget {
+  const _GhostLyricsMenuSwitch({
+    super.key,
+    required this.icon,
+    required this.colors,
+    required this.title,
+    required this.subtitle,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final IconData icon;
+  final List<Color> colors;
+  final String title;
+  final String subtitle;
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final foreground = AppColors.menuForegroundFor(context);
+    final accent = AppColors.downloadAccentFor(context);
+    return InkWell(
+      onTap: onChanged == null ? null : () => onChanged!(!value),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+        child: Row(
+          children: [
+            _GhostLyricsMenuBadge(icon: icon, colors: colors),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      color: foreground,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 15,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: TextStyle(
+                      color: foreground.withValues(alpha: .62),
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Switch.adaptive(
+              value: value,
+              activeTrackColor: accent,
+              onChanged: onChanged,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _GhostLyricsAlignOption extends StatelessWidget {
+  const _GhostLyricsAlignOption({
+    super.key,
+    required this.label,
+    required this.centered,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool centered;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final foreground = AppColors.menuForegroundFor(context);
+    final accent = AppColors.downloadAccentFor(context);
+    final lineColor = selected ? accent : foreground.withValues(alpha: .35);
+    Widget line(double factor) => FractionallySizedBox(
+      widthFactor: factor,
+      alignment: centered ? Alignment.center : Alignment.centerLeft,
+      child: Container(
+        height: 5,
+        margin: const EdgeInsets.symmetric(vertical: 2.5),
+        decoration: BoxDecoration(
+          color: lineColor,
+          borderRadius: BorderRadius.circular(3),
+        ),
+      ),
+    );
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
+          decoration: BoxDecoration(
+            color: selected
+                ? accent.withValues(alpha: .14)
+                : foreground.withValues(alpha: .04),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: selected ? accent : foreground.withValues(alpha: .10),
+              width: selected ? 1.6 : 1,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              line(.9),
+              line(.6),
+              line(.78),
+              const SizedBox(height: 10),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (selected) ...[
+                    Icon(Icons.check_circle_rounded, size: 15, color: accent),
+                    const SizedBox(width: 5),
+                  ],
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: selected ? accent : foreground,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

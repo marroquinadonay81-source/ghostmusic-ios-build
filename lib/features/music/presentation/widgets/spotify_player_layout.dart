@@ -4,7 +4,6 @@ part of 'player_panel.dart';
 // Carátula, controles y, al deslizar hacia abajo, la letra (ampliable) y la
 // información del artista cuando YouTube Music la tiene.
 
-const _spotifyGreen = Color(0xFF1ED760);
 const _spotifyBase = Color(0xFF121212);
 
 class _SpotifyPlayerLayout extends ConsumerStatefulWidget {
@@ -244,24 +243,22 @@ class _SpotifyHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final accent = AppColors.downloadAccentFor(context);
     return ColoredBox(
-      color: const Color(0xFF242424).withValues(alpha: progress * 0.96),
+      color: const Color(0xFF16161A).withValues(alpha: progress * 0.96),
       child: Padding(
         padding: EdgeInsets.only(top: topInset),
         child: SizedBox(
           height: height,
           child: Row(
             children: [
-              const SizedBox(width: 4),
+              const SizedBox(width: 8),
               if (onCollapse != null)
-                IconButton(
+                _GhostGlassCircleButton(
                   tooltip: 'Cerrar',
                   onPressed: onCollapse,
-                  icon: const Icon(
-                    Icons.keyboard_arrow_down_rounded,
-                    size: 32,
-                    color: Colors.white,
-                  ),
+                  icon: Icons.keyboard_arrow_down_rounded,
+                  iconSize: 28,
                 )
               else
                 const SizedBox(width: 48),
@@ -277,13 +274,50 @@ class _SpotifyHeader extends StatelessWidget {
                     children: [
                       Opacity(
                         opacity: 1 - progress,
-                        child: const Text(
-                          'Reproduciendo ahora',
-                          maxLines: 1,
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w700,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: .10),
+                            borderRadius: BorderRadius.circular(99),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: .14),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 7,
+                                height: 7,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: accent,
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: accent.withValues(alpha: .8),
+                                      blurRadius: 8,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 7),
+                              const Flexible(
+                                child: Text(
+                                  'SONANDO EN GHOSTMUSIC',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10.5,
+                                    letterSpacing: 1.3,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
@@ -319,15 +353,12 @@ class _SpotifyHeader extends StatelessWidget {
                   ),
                 ),
               ),
-              IconButton(
+              _GhostGlassCircleButton(
                 tooltip: 'Cola de reproducción',
                 onPressed: onToggleQueue,
-                icon: const Icon(
-                  Icons.queue_music_rounded,
-                  color: Colors.white,
-                ),
+                icon: Icons.playlist_play_rounded,
               ),
-              const SizedBox(width: 4),
+              const SizedBox(width: 8),
             ],
           ),
         ),
@@ -358,19 +389,26 @@ class _SpotifyArtwork extends StatelessWidget {
       ),
     );
     final value = source?.trim();
+    final accent = AppColors.downloadAccentFor(context);
     return DecoratedBox(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(8),
-        boxShadow: const [
+        borderRadius: BorderRadius.circular(26),
+        boxShadow: [
           BoxShadow(
+            color: accent.withValues(alpha: .28),
+            blurRadius: 44,
+            spreadRadius: -6,
+            offset: const Offset(0, 18),
+          ),
+          const BoxShadow(
             color: Color(0x80000000),
-            blurRadius: 30,
-            offset: Offset(0, 14),
+            blurRadius: 26,
+            offset: Offset(0, 12),
           ),
         ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(26),
         child: SizedBox.square(
           dimension: side,
           child: value == null || value.isEmpty
@@ -418,28 +456,13 @@ class _SpotifyControls extends ConsumerWidget {
     final controller = ref.read(playerControllerProvider.notifier);
     final isPlaying = snapshot.status == PlayerStatus.playing;
     final isLoading = snapshot.status == PlayerStatus.loading;
-    final thumbnail = artworkSource?.trim();
+    final accent = AppColors.downloadAccentFor(context);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
           children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: SizedBox.square(
-                dimension: 48,
-                child: thumbnail == null || thumbnail.isEmpty
-                    ? const ColoredBox(color: Color(0xFF2A2A2A))
-                    : SourceImage(
-                        source: thumbnail,
-                        fit: BoxFit.cover,
-                        cacheWidth: 160,
-                        fallback: const ColoredBox(color: Color(0xFF2A2A2A)),
-                      ),
-              ),
-            ),
-            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -450,9 +473,9 @@ class _SpotifyControls extends ConsumerWidget {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.4,
+                      fontSize: 25,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: -0.6,
                     ),
                   )),
                   const SizedBox(height: 2),
@@ -462,10 +485,10 @@ class _SpotifyControls extends ConsumerWidget {
                       snapshot.artist ?? '',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white70,
+                      style: TextStyle(
+                        color: Color.lerp(Colors.white70, accent, .35),
                         fontSize: 16,
-                        fontWeight: FontWeight.w500,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
@@ -483,7 +506,7 @@ class _SpotifyControls extends ConsumerWidget {
         const SizedBox(height: 10),
         _AppleMusicTimeline(
           strings: strings,
-          activeTrackColor: Colors.white,
+          activeTrackColor: accent,
           sliderKey: const ValueKey('spotify-player-seek'),
         ),
         if (hasError && errorText != null) ...[
@@ -500,24 +523,41 @@ class _SpotifyControls extends ConsumerWidget {
               icon: Icon(
                 Icons.shuffle_rounded,
                 size: 26,
-                color: snapshot.shuffleEnabled
-                    ? _spotifyGreen
-                    : Colors.white70,
+                color: snapshot.shuffleEnabled ? accent : Colors.white70,
               ),
             ),
             IconButton(
               tooltip: 'Anterior',
               onPressed: hasTrack ? () => controller.playPrevious() : null,
               icon: const Icon(
-                Icons.skip_previous_rounded,
-                size: 44,
+                Icons.fast_rewind_rounded,
+                size: 40,
                 color: Colors.white,
               ),
             ),
-            SizedBox.square(
-              dimension: 70,
+            Container(
+              width: 76,
+              height: 76,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    Color.lerp(accent, Colors.white, .30)!,
+                    accent,
+                  ],
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: accent.withValues(alpha: .45),
+                    blurRadius: 24,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
+              ),
               child: Material(
-                color: Colors.white,
+                color: Colors.transparent,
                 shape: const CircleBorder(),
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
@@ -528,15 +568,15 @@ class _SpotifyControls extends ConsumerWidget {
                             dimension: 28,
                             child: CircularProgressIndicator(
                               strokeWidth: 3,
-                              color: Colors.black,
+                              color: Colors.white,
                             ),
                           )
                         : Icon(
                             isPlaying
                                 ? Icons.pause_rounded
                                 : Icons.play_arrow_rounded,
-                            size: 42,
-                            color: Colors.black,
+                            size: 44,
+                            color: Colors.white,
                           ),
                   ),
                 ),
@@ -546,8 +586,8 @@ class _SpotifyControls extends ConsumerWidget {
               tooltip: 'Siguiente',
               onPressed: hasTrack ? () => controller.playNext() : null,
               icon: const Icon(
-                Icons.skip_next_rounded,
-                size: 44,
+                Icons.fast_forward_rounded,
+                size: 40,
                 color: Colors.white,
               ),
             ),
@@ -561,27 +601,43 @@ class _SpotifyControls extends ConsumerWidget {
                 size: 26,
                 color: snapshot.repeatMode == PlaybackRepeatMode.off
                     ? Colors.white70
-                    : _spotifyGreen,
+                    : accent,
               ),
             ),
           ],
         ),
-        Row(
-          children: [
-            const Icon(Icons.speaker_group_outlined, size: 18, color: Colors.white60),
-            const SizedBox(width: 6),
-            const Expanded(
-              child: Text(
-                'GhostMusic',
-                style: TextStyle(color: Colors.white60, fontSize: 12.5),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: .07),
+            borderRadius: BorderRadius.circular(99),
+            border: Border.all(color: Colors.white.withValues(alpha: .10)),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.blur_on_rounded, size: 18, color: accent),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'GhostMusic',
+                  style: TextStyle(
+                    color: Colors.white70,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
               ),
-            ),
-            IconButton(
-              tooltip: 'Cola de reproducción',
-              onPressed: onToggleQueue,
-              icon: const Icon(Icons.format_list_bulleted_rounded, color: Colors.white),
-            ),
-          ],
+              IconButton(
+                tooltip: 'Cola de reproducción',
+                onPressed: onToggleQueue,
+                icon: const Icon(
+                  Icons.playlist_play_rounded,
+                  color: Colors.white,
+                ),
+              ),
+            ],
+          ),
         ),
       ],
     );
@@ -649,31 +705,63 @@ class _SpotifyLyricsCard extends ConsumerWidget {
       );
     }
 
-    return Material(
-      color: const Color(0xFF6E6E6E),
-      borderRadius: BorderRadius.circular(16),
+    final accent = AppColors.downloadAccentFor(context);
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(26),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color.alphaBlend(
+              accent.withValues(alpha: .42),
+              const Color(0xFF1A1A20),
+            ),
+            const Color(0xFF141418),
+          ],
+        ),
+        border: Border.all(color: accent.withValues(alpha: .28)),
+      ),
+      child: Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(26),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onOpenLyrics,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 12, 22),
+          padding: const EdgeInsets.fromLTRB(18, 14, 12, 22),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
+                  Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: accent.withValues(alpha: .9),
+                    ),
+                    child: const Icon(
+                      Icons.lyrics_rounded,
+                      size: 17,
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
                   const Expanded(
                     child: Text(
-                      'Letra',
+                      'LETRA',
                       style: TextStyle(
                         color: Colors.white,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
+                        fontSize: 13,
+                        letterSpacing: 1.6,
+                        fontWeight: FontWeight.w900,
                       ),
                     ),
                   ),
                   Material(
-                    color: const Color(0x52000000),
+                    color: Colors.white.withValues(alpha: .10),
                     shape: const CircleBorder(),
                     child: IconButton(
                       tooltip: 'Ampliar letra',
@@ -696,6 +784,7 @@ class _SpotifyLyricsCard extends ConsumerWidget {
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -754,7 +843,7 @@ class _SpotifySyncedLyricsPreview extends ConsumerWidget {
                 style: _spotifyLyricStyle(
                   start + index == current
                       ? Colors.white
-                      : const Color(0xE0000000),
+                      : Colors.white.withValues(alpha: .34),
                 ),
               ),
             ),
@@ -855,8 +944,11 @@ class _SpotifyArtistCardState extends ConsumerState<_SpotifyArtistCard> {
         );
 
         return Material(
-          color: const Color(0xFF242424),
-          borderRadius: BorderRadius.circular(16),
+          color: const Color(0xFF18181D),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(26),
+            side: BorderSide(color: Colors.white.withValues(alpha: .08)),
+          ),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: widget.onOpenArtist,
@@ -981,4 +1073,39 @@ String? _hiResArtistThumbnail(String? url) {
     (_) => '=w900-h900',
   );
   return resized.replaceAllMapped(RegExp(r'=s\d+'), (_) => '=s900');
+}
+
+class _GhostGlassCircleButton extends StatelessWidget {
+  const _GhostGlassCircleButton({
+    required this.tooltip,
+    required this.onPressed,
+    required this.icon,
+    this.iconSize = 24,
+  });
+
+  final String tooltip;
+  final VoidCallback? onPressed;
+  final IconData icon;
+  final double iconSize;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.white.withValues(alpha: .10),
+        shape: CircleBorder(
+          side: BorderSide(color: Colors.white.withValues(alpha: .14)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onPressed,
+          child: SizedBox.square(
+            dimension: 40,
+            child: Icon(icon, size: iconSize, color: Colors.white),
+          ),
+        ),
+      ),
+    );
+  }
 }

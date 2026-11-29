@@ -24,6 +24,58 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.3',
+    date: '29 nov 2026',
+    improvements: <String>[
+      'Reproductor GhostMusic rediseñado: portada redondeada con brillo del '
+          'color de la app, botón de play con degradado, barra y controles '
+          'del color de la app, botones de cristal arriba y tarjeta de letra '
+          'nueva.',
+      'Letras con identidad propia: encabezado nuevo, la línea que suena '
+          'lleva una barra del color de la app y el botón de ajustes cambió.',
+      'Ajustes de la letra (la tuerca) rediseñados: Sincronía, Alineación '
+          'con vista previa, Romanizar, Traducir y Compartir en tarjetas.',
+      'Biblioteca nueva: tus playlists en cuadrícula, carpetas en burbujas '
+          'con íconos de color y botón Nueva.',
+      'Música local renovada: tarjeta de todas las canciones, carpetas en '
+          'burbujas y botón de play nuevo.',
+      'Íconos nuevos en la barra de navegación.',
+    ],
+    fixes: <String>[
+      'Se quitaron los restos del diseño viejo en Local y en el reproductor.',
+    ],
+  ),
+  GhostRelease(
+    version: '1.6.2',
+    date: '29 nov 2026',
+    improvements: <String>[
+      'Playlists compartidas (para parejas o amigos): compartí una playlist '
+          'con un código y lo que uno agrega o quita le aparece al otro. '
+          'Está en Escuchar juntos > Playlists compartidas.',
+      'Compartir como video (iPhone): un video vertical con el clip del '
+          'video musical atrás, la canción sonando y la portada al frente, '
+          'listo para WhatsApp o Instagram. Ya no se comparten enlaces.',
+      'HiFi: ahora se espera más por el FLAC (y se intenta dos veces) antes '
+          'de pasar a Opus, y el servidor nunca se bloquea mientras buscás '
+          'la canción que vas a escuchar.',
+
+      'Ajustes renovados con vista previa: Color de la app (gotas de dos '
+          'tonos), Efecto de la app (Color, Sombra, Cristal), estilo de la '
+          'portada, mini reproductor y su fondo, y Mostrar códec y calidad.',
+      'Mini reproductor nuevo: Flotante, una tarjeta separada de los bordes.',
+      'Apariencia de letras, idioma, privacidad, cuentas y Live con diseño '
+          'nuevo; la conexión a Live ahora muestra su estado en una tarjeta.',
+    ],
+    fixes: <String>[
+      'Crossfade en iPhone: ya no se distorsiona el cambio de canción; una '
+          'baja y la otra sube suave sin saturar.',
+      'Letras al deslizar hacia arriba: ya no se quedan a medias detrás de '
+          'la portada.',
+      'Escuchar juntos: ahora sí pone la canción de la otra persona (antes '
+          'no funcionaba con canciones HiFi ni descargadas).',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.1',
     date: '29 nov 2026',
     improvements: <String>[

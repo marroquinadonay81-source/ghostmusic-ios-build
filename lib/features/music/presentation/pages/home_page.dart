@@ -1351,59 +1351,59 @@ class _HomePageState extends ConsumerState<HomePage>
         ? [
             _AppDestination(
               index: _homeIndex,
-              icon: Icons.home_rounded,
+              icon: Icons.auto_awesome_mosaic_rounded,
               label: strings.home,
             ),
             _AppDestination(
               index: _searchIndex,
-              icon: Icons.search_rounded,
+              icon: Icons.travel_explore_rounded,
               label: strings.search,
             ),
             _AppDestination(
               index: _localIndex,
-              icon: Icons.folder_rounded,
+              icon: Icons.download_for_offline_rounded,
               label: strings.localTab,
             ),
             _AppDestination(
               index: _libraryIndex,
-              icon: Icons.library_music_rounded,
+              icon: Icons.collections_bookmark_rounded,
               label: strings.library,
             ),
             _AppDestination(
               index: _settingsIndex,
-              icon: Icons.settings_rounded,
+              icon: Icons.tune_rounded,
               label: strings.settings,
             ),
           ]
         : [
             _AppDestination(
               index: _homeIndex,
-              icon: Icons.home_rounded,
+              icon: Icons.auto_awesome_mosaic_rounded,
               label: strings.home,
             ),
             _AppDestination(
               index: _searchIndex,
-              icon: Icons.search_rounded,
+              icon: Icons.travel_explore_rounded,
               label: strings.search,
             ),
             _AppDestination(
               index: _localIndex,
-              icon: Icons.folder_rounded,
+              icon: Icons.download_for_offline_rounded,
               label: strings.localTab,
             ),
             _AppDestination(
               index: _playerIndex,
-              icon: Icons.graphic_eq_rounded,
+              icon: Icons.motion_photos_on_rounded,
               label: strings.player,
             ),
             _AppDestination(
               index: _libraryIndex,
-              icon: Icons.library_music_rounded,
+              icon: Icons.collections_bookmark_rounded,
               label: strings.library,
             ),
             _AppDestination(
               index: _settingsIndex,
-              icon: Icons.settings_rounded,
+              icon: Icons.tune_rounded,
               label: strings.settings,
             ),
           ];
@@ -1430,7 +1430,7 @@ class _HomePageState extends ConsumerState<HomePage>
         miniPlayerAppearance.backgroundMode.isLiquidGlass &&
         !_playerTransitionActive &&
         !_isPlayerSelected &&
-        miniPlayerMode == MiniPlayerMode.capsule &&
+        miniPlayerMode != MiniPlayerMode.standard &&
         Theme.of(context).platform == TargetPlatform.android;
     final liquidBottomNavigationCollapsed =
         showBottomNavigation &&
@@ -1455,7 +1455,7 @@ class _HomePageState extends ConsumerState<HomePage>
     final collapsedMiniPlayerHorizontalInset = liquidBottomNavigationCollapsed
         ? 10.0 +
               liquidNavigationHeight +
-              (miniPlayerMode == MiniPlayerMode.capsule ? 0.0 : 8.0)
+              (miniPlayerMode != MiniPlayerMode.standard ? 0.0 : 8.0)
         : 0.0;
 
     void selectBottomNavigationDestination(int index) {

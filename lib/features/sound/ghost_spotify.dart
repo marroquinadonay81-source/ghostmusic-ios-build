@@ -380,7 +380,7 @@ class GhostSpotifyImportTile extends ConsumerWidget {
     return ListenableBuilder(
       listenable: account,
       builder: (context, _) => GhostSettingsTile(
-        icon: Icons.queue_music_rounded,
+        icon: Icons.move_down_rounded,
         color: const Color(0xFF1ED760),
         title: 'Importar playlists',
         subtitle: account.isLoggedIn

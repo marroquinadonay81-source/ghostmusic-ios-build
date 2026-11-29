@@ -33,6 +33,7 @@ import '../providers/youtube_music_auth_controller.dart';
 import '../../../personalize/ghost_profile.dart';
 import '../../../personalize/ghost_settings_home.dart';
 import '../../../personalize/ghost_settings_kit.dart';
+import '../../../personalize/ghost_settings_pickers.dart';
 import '../../../personalize/ghost_whats_new.dart' show showGhostWhatsNew;
 import '../../../sound/ghost_offline.dart' show showGhostDiagnostics;
 import '../../../sound/ghost_speed.dart' show GhostSpeedButton;
@@ -593,7 +594,7 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         children: [
           _SettingsEntryCard(
             key: const ValueKey('settings-card-recommendation-history'),
-            icon: Icons.auto_awesome_rounded,
+            icon: Icons.manage_history_rounded,
             title: strings.recommendationHistory,
             subtitle: state.recommendationHistoryEnabled
                 ? strings.recommendationHistoryEnabled
@@ -618,7 +619,7 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
           const SizedBox(height: appCardGap),
           _SettingsEntryCard(
             key: const ValueKey('settings-card-clear-recommendations'),
-            icon: Icons.delete_sweep_outlined,
+            icon: Icons.cleaning_services_rounded,
             title: strings.clearRecommendationHistory,
             subtitle: strings.clearRecommendationHistorySummary,
             accent: Theme.of(context).colorScheme.error,
@@ -649,7 +650,7 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
           const SizedBox(height: appCardGap),
           _SettingsEntryCard(
             key: const ValueKey('settings-card-language'),
-            icon: Icons.language_rounded,
+            icon: Icons.translate_rounded,
             title: strings.language,
             subtitle: state.language.label,
             onTap: () => _chooseLanguage(
@@ -772,7 +773,7 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         children: [
           _SettingsEntryCard(
             key: const ValueKey('settings-whats-new'),
-            icon: Icons.new_releases_rounded,
+            icon: Icons.celebration_rounded,
             title: 'Novedades (versión ${AppConstants.appVersion})',
             subtitle: 'Mejoras y arreglos de esta versión',
             onTap: () => unawaited(showGhostWhatsNew(context)),
@@ -780,7 +781,7 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
           const SizedBox(height: appCardGap),
           _SettingsEntryCard(
             key: const ValueKey('settings-diagnostics'),
-            icon: Icons.wifi_rounded,
+            icon: Icons.network_check_rounded,
             title: 'Diagnóstico de Wi-Fi',
             subtitle: 'Revisa la conexión, las descargas y el registro',
             onTap: () => unawaited(showGhostDiagnostics(context)),
@@ -885,9 +886,26 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        YouTubeMusicSettingsAccountCard(strings: strings),
+        const GhostSetSectionTitle('Tu cuenta'),
+        // Tarjeta de la cuenta con un marco de color.
+        Container(
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(26),
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFFFF4D67), Color(0xFF7C3AED), Color(0xFF1ED760)],
+            ),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(23),
+            child: YouTubeMusicSettingsAccountCard(strings: strings),
+          ),
+        ),
         if (isSignedIn) ...[
-          const SizedBox(height: appCardGap),
+          const SizedBox(height: appSectionGap),
+          const GhostSetSectionTitle('Pasar tu música'),
           const GhostSpotifyImportTile(),
           // Discord solo deja mostrar la actividad desde la PC.
           if (Platform.isWindows) const GhostDiscordTile(),
@@ -905,7 +923,7 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                     if (showSupportedLinks)
                       _SettingsEntryCard(
                         key: const ValueKey('settings-card-supported-links'),
-                        icon: Icons.link_rounded,
+                        icon: Icons.add_link_rounded,
                         title: strings.supportedLinks,
                         subtitle: strings.supportedLinksSummary,
                         onTap: _openSupportedLinksSettings,
@@ -915,7 +933,7 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                     if (tiktokLive != null) ...[
                       _SettingsEntryCard(
                         key: const ValueKey('settings-card-live'),
-                        icon: Icons.live_tv_rounded,
+                        icon: Icons.sensors_rounded,
                         title: strings.liveConnection,
                         subtitle:
                             liveState?.message ??
@@ -1960,7 +1978,7 @@ class _AboutApplicationSettings extends StatelessWidget {
       children: [
         _SettingsEntryCard(
           key: const ValueKey('settings-about-version'),
-          icon: Icons.sell_outlined,
+          icon: Icons.verified_rounded,
           title: strings.versionLabel,
           subtitle: AppConstants.appVersion,
           // GhostMusic no busca actualizaciones en el repositorio original.
@@ -1972,20 +1990,6 @@ class _AboutApplicationSettings extends StatelessWidget {
                   child: CircularProgressIndicator(strokeWidth: 2.2),
                 )
               : null,
-        ),
-        const SizedBox(height: appCardGap),
-        _SettingsEntryCard(
-          key: const ValueKey('settings-about-whats-new'),
-          icon: Icons.auto_awesome_rounded,
-          title: strings.choose(
-            'Novedades de ${AppConstants.appVersion}',
-            "What's new in ${AppConstants.appVersion}",
-          ),
-          subtitle: strings.choose(
-            'Widget, personalización, rendimiento, idiomas y más',
-            'Widget, customization, performance, languages, and more',
-          ),
-          onTap: () => _showWhatsNew(context),
         ),
       ],
     );
@@ -2093,41 +2097,145 @@ class _LanguageSelectorDialog extends StatelessWidget {
   final AppLanguage language;
   final AppStrings strings;
 
+  static const _palette = <(Color, Color)>[
+    (Color(0xFFFF8A65), Color(0xFFD84315)),
+    (Color(0xFF64B5F6), Color(0xFF1565C0)),
+    (Color(0xFF81C784), Color(0xFF2E7D32)),
+    (Color(0xFFBA68C8), Color(0xFF6A1B9A)),
+    (Color(0xFFFFD54F), Color(0xFFF57F17)),
+    (Color(0xFF4DD0E1), Color(0xFF00838F)),
+    (Color(0xFFF06292), Color(0xFFAD1457)),
+    (Color(0xFF90A4AE), Color(0xFF37474F)),
+  ];
+
   @override
   Widget build(BuildContext context) {
-    return AppAlertDialog(
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final onSurface = theme.colorScheme.onSurface;
+    final panel = dark ? const Color(0xFF121216) : theme.colorScheme.surface;
+    final bubble = dark ? const Color(0xFF1E1E24) : theme.colorScheme.surfaceContainerHigh;
+    return Dialog(
       key: const ValueKey('settings-language-dialog'),
-      scrollable: true,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      title: Text(strings.language),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (var index = 0; index < AppLanguage.values.length; index++) ...[
-              if (index > 0) const SizedBox(height: 8),
-              _SettingsDialogOption(
-                key: ValueKey(
-                  'settings-language-option-${AppLanguage.values[index].name}',
+      backgroundColor: panel,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420, maxHeight: 620),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 20, 18, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: const BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(
+                        colors: [Color(0xFF7CE0C3), Color(0xFF26A69A)],
+                      ),
+                    ),
+                    child: const Icon(Icons.translate_rounded, color: Colors.white),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      strings.language,
+                      style: TextStyle(
+                        color: onSurface,
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('settings-language-cancel'),
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: AppLanguage.values.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (context, index) {
+                    final option = AppLanguage.values[index];
+                    final selected = option == language;
+                    final (a, b) = _palette[index % _palette.length];
+                    final code = option.name.length >= 2
+                        ? option.name.substring(0, 2).toUpperCase()
+                        : option.name.toUpperCase();
+                    return Material(
+                      key: ValueKey('settings-language-option-${option.name}'),
+                      color: bubble,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20),
+                        side: BorderSide(
+                          color: selected ? a : Colors.transparent,
+                          width: 2,
+                        ),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: () => Navigator.of(context).pop(option),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 38,
+                                height: 38,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  gradient: LinearGradient(colors: [a, b]),
+                                ),
+                                child: Text(
+                                  code,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  option.label,
+                                  style: TextStyle(
+                                    color: onSurface,
+                                    fontSize: 16,
+                                    fontWeight: selected
+                                        ? FontWeight.w800
+                                        : FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              if (selected)
+                                Icon(Icons.check_circle_rounded, color: a),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
                 ),
-                selected: language == AppLanguage.values[index],
-                icon: Icons.language_rounded,
-                label: AppLanguage.values[index].label,
-                onTap: () =>
-                    Navigator.of(context).pop(AppLanguage.values[index]),
               ),
             ],
-          ],
+          ),
         ),
       ),
-      actions: [
-        TextButton(
-          key: const ValueKey('settings-language-cancel'),
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(strings.cancel),
-        ),
-      ],
     );
   }
 }
@@ -2939,16 +3047,63 @@ class _AppearanceSettings extends StatelessWidget {
               : PlayerStyle.appleMusic);
 
   Future<void> _chooseMiniPlayerMode(BuildContext context) async {
-    final selected = await showAppDialog<MiniPlayerMode>(
+    final selected = await showGhostPreviewPicker<MiniPlayerMode>(
       context: context,
-      builder: (_) =>
-          _MiniPlayerModeSelectorDialog(mode: miniPlayerMode, strings: strings),
+      title: 'Estilo del mini reproductor',
+      subtitle: 'Así se ve la barra de abajo mientras suena algo.',
+      selected: miniPlayerMode,
+      options: const [
+        GhostPickerOption(
+          value: MiniPlayerMode.standard,
+          label: 'Barra',
+          icon: Icons.horizontal_rule_rounded,
+          description: 'Pegada abajo de punta a punta.',
+          colors: (Color(0xFF64B5F6), Color(0xFF1E5BB8)),
+        ),
+        GhostPickerOption(
+          value: MiniPlayerMode.capsule,
+          label: 'Cápsula',
+          icon: Icons.panorama_wide_angle_select_rounded,
+          description: 'Redonda, con la portada en círculo y el progreso alrededor.',
+          colors: (Color(0xFFFF8A80), Color(0xFFC2185B)),
+        ),
+        GhostPickerOption(
+          value: MiniPlayerMode.floating,
+          label: 'Flotante',
+          icon: Icons.picture_in_picture_alt_rounded,
+          description: 'Nuevo: una tarjeta que flota separada de los bordes.',
+          colors: (Color(0xFF69F0AE), Color(0xFF00897B)),
+        ),
+      ],
+      previewBuilder: (context, mode) => GhostMiniPlayerPreview(
+        shape: switch (mode) {
+          MiniPlayerMode.standard => GhostMiniPreviewShape.bar,
+          MiniPlayerMode.capsule => GhostMiniPreviewShape.capsule,
+          MiniPlayerMode.floating => GhostMiniPreviewShape.floating,
+        },
+        fill: _miniFill(miniPlayerBackgroundMode),
+      ),
     );
     if (!context.mounted || selected == null || selected == miniPlayerMode) {
       return;
     }
     await onMiniPlayerModeChanged(selected);
   }
+
+  static GhostMiniPreviewFill _miniFill(MiniPlayerBackgroundMode mode) =>
+      switch (mode) {
+        MiniPlayerBackgroundMode.accent => GhostMiniPreviewFill.accent,
+        MiniPlayerBackgroundMode.artwork => GhostMiniPreviewFill.artwork,
+        MiniPlayerBackgroundMode.transparent =>
+          GhostMiniPreviewFill.transparent,
+        MiniPlayerBackgroundMode.liquidGlass => GhostMiniPreviewFill.glass,
+      };
+
+  GhostMiniPreviewShape get _miniShape => switch (miniPlayerMode) {
+    MiniPlayerMode.standard => GhostMiniPreviewShape.bar,
+    MiniPlayerMode.capsule => GhostMiniPreviewShape.capsule,
+    MiniPlayerMode.floating => GhostMiniPreviewShape.floating,
+  };
 
   Future<void> _choosePlayerStyle(BuildContext context) async {
     final selected = await showAppDialog<PlayerStyle>(
@@ -2973,11 +3128,29 @@ class _AppearanceSettings extends StatelessWidget {
   }
 
   Future<void> _choosePlayerArtworkStyle(BuildContext context) async {
-    final selected = await showAppDialog<PlayerArtworkStyle>(
+    final selected = await showGhostPreviewPicker<PlayerArtworkStyle>(
       context: context,
-      builder: (_) => _PlayerArtworkStyleSelectorDialog(
-        style: playerArtworkStyle,
-        strings: strings,
+      title: 'Estilo de la portada',
+      subtitle: 'Cómo se acomoda la portada en el reproductor.',
+      selected: playerArtworkStyle,
+      options: const [
+        GhostPickerOption(
+          value: PlayerArtworkStyle.classic,
+          label: 'Enmarcada',
+          icon: Icons.filter_frames_rounded,
+          description: 'La portada con margen y esquinas redondas.',
+          colors: (Color(0xFFFFB74D), Color(0xFFE65100)),
+        ),
+        GhostPickerOption(
+          value: PlayerArtworkStyle.expanded,
+          label: 'De borde a borde',
+          icon: Icons.fullscreen_rounded,
+          description: 'La portada llena todo el ancho de la pantalla.',
+          colors: (Color(0xFFB388FF), Color(0xFF5E35B1)),
+        ),
+      ],
+      previewBuilder: (context, style) => GhostArtworkStylePreview(
+        expanded: style == PlayerArtworkStyle.expanded,
       ),
     );
     if (!context.mounted ||
@@ -2989,11 +3162,41 @@ class _AppearanceSettings extends StatelessWidget {
   }
 
   Future<void> _chooseSurfaceBackgroundMode(BuildContext context) async {
-    final selected = await showAppDialog<SurfaceBackgroundMode>(
+    final selected = await showGhostPreviewPicker<SurfaceBackgroundMode>(
       context: context,
-      builder: (_) => _SurfaceBackgroundSelectorDialog(
-        mode: surfaceBackgroundMode,
-        strings: strings,
+      title: 'Efecto de la app',
+      subtitle: 'Cómo se ven las tarjetas y menús de toda la app.',
+      selected: surfaceBackgroundMode,
+      options: const [
+        GhostPickerOption(
+          value: SurfaceBackgroundMode.accent,
+          label: 'Color',
+          icon: Icons.palette_rounded,
+          description: 'Tarjetas sólidas teñidas con el color de la app.',
+          colors: (Color(0xFFFF8A65), Color(0xFFD84315)),
+        ),
+        GhostPickerOption(
+          value: SurfaceBackgroundMode.transparent,
+          label: 'Sombra',
+          icon: Icons.opacity_rounded,
+          description: 'Tarjetas suaves y transparentes.',
+          colors: (Color(0xFF90A4AE), Color(0xFF37474F)),
+        ),
+        GhostPickerOption(
+          value: SurfaceBackgroundMode.liquidGlass,
+          label: 'Cristal',
+          icon: Icons.diamond_rounded,
+          description: 'Vidrio esmerilado que deja ver los colores de atrás.',
+          colors: (Color(0xFF80DEEA), Color(0xFF00838F)),
+        ),
+      ],
+      previewBuilder: (context, mode) => GhostSurfaceEffectPreview(
+        kind: switch (mode) {
+          SurfaceBackgroundMode.accent => GhostSurfacePreviewKind.solid,
+          SurfaceBackgroundMode.transparent =>
+            GhostSurfacePreviewKind.transparent,
+          SurfaceBackgroundMode.liquidGlass => GhostSurfacePreviewKind.glass,
+        },
       ),
     );
     if (!context.mounted ||
@@ -3032,12 +3235,42 @@ class _AppearanceSettings extends StatelessWidget {
   }
 
   Future<void> _chooseMiniPlayerBackgroundMode(BuildContext context) async {
-    final selected = await showAppDialog<MiniPlayerBackgroundMode>(
+    final selected = await showGhostPreviewPicker<MiniPlayerBackgroundMode>(
       context: context,
-      builder: (_) => _MiniPlayerBackgroundSelectorDialog(
-        mode: miniPlayerBackgroundMode,
-        strings: strings,
-      ),
+      title: 'Fondo del mini reproductor',
+      selected: miniPlayerBackgroundMode,
+      options: const [
+        GhostPickerOption(
+          value: MiniPlayerBackgroundMode.accent,
+          label: 'Color de la app',
+          icon: Icons.color_lens_rounded,
+          description: 'Un fondo sólido con el color de la app.',
+          colors: (Color(0xFFFF8A65), Color(0xFFD84315)),
+        ),
+        GhostPickerOption(
+          value: MiniPlayerBackgroundMode.artwork,
+          label: 'Colores de la portada',
+          icon: Icons.gradient_rounded,
+          description: 'Toma los colores de la canción que suena.',
+          colors: (Color(0xFFFFD54F), Color(0xFFF57F17)),
+        ),
+        GhostPickerOption(
+          value: MiniPlayerBackgroundMode.transparent,
+          label: 'Humo',
+          icon: Icons.cloud_rounded,
+          description: 'Oscuro y transparente, deja ver la app detrás.',
+          colors: (Color(0xFF90A4AE), Color(0xFF37474F)),
+        ),
+        GhostPickerOption(
+          value: MiniPlayerBackgroundMode.liquidGlass,
+          label: 'Cristal',
+          icon: Icons.diamond_rounded,
+          description: 'Vidrio esmerilado con borde brillante.',
+          colors: (Color(0xFF80DEEA), Color(0xFF00838F)),
+        ),
+      ],
+      previewBuilder: (context, mode) =>
+          GhostMiniPlayerPreview(shape: _miniShape, fill: _miniFill(mode)),
     );
     if (!context.mounted ||
         selected == null ||
@@ -3144,50 +3377,33 @@ class _AppearanceSettings extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 16),
-          Text(
-            strings.accentColor,
-            style: Theme.of(
-              context,
-            ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 10),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 328),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final columnCount = constraints.maxWidth < 328 ? 5 : 6;
-                  return GridView.builder(
-                    key: const ValueKey('accent-palette-grid'),
-                    shrinkWrap: true,
-                    primary: false,
-                    physics: const NeverScrollableScrollPhysics(),
-                    padding: EdgeInsets.zero,
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: columnCount,
-                      crossAxisSpacing: 8,
-                      mainAxisSpacing: 8,
-                    ),
-                    itemCount: AppAccent.values.length,
-                    itemBuilder: (context, index) {
-                      final option = AppAccent.values[index];
-                      return _AccentSwatch(
-                        accent: option,
-                        selected: option == accent,
-                        label: strings.accentLabel(option),
-                        onTap: () => onAccentChanged(option),
-                      );
-                    },
-                  );
-                },
-              ),
+          // Color de la app (solo sin tema; los temas traen sus colores).
+          if (!GhostVisualTheme.of(context).isActive) ...[
+            const SizedBox(height: 16),
+            Text(
+              'Color de la app',
+              style: Theme.of(
+                context,
+              ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
             ),
-          ),
+            const SizedBox(height: 10),
+            GhostAppColorPicker(
+              key: const ValueKey('accent-palette-grid'),
+              colors: [
+                for (final option in AppAccent.values)
+                  (option.seedColor, option.darkColor),
+              ],
+              labels: [
+                for (final option in AppAccent.values)
+                  strings.accentLabel(option),
+              ],
+              selectedIndex: AppAccent.values.indexOf(accent),
+              onSelected: (index) => onAccentChanged(AppAccent.values[index]),
+            ),
+          ],
           const SizedBox(height: 24),
           Text(
-            strings.surfaceEffects,
+            'Efecto de la app',
             style: Theme.of(
               context,
             ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
@@ -3196,12 +3412,16 @@ class _AppearanceSettings extends StatelessWidget {
           _SettingsEntryCard(
             key: const ValueKey('surface-background-selector'),
             icon: switch (surfaceBackgroundMode) {
-              SurfaceBackgroundMode.accent => Icons.format_color_fill_rounded,
-              SurfaceBackgroundMode.transparent => Icons.blur_on_rounded,
-              SurfaceBackgroundMode.liquidGlass => Icons.water_drop_rounded,
+              SurfaceBackgroundMode.accent => Icons.palette_rounded,
+              SurfaceBackgroundMode.transparent => Icons.opacity_rounded,
+              SurfaceBackgroundMode.liquidGlass => Icons.diamond_rounded,
             },
-            title: strings.surfaceBackground,
-            subtitle: strings.surfaceBackgroundModeLabel(surfaceBackgroundMode),
+            title: 'Efecto de la app',
+            subtitle: switch (surfaceBackgroundMode) {
+              SurfaceBackgroundMode.accent => 'Color',
+              SurfaceBackgroundMode.transparent => 'Sombra',
+              SurfaceBackgroundMode.liquidGlass => 'Cristal',
+            },
             onTap: () => _chooseSurfaceBackgroundMode(context),
           ),
           const SizedBox(height: appCardGap),
@@ -3233,9 +3453,9 @@ class _AppearanceSettings extends StatelessWidget {
           const SizedBox(height: 10),
           _SettingsEntryCard(
             key: const ValueKey('show-audio-quality-toggle'),
-            icon: Icons.high_quality_rounded,
-            title: strings.showAudioQuality,
-            subtitle: strings.showAudioQualityDescription,
+            icon: Icons.graphic_eq_rounded,
+            title: 'Mostrar códec y calidad',
+            subtitle: 'Etiqueta Hi-Res, FLAC u Opus junto al nombre',
             onTap: () => onShowAudioQualityChanged(!showAudioQuality),
             trailing: Switch.adaptive(
               key: const ValueKey('show-audio-quality-switch'),
@@ -3243,15 +3463,20 @@ class _AppearanceSettings extends StatelessWidget {
               onChanged: onShowAudioQualityChanged,
             ),
           ),
+          const SizedBox(height: 8),
+          GhostQualityTagPreview(show: showAudioQuality),
           const SizedBox(height: appCardGap),
           _SettingsEntryCard(
             key: const ValueKey('player-artwork-style-selector'),
             icon: switch (playerArtworkStyle) {
-              PlayerArtworkStyle.classic => Icons.crop_square_rounded,
-              PlayerArtworkStyle.expanded => Icons.aspect_ratio_rounded,
+              PlayerArtworkStyle.classic => Icons.filter_frames_rounded,
+              PlayerArtworkStyle.expanded => Icons.fullscreen_rounded,
             },
-            title: strings.playerArtworkStyle,
-            subtitle: strings.playerArtworkStyleLabel(playerArtworkStyle),
+            title: 'Estilo de la portada',
+            subtitle: switch (playerArtworkStyle) {
+              PlayerArtworkStyle.classic => 'Enmarcada',
+              PlayerArtworkStyle.expanded => 'De borde a borde',
+            },
             onTap: () => _choosePlayerArtworkStyle(context),
           ),
           const SizedBox(height: 24),
@@ -3264,10 +3489,11 @@ class _AppearanceSettings extends StatelessWidget {
           const SizedBox(height: 10),
           _SettingsEntryCard(
             key: const ValueKey('mini-player-mode-selector'),
-            leading: _MiniPlayerStyleIcon(
-              key: const ValueKey('mini-player-mode-selector-icon'),
-              mode: miniPlayerMode,
-            ),
+            icon: switch (miniPlayerMode) {
+              MiniPlayerMode.standard => Icons.horizontal_rule_rounded,
+              MiniPlayerMode.capsule => Icons.panorama_wide_angle_select_rounded,
+              MiniPlayerMode.floating => Icons.picture_in_picture_alt_rounded,
+            },
             title: strings.miniPlayerStyle,
             subtitle: strings.miniPlayerModeLabel(miniPlayerMode),
             onTap: () => _chooseMiniPlayerMode(context),
@@ -3276,16 +3502,18 @@ class _AppearanceSettings extends StatelessWidget {
           _SettingsEntryCard(
             key: const ValueKey('mini-player-background-selector'),
             icon: switch (miniPlayerBackgroundMode) {
-              MiniPlayerBackgroundMode.accent =>
-                Icons.format_color_fill_rounded,
-              MiniPlayerBackgroundMode.artwork => Icons.image_rounded,
-              MiniPlayerBackgroundMode.transparent => Icons.blur_on_rounded,
-              MiniPlayerBackgroundMode.liquidGlass => Icons.water_drop_rounded,
+              MiniPlayerBackgroundMode.accent => Icons.color_lens_rounded,
+              MiniPlayerBackgroundMode.artwork => Icons.gradient_rounded,
+              MiniPlayerBackgroundMode.transparent => Icons.cloud_rounded,
+              MiniPlayerBackgroundMode.liquidGlass => Icons.diamond_rounded,
             },
             title: strings.miniPlayerBackground,
-            subtitle: strings.miniPlayerBackgroundModeLabel(
-              miniPlayerBackgroundMode,
-            ),
+            subtitle: switch (miniPlayerBackgroundMode) {
+              MiniPlayerBackgroundMode.accent => 'Color de la app',
+              MiniPlayerBackgroundMode.artwork => 'Colores de la portada',
+              MiniPlayerBackgroundMode.transparent => 'Humo',
+              MiniPlayerBackgroundMode.liquidGlass => 'Cristal',
+            },
             onTap: () => _chooseMiniPlayerBackgroundMode(context),
           ),
           if (onOpenLiveWidget != null) ...[
@@ -3424,6 +3652,35 @@ class _LyricsAppearanceSettings extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final onSurface = theme.colorScheme.onSurface;
+    final dark = theme.brightness == Brightness.dark;
+    final bubble = dark ? const Color(0xFF1C1C1E) : theme.colorScheme.surfaceContainerHigh;
+    TextStyle sectionStyle() => TextStyle(
+      color: onSurface,
+      fontSize: 15,
+      fontWeight: FontWeight.w800,
+    );
+    const animationLooks = <LyricsAnimationStyle, (IconData, Color, Color, String)>{
+      LyricsAnimationStyle.smooth: (
+        Icons.blur_linear_rounded,
+        Color(0xFF80DEEA),
+        Color(0xFF00838F),
+        'Aparece de a poco',
+      ),
+      LyricsAnimationStyle.slide: (
+        Icons.keyboard_double_arrow_up_rounded,
+        Color(0xFFB388FF),
+        Color(0xFF5E35B1),
+        'Sube como una ola',
+      ),
+      LyricsAnimationStyle.highlight: (
+        Icons.flare_rounded,
+        Color(0xFFFFD180),
+        Color(0xFFEF6C00),
+        'Brilla la línea que suena',
+      ),
+    };
     return ConstrainedBox(
       constraints: BoxConstraints(
         maxWidth: _settingsContentMaxWidth(context, 520),
@@ -3431,9 +3688,147 @@ class _LyricsAppearanceSettings extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // La vista previa va primero: cada cambio se ve al instante.
+          Text(strings.lyricsPreview, style: sectionStyle()),
+          const SizedBox(height: 10),
+          _LyricsAnimationPreview(
+            animationStyle: animationStyle,
+            alignment: alignment,
+            romanizationEnabled: romanizationEnabled,
+            romanizationLanguages: romanizationLanguages,
+            strings: strings,
+          ),
+          const SizedBox(height: 22),
+          Text(strings.lyricsAnimation, style: sectionStyle()),
+          const SizedBox(height: 10),
+          Row(
+            key: const ValueKey('lyrics-animation-options'),
+            children: [
+              for (final (i, option) in LyricsAnimationStyle.values.indexed) ...[
+                if (i > 0) const SizedBox(width: 10),
+                Expanded(
+                  child: _LyricsLookTile(
+                    key: ValueKey('lyrics-animation-option-${option.code}'),
+                    selected: animationStyle == option,
+                    icon: animationLooks[option]!.$1,
+                    colors: (
+                      animationLooks[option]!.$2,
+                      animationLooks[option]!.$3,
+                    ),
+                    label: strings.lyricsAnimationLabel(option),
+                    caption: animationLooks[option]!.$4,
+                    onTap: () => onAnimationChanged(option),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 22),
+          Text(strings.lyricsAlignment, style: sectionStyle()),
+          const SizedBox(height: 10),
+          Row(
+            key: const ValueKey('lyrics-alignment-options'),
+            children: [
+              for (final (i, option) in LyricsTextAlignment.values.indexed) ...[
+                if (i > 0) const SizedBox(width: 10),
+                Expanded(
+                  child: _LyricsAlignTile(
+                    selected: alignment == option,
+                    centered: option == LyricsTextAlignment.centered,
+                    label: option == LyricsTextAlignment.centered
+                        ? strings.centeredLyricsAlignment
+                        : strings.normalLyricsAlignment,
+                    onTap: () => onAlignmentChanged(option),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 22),
+          Text(strings.lyricsRomanization, style: sectionStyle()),
+          const SizedBox(height: 10),
+          Material(
+            key: const ValueKey('lyrics-romanization-card'),
+            color: bubble,
+            borderRadius: BorderRadius.circular(22),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                SwitchListTile.adaptive(
+                  key: const ValueKey('lyrics-romanization-toggle'),
+                  value: romanizationEnabled,
+                  title: Text(
+                    strings.romanizeLyrics,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    strings.romanizeLyricsSummary,
+                    style: appListCardSubtitleStyle(context),
+                  ),
+                  secondary: Container(
+                    width: 40,
+                    height: 40,
+                    decoration: const BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(
+                        colors: [Color(0xFFFF8A80), Color(0xFFC2185B)],
+                      ),
+                    ),
+                    child: const Icon(
+                      Icons.abc_rounded,
+                      color: Colors.white,
+                    ),
+                  ),
+                  onChanged: onRomanizationEnabledChanged,
+                ),
+                if (romanizationEnabled) ...[
+                  Divider(height: 1, color: onSurface.withValues(alpha: 0.08)),
+                  Padding(
+                    key: const ValueKey('lyrics-romanization-languages'),
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final language in LyricsRomanizationLanguage.values)
+                            FilterChip(
+                              key: ValueKey(
+                                'lyrics-romanization-language-${language.code}',
+                              ),
+                              shape: const StadiumBorder(),
+                              selected: romanizationLanguages.contains(language),
+                              showCheckmark: false,
+                              label: Text(
+                                strings.romanizationLanguageLabel(language),
+                              ),
+                              onSelected:
+                                  romanizationLanguages.contains(language) &&
+                                      romanizationLanguages.length == 1
+                                  ? null
+                                  : (selected) {
+                                      final next = romanizationLanguages.toSet();
+                                      if (selected) {
+                                        next.add(language);
+                                      } else {
+                                        next.remove(language);
+                                      }
+                                      onRomanizationLanguagesChanged(next);
+                                    },
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 22),
           _SettingsEntryCard(
             key: const ValueKey('settings-card-lyrics-providers'),
-            icon: Icons.library_music_rounded,
+            icon: Icons.manage_search_rounded,
             title: strings.lyricsProviders,
             subtitle: enabledProviders.isEmpty
                 ? strings.noLyricsProvidersEnabled
@@ -3443,165 +3838,171 @@ class _LyricsAppearanceSettings extends StatelessWidget {
                       .join(' · '),
             onTap: onOpenProviders,
           ),
-          const SizedBox(height: 22),
-          Text(
-            strings.lyricsAnimation,
-            style: Theme.of(
-              context,
-            ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            key: const ValueKey('lyrics-animation-options'),
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final option in LyricsAnimationStyle.values)
-                ChoiceChip(
-                  key: ValueKey('lyrics-animation-option-${option.code}'),
-                  selected: animationStyle == option,
-                  showCheckmark: true,
-                  avatar: Icon(_lyricsAnimationIcon(option), size: 18),
-                  label: Text(strings.lyricsAnimationLabel(option)),
-                  onSelected: (_) => onAnimationChanged(option),
-                ),
-            ],
-          ),
-          const SizedBox(height: 22),
-          Text(
-            strings.lyricsAlignment,
-            style: Theme.of(
-              context,
-            ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 10),
-          SizedBox(
-            width: double.infinity,
-            child: SegmentedButton<LyricsTextAlignment>(
-              key: const ValueKey('lyrics-alignment-options'),
-              selected: {alignment},
-              segments: [
-                ButtonSegment(
-                  value: LyricsTextAlignment.normal,
-                  icon: const Icon(Icons.format_align_left_rounded),
-                  label: Text(strings.normalLyricsAlignment),
-                ),
-                ButtonSegment(
-                  value: LyricsTextAlignment.centered,
-                  icon: const Icon(Icons.format_align_center_rounded),
-                  label: Text(strings.centeredLyricsAlignment),
-                ),
-              ],
-              onSelectionChanged: (selection) =>
-                  onAlignmentChanged(selection.first),
-            ),
-          ),
-          const SizedBox(height: 22),
-          Text(
-            strings.lyricsRomanization,
-            style: Theme.of(
-              context,
-            ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 10),
-          Material(
-            key: const ValueKey('lyrics-romanization-card'),
-            color: AppColors.neutralSurfaceFor(context),
-            borderRadius: BorderRadius.circular(appCardRadius),
-            clipBehavior: Clip.antiAlias,
+        ],
+      ),
+    );
+  }
+}
+
+/// Opción de animación de letra (tarjeta con ícono de color).
+class _LyricsLookTile extends StatelessWidget {
+  const _LyricsLookTile({
+    required this.selected,
+    required this.icon,
+    required this.colors,
+    required this.label,
+    required this.caption,
+    required this.onTap,
+    super.key,
+  });
+
+  final bool selected;
+  final IconData icon;
+  final (Color, Color) colors;
+  final String label;
+  final String caption;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final onSurface = theme.colorScheme.onSurface;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      decoration: BoxDecoration(
+        color: selected
+            ? Color.lerp(colors.$2, Colors.black, dark ? 0.55 : 0.1)
+            : (dark ? const Color(0xFF1C1C1E) : theme.colorScheme.surfaceContainerHigh),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: selected ? colors.$1 : Colors.transparent,
+          width: 2,
+        ),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 14, 10, 12),
             child: Column(
               children: [
-                SwitchListTile.adaptive(
-                  key: const ValueKey('lyrics-romanization-toggle'),
-                  value: romanizationEnabled,
-                  title: Text(strings.romanizeLyrics),
-                  subtitle: Text(
-                    strings.romanizeLyricsSummary,
-                    style: appListCardSubtitleStyle(context),
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: LinearGradient(colors: [colors.$1, colors.$2]),
                   ),
-                  secondary: const Icon(Icons.translate_rounded),
-                  onChanged: onRomanizationEnabledChanged,
+                  child: Icon(icon, color: Colors.white, size: 22),
                 ),
-                if (romanizationEnabled) ...[
-                  const Divider(height: 1),
-                  Padding(
-                    key: const ValueKey('lyrics-romanization-languages'),
-                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            strings.romanizationLanguages,
-                            style: Theme.of(context).textTheme.labelLarge
-                                ?.copyWith(fontWeight: FontWeight.w800),
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              for (final language
-                                  in LyricsRomanizationLanguage.values)
-                                FilterChip(
-                                  key: ValueKey(
-                                    'lyrics-romanization-language-'
-                                    '${language.code}',
-                                  ),
-                                  selected: romanizationLanguages.contains(
-                                    language,
-                                  ),
-                                  showCheckmark: true,
-                                  label: Text(
-                                    strings.romanizationLanguageLabel(language),
-                                  ),
-                                  onSelected:
-                                      romanizationLanguages.contains(
-                                            language,
-                                          ) &&
-                                          romanizationLanguages.length == 1
-                                      ? null
-                                      : (selected) {
-                                          final next = romanizationLanguages
-                                              .toSet();
-                                          if (selected) {
-                                            next.add(language);
-                                          } else {
-                                            next.remove(language);
-                                          }
-                                          onRomanizationLanguagesChanged(next);
-                                        },
-                                ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
+                const SizedBox(height: 8),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: selected ? Colors.white : onSurface,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13.5,
                   ),
-                ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  caption,
+                  maxLines: 2,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: (selected ? Colors.white : onSurface)
+                        .withValues(alpha: 0.6),
+                    fontSize: 10.5,
+                  ),
+                ),
               ],
             ),
           ),
-          const SizedBox(height: 22),
-          Text(
-            strings.lyricsPreview,
-            style: Theme.of(
-              context,
-            ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+        ),
+      ),
+    );
+  }
+}
+
+/// Opción de alineación con un dibujito de cómo quedan las líneas.
+class _LyricsAlignTile extends StatelessWidget {
+  const _LyricsAlignTile({
+    required this.selected,
+    required this.centered,
+    required this.label,
+    required this.onTap,
+  });
+
+  final bool selected;
+  final bool centered;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final accent = theme.colorScheme.primary;
+    final onSurface = theme.colorScheme.onSurface;
+    Widget line(double width, {bool active = false}) => Container(
+      width: width,
+      height: active ? 7 : 5,
+      margin: const EdgeInsets.symmetric(vertical: 2.5),
+      decoration: BoxDecoration(
+        color: active ? accent : onSurface.withValues(alpha: 0.25),
+        borderRadius: BorderRadius.circular(4),
+      ),
+    );
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      decoration: BoxDecoration(
+        color: dark ? const Color(0xFF1C1C1E) : theme.colorScheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: selected ? accent : Colors.transparent,
+          width: 2,
+        ),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: centered
+                  ? CrossAxisAlignment.center
+                  : CrossAxisAlignment.start,
+              children: [
+                line(60),
+                line(84, active: true),
+                line(48),
+                const SizedBox(height: 8),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    if (selected)
+                      Icon(Icons.check_circle_rounded, size: 16, color: accent),
+                    if (selected) const SizedBox(width: 4),
+                    Text(
+                      label,
+                      style: TextStyle(
+                        color: onSurface,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 10),
-          _LyricsAnimationPreview(
-            animationStyle: animationStyle,
-            alignment: alignment,
-            romanizationEnabled: romanizationEnabled,
-            romanizationLanguages: romanizationLanguages,
-            strings: strings,
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -5183,8 +5584,8 @@ class _LiveRequestStorageCard extends StatelessWidget {
     return _SettingsEntryCard(
       key: const ValueKey('settings-card-live-request-storage'),
       icon: savesToLibrary
-          ? Icons.library_add_check_rounded
-          : Icons.cloud_queue_rounded,
+          ? Icons.bookmark_added_rounded
+          : Icons.bookmark_add_outlined,
       title: strings.saveLiveRequestsToLibrary,
       subtitle: hasQueuedRequests
           ? strings.saveLiveRequestsToLibraryLocked
@@ -5222,159 +5623,212 @@ class _TikTokLiveSettings extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final onSurface = theme.colorScheme.onSurface;
+    final bubble = dark ? const Color(0xFF1C1C1E) : theme.colorScheme.surfaceContainerHigh;
     final connected = state.isConnected;
     final busy = state.isBusy;
-    final statusColor = switch (state.status) {
-      TikTokLiveStatus.connected => Theme.of(context).colorScheme.primary,
-      TikTokLiveStatus.error => Theme.of(context).colorScheme.error,
-      TikTokLiveStatus.liveEnded => Theme.of(context).colorScheme.error,
-      _ => Theme.of(context).colorScheme.onSurfaceVariant,
+    final (heroA, heroB) = switch (state.status) {
+      TikTokLiveStatus.connected => (const Color(0xFFFF4D8D), const Color(0xFF7C3AED)),
+      TikTokLiveStatus.connecting => (const Color(0xFF4DD0E1), const Color(0xFF3949AB)),
+      TikTokLiveStatus.error ||
+      TikTokLiveStatus.liveEnded => (const Color(0xFFFF8A65), const Color(0xFFB71C1C)),
+      _ => (const Color(0xFF455A64), const Color(0xFF1C1C24)),
     };
+
+    Widget chip(IconData icon, String text) => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: Colors.white),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
 
     return ConstrainedBox(
       constraints: BoxConstraints(
         maxWidth: _settingsContentMaxWidth(context, 760),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(strings.tiktokLive, style: appSectionTitleStyle(context)),
-          const SizedBox(height: appSectionTitleGap),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final input = TextField(
-                key: const ValueKey('tiktok-live-user-field'),
-                controller: controller,
-                focusNode: focusNode,
-                enabled: !busy && !connected,
-                decoration: InputDecoration(
-                  labelText: strings.tiktokLiveUser,
-                  prefixIcon: const Icon(Icons.live_tv_rounded),
-                ),
-                onSubmitted: (_) {
-                  if (!connected && !busy) {
-                    onConnect();
-                  }
-                },
-              );
-              final action = connected || busy
-                  ? FilledButton.tonalIcon(
-                      key: const ValueKey('tiktok-live-disconnect'),
-                      icon: Icon(
-                        busy ? Icons.close_rounded : Icons.link_off_rounded,
-                      ),
-                      label: Text(strings.disconnect),
-                      onPressed: onDisconnect,
-                    )
-                  : FilledButton.icon(
-                      key: const ValueKey('tiktok-live-connect'),
-                      icon: const Icon(Icons.sensors_rounded),
-                      label: Text(strings.connect),
-                      onPressed: onConnect,
-                    );
-              if (constraints.maxWidth < 600) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    input,
-                    const SizedBox(height: 10),
-                    SizedBox(height: 48, child: action),
-                  ],
-                );
-              }
-              return Row(
-                children: [
-                  Expanded(child: input),
-                  const SizedBox(width: 10),
-                  action,
-                ],
-              );
-            },
-          ),
-          const SizedBox(height: 12),
-          Column(
+          // Tarjeta de estado del Live.
+          AnimatedContainer(
             key: const ValueKey('tiktok-live-session-details'),
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(_statusIcon(state.status), color: statusColor, size: 20),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      state.message,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: statusColor),
+            duration: const Duration(milliseconds: 300),
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(26),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [heroA, heroB],
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Colors.white.withValues(alpha: 0.2),
+                      ),
+                      child: Icon(
+                        connected
+                            ? Icons.sensors_rounded
+                            : busy
+                            ? Icons.wifi_tethering_rounded
+                            : Icons.sensors_off_rounded,
+                        color: Colors.white,
+                      ),
                     ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            connected ? 'En vivo' : strings.tiktokLive,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 20,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                          Text(
+                            state.message,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.85),
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(_statusIcon(state.status), color: Colors.white),
+                  ],
+                ),
+                if ((state.roomId?.isNotEmpty ?? false) ||
+                    state.pendingPlayCommands > 0 ||
+                    state.lastCommand != null) ...[
+                  const SizedBox(height: 14),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      if (state.roomId != null && state.roomId!.isNotEmpty)
+                        chip(Icons.meeting_room_rounded, '${strings.roomId}: ${state.roomId}'),
+                      if (state.pendingPlayCommands > 0)
+                        chip(
+                          Icons.queue_music_rounded,
+                          '${strings.pendingRequests}: ${state.pendingPlayCommands}',
+                        ),
+                      if (state.lastCommand != null)
+                        chip(
+                          Icons.chat_bubble_rounded,
+                          '${state.lastCommand!.text}'
+                          '${_commandRoleSuffix(state.lastCommand!, strings)}',
+                        ),
+                    ],
                   ),
                 ],
-              ),
-              if (state.roomId != null && state.roomId!.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Text(
-                  '${strings.roomId}: ${state.roomId}',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          // Usuario y botón.
+          Container(
+            padding: const EdgeInsets.fromLTRB(16, 4, 6, 4),
+            decoration: BoxDecoration(
+              color: bubble,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.alternate_email_rounded, color: onSurface.withValues(alpha: 0.6)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    key: const ValueKey('tiktok-live-user-field'),
+                    controller: controller,
+                    focusNode: focusNode,
+                    enabled: !busy && !connected,
+                    decoration: InputDecoration(
+                      border: InputBorder.none,
+                      hintText: strings.tiktokLiveUser,
+                    ),
+                    onSubmitted: (_) {
+                      if (!connected && !busy) onConnect();
+                    },
                   ),
                 ),
+                connected || busy
+                    ? FilledButton.tonalIcon(
+                        key: const ValueKey('tiktok-live-disconnect'),
+                        style: FilledButton.styleFrom(shape: const StadiumBorder()),
+                        icon: Icon(busy ? Icons.close_rounded : Icons.stop_circle_rounded),
+                        label: Text(strings.disconnect),
+                        onPressed: onDisconnect,
+                      )
+                    : FilledButton.icon(
+                        key: const ValueKey('tiktok-live-connect'),
+                        style: FilledButton.styleFrom(
+                          shape: const StadiumBorder(),
+                          backgroundColor: const Color(0xFFFF4D8D),
+                          foregroundColor: Colors.white,
+                        ),
+                        icon: const Icon(Icons.bolt_rounded),
+                        label: Text(strings.connect),
+                        onPressed: onConnect,
+                      ),
               ],
-              if (state.pendingPlayCommands > 0) ...[
-                const SizedBox(height: 6),
-                Text(
-                  '${strings.pendingRequests}: ${state.pendingPlayCommands}',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.primary,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ],
-              if (state.lastCommand != null) ...[
-                const SizedBox(height: 6),
-                Text(
-                  '${strings.lastCommand}: ${state.lastCommand!.text}'
-                  '${_commandRoleSuffix(state.lastCommand!, strings)}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ],
-            ],
+            ),
           ),
           const _LiveOverlayServerControl(),
-          const SizedBox(height: 12),
+          const SizedBox(height: 20),
           Text(
             strings.commandPermissions,
-            style: appSecondaryLabelStyle(context),
-          ),
-          const SizedBox(height: 8),
-          _TikTokCommandAudienceSection(
-            audience: TikTokCommandAudience.everyone,
-            permissions: state.commandPermissions,
-            strings: strings,
-            onChanged: onCommandPermissionChanged,
+            style: TextStyle(
+              color: onSurface,
+              fontSize: 15,
+              fontWeight: FontWeight.w800,
+            ),
           ),
           const SizedBox(height: 10),
-          _TikTokCommandAudienceSection(
-            audience: TikTokCommandAudience.followers,
-            permissions: state.commandPermissions,
-            strings: strings,
-            onChanged: onCommandPermissionChanged,
-          ),
-          const SizedBox(height: 10),
-          _TikTokCommandAudienceSection(
-            audience: TikTokCommandAudience.moderators,
-            permissions: state.commandPermissions,
-            strings: strings,
-            onChanged: onCommandPermissionChanged,
-          ),
-          const SizedBox(height: 10),
-          _TikTokCommandAudienceSection(
-            audience: TikTokCommandAudience.subscribers,
-            permissions: state.commandPermissions,
-            strings: strings,
-            onChanged: onCommandPermissionChanged,
-          ),
+          for (final (i, audience) in TikTokCommandAudience.values.indexed) ...[
+            if (i > 0) const SizedBox(height: 10),
+            _TikTokCommandAudienceSection(
+              audience: audience,
+              permissions: state.commandPermissions,
+              strings: strings,
+              onChanged: onCommandPermissionChanged,
+            ),
+          ],
         ],
       ),
     );
@@ -5518,85 +5972,108 @@ class _TikTokCommandAudienceSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Material(
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final onSurface = theme.colorScheme.onSurface;
+    final (a, b) = switch (audience) {
+      TikTokCommandAudience.everyone => (const Color(0xFF64B5F6), const Color(0xFF1565C0)),
+      TikTokCommandAudience.followers => (const Color(0xFFFF8A80), const Color(0xFFC2185B)),
+      TikTokCommandAudience.moderators => (const Color(0xFF81C784), const Color(0xFF2E7D32)),
+      TikTokCommandAudience.subscribers => (const Color(0xFFFFD54F), const Color(0xFFF57F17)),
+    };
+    return Container(
       key: ValueKey('tiktok-command-section-${audience.name}'),
-      color: AppColors.cardSurfaceFor(context),
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: colorScheme.outlineVariant.withValues(alpha: 0.45),
-        ),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: dark ? const Color(0xFF1C1C1E) : theme.colorScheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(22),
       ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(_icon, size: 20, color: colorScheme.primary),
-                const SizedBox(width: 9),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _title,
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        _hint,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(colors: [a, b]),
                 ),
-              ],
-            ),
-            const SizedBox(height: 7),
-            for (final command in TikTokLiveCommand.values)
-              _commandTile(context, command),
-          ],
-        ),
+                child: Icon(_icon, color: Colors.white, size: 20),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _title,
+                      style: TextStyle(
+                        color: onSurface,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      _hint,
+                      style: TextStyle(
+                        color: onSurface.withValues(alpha: 0.55),
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final command in TikTokLiveCommand.values)
+                _commandChip(context, command, a),
+            ],
+          ),
+        ],
       ),
     );
   }
 
-  Widget _commandTile(BuildContext context, TikTokLiveCommand command) {
+  Widget _commandChip(
+    BuildContext context,
+    TikTokLiveCommand command,
+    Color color,
+  ) {
     final inherited =
         audience != TikTokCommandAudience.everyone &&
         permissions.everyone.contains(command);
     final selected =
         inherited || permissions.isExplicitlyEnabled(audience, command);
-    final description = _commandDescription(command);
-    return CheckboxListTile(
-      key: ValueKey('tiktok-command-${audience.name}-${command.name}'),
-      value: selected,
-      onChanged: inherited
-          ? null
-          : (value) => onChanged(audience, command, value ?? false),
-      controlAffinity: ListTileControlAffinity.leading,
-      dense: true,
-      visualDensity: const VisualDensity(horizontal: -2, vertical: -2),
-      contentPadding: EdgeInsets.zero,
-      title: Text(
-        _commandLabel(command),
-        style: Theme.of(
-          context,
-        ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
-      ),
-      subtitle: Text(
-        inherited
-            ? '$description ${strings.commandAllowedForEveryone}'
-            : description,
+    return Tooltip(
+      message: inherited
+          ? '${_commandDescription(command)} ${strings.commandAllowedForEveryone}'
+          : _commandDescription(command),
+      child: FilterChip(
+        key: ValueKey('tiktok-command-${audience.name}-${command.name}'),
+        shape: const StadiumBorder(),
+        showCheckmark: false,
+        selected: selected,
+        selectedColor: color.withValues(alpha: 0.28),
+        avatar: Icon(
+          switch (command) {
+            TikTokLiveCommand.play => Icons.play_arrow_rounded,
+            TikTokLiveCommand.skip => Icons.skip_next_rounded,
+            TikTokLiveCommand.revoke => Icons.undo_rounded,
+            TikTokLiveCommand.stop => Icons.stop_rounded,
+          },
+          size: 18,
+        ),
+        label: Text(_commandLabel(command)),
+        onSelected: inherited
+            ? null
+            : (value) => onChanged(audience, command, value),
       ),
     );
   }

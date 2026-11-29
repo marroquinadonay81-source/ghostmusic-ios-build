@@ -8,6 +8,9 @@ import 'package:flutter/rendering.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../services/spotify_canvas/youtube_clip_canvas.dart';
+import 'ghost_share_video.dart';
+
 /// Hoja "Compartir" estilo Spotify: tarjeta con carátula (para historias de
 /// Instagram, WhatsApp, etc.), tarjeta con letra o solo el enlace.
 Future<void> showGhostShareSheet(
@@ -18,6 +21,7 @@ Future<void> showGhostShareSheet(
   required String link,
   required Future<void> Function() onShareLink,
   List<String> lyrics = const [],
+  Future<Uri?> Function()? resolveClip,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -30,6 +34,7 @@ Future<void> showGhostShareSheet(
       link: link,
       onShareLink: onShareLink,
       lyrics: lyrics,
+      resolveClip: resolveClip,
     ),
   );
 }
@@ -46,6 +51,7 @@ class _GhostShareSheet extends StatefulWidget {
     required this.link,
     required this.onShareLink,
     required this.lyrics,
+    this.resolveClip,
   });
 
   final String title;
@@ -54,6 +60,7 @@ class _GhostShareSheet extends StatefulWidget {
   final String link;
   final Future<void> Function() onShareLink;
   final List<String> lyrics;
+  final Future<Uri?> Function()? resolveClip;
 
   @override
   State<_GhostShareSheet> createState() => _GhostShareSheetState();
@@ -68,6 +75,58 @@ class _GhostShareSheetState extends State<_GhostShareSheet> {
   Color _a = const Color(0xFF6C4BD6);
   Color _b = const Color(0xFF111118);
   bool _busy = false;
+  String? _videoStatus;
+
+  bool get _canShareVideo =>
+      GhostShareVideo.supported && widget.resolveClip != null;
+
+  /// Video vertical estilo Spotify: el clip del video atrás con la canción
+  /// y la portada al frente. Se manda como archivo, sin enlaces.
+  Future<void> _shareVideo() async {
+    final resolve = widget.resolveClip;
+    if (resolve == null) return;
+    setState(() {
+      _busy = true;
+      _videoStatus = 'Buscando el video…';
+    });
+    try {
+      final clip = await resolve();
+      if (clip == null || !YouTubeClipCanvasResolver.isClip(clip)) {
+        throw StateError('Esta canción no tiene video para compartir.');
+      }
+      final file = await GhostShareVideo.make(
+        clip: clip,
+        title: widget.title,
+        artist: widget.artist,
+        cover: _image,
+        accent: _a,
+        onStatus: (status) {
+          if (mounted) setState(() => _videoStatus = status);
+        },
+      );
+      if (mounted) setState(() => _videoStatus = null);
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path, mimeType: 'video/mp4')],
+          text: '${widget.title} · ${widget.artist}',
+        ),
+      );
+    } on Object catch (error) {
+      if (mounted) {
+        final message = error is StateError ? error.message : '$error';
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text('No se pudo crear el video: $message')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _videoStatus = null;
+        });
+      }
+    }
+  }
 
   ImageProvider? get _image {
     final url = widget.artworkUrl;
@@ -159,7 +218,7 @@ class _GhostShareSheetState extends State<_GhostShareSheet> {
       await SharePlus.instance.share(
         ShareParams(
           files: [XFile(file.path, mimeType: 'image/png')],
-          text: '${widget.title} · ${widget.artist}\n${widget.link}',
+          text: '${widget.title} · ${widget.artist}',
         ),
       );
     } on Object catch (error) {
@@ -303,36 +362,44 @@ class _GhostShareSheetState extends State<_GhostShareSheet> {
               ),
             ],
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _busy
-                        ? null
-                        : () async {
-                            Navigator.of(context).pop();
-                            await widget.onShareLink();
-                          },
-                    icon: const Icon(Icons.link_rounded),
-                    label: const Text('Solo enlace'),
-                  ),
+            if (_videoStatus != null) ...[
+              Text(
+                _videoStatus!,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: scheme.onSurface.withValues(alpha: 0.7)),
+              ),
+              const SizedBox(height: 8),
+            ],
+            if (_canShareVideo) ...[
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(50),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  flex: 2,
-                  child: FilledButton.icon(
-                    onPressed: _busy ? null : _shareCard,
-                    icon: _busy
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.ios_share_rounded),
-                    label: const Text('Compartir tarjeta'),
-                  ),
-                ),
-              ],
+                onPressed: _busy ? null : _shareVideo,
+                icon: _busy && _videoStatus != null
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.movie_creation_rounded),
+                label: const Text('Compartir video con la canción'),
+              ),
+              const SizedBox(height: 8),
+            ],
+            FilledButton.tonalIcon(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
+              ),
+              onPressed: _busy ? null : _shareCard,
+              icon: _busy && _videoStatus == null
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.image_rounded),
+              label: const Text('Compartir imagen'),
             ),
           ],
         ),

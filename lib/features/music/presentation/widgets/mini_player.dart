@@ -46,12 +46,18 @@ double miniPlayerHeightFor(
 }
 
 EdgeInsets _miniPlayerMarginFor(BuildContext context, MiniPlayerMode mode) {
-  if (mode != MiniPlayerMode.capsule) {
+  if (mode == MiniPlayerMode.standard) {
     return EdgeInsets.zero;
   }
   final compactMobile = AppPlatform.isMobileTargetPlatform(
     Theme.of(context).platform,
   );
+  if (mode == MiniPlayerMode.floating) {
+    // Flotante: separada de los bordes, como una tarjeta.
+    if (compactMobile) return const EdgeInsets.fromLTRB(18, 6, 18, 12);
+    if (AppPlatform.isDesktop) return const EdgeInsets.fromLTRB(28, 8, 28, 14);
+    return const EdgeInsets.fromLTRB(20, 6, 20, 12);
+  }
   if (compactMobile) {
     return const EdgeInsets.fromLTRB(8, 5, 8, 8);
   }
@@ -179,9 +185,12 @@ class MiniPlayer extends ConsumerWidget {
     final liquidLightTextColor = backgroundMode.isLiquidGlass && !isDark
         ? Colors.black
         : null;
-    final capsule = mode == MiniPlayerMode.capsule;
+    final capsule = mode != MiniPlayerMode.standard;
+    final floating = mode == MiniPlayerMode.floating;
     final capsuleMargin = _miniPlayerMarginFor(context, mode);
-    final capsuleRadius = compactMobile
+    final capsuleRadius = floating
+        ? 20.0
+        : compactMobile
         ? 28.0
         : AppPlatform.isDesktop
         ? 40.0
@@ -215,7 +224,7 @@ class MiniPlayer extends ConsumerWidget {
             fallbackUrl: artworkFallbackSource,
             size: artworkSize,
             isFavorite: isFavorite,
-            circular: capsule,
+            circular: capsule && !floating,
           ),
           SizedBox(
             width: compactMobile

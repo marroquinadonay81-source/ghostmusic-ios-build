@@ -139,7 +139,13 @@ class GhostFlacResolver extends ChangeNotifier {
   bool get isMonochromeTemporarilyDown => _isMonochromeDegraded;
 
   bool get _isMonochromeDegraded =>
+      _playbackResolving == 0 &&
       DateTime.now().isBefore(_monochromeBackoffUntil);
+
+  /// Mientras se busca el FLAC de la canción que vas a escuchar, el servidor
+  /// nunca se da por caído: la pausa por lentitud solo aplica a las revisiones
+  /// de calidad en segundo plano.
+  int _playbackResolving = 0;
 
   int _monochromeFailures = 0;
   DateTime _monochromeFirstFailure = DateTime.fromMillisecondsSinceEpoch(0);
@@ -779,20 +785,30 @@ class GhostFlacResolver extends ChangeNotifier {
       return _toResolution(track, cached);
     }
 
+    _playbackResolving++;
     try {
       await _ensureIosProxyServer();
-      final resolved = directMonoId != null
-          ? await _resolveMonochromeById(
+      // Se espera más por el FLAC (antes a los 3 s pasaba a Opus) y si el
+      // servidor tardó se intenta una segunda vez antes de rendirse.
+      Future<GhostHiFiResolvedStream?> attempt() => directMonoId != null
+          ? _resolveMonochromeById(
               rawTrackId: directMonoId,
               durationSeconds: track.duration?.inSeconds ?? 0,
-            ).timeout(const Duration(milliseconds: 5000))
-          : await _resolveInternal(
+            ).timeout(const Duration(seconds: 9))
+          : _resolveInternal(
               title: title,
               artist: artist,
               durationSeconds: track.duration?.inSeconds ?? 0,
               customEndpoint: settings.flacEndpoint.trim(),
               shouldContinue: shouldContinue,
-            ).timeout(const Duration(milliseconds: 5000));
+            ).timeout(const Duration(seconds: 9));
+      GhostHiFiResolvedStream? resolved;
+      try {
+        resolved = await attempt();
+      } on TimeoutException {
+        if (shouldContinue != null && !shouldContinue()) return null;
+        resolved = await attempt();
+      }
 
       if (resolved == null) {
         const yt = GhostTrackQualityInfo(
@@ -829,6 +845,8 @@ class GhostFlacResolver extends ChangeNotifier {
       _forgetSoftFailureLater(titleKey, id);
       notifyListeners();
       return null;
+    } finally {
+      _playbackResolving = (_playbackResolving - 1).clamp(0, 1 << 20);
     }
   }
 

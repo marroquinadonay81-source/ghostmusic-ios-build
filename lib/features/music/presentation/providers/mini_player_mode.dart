@@ -2,17 +2,21 @@ import 'package:flutter/foundation.dart';
 
 enum MiniPlayerMode {
   standard,
-  capsule;
+  capsule,
+  /// Tarjeta que flota separada de los bordes (nuevo en GhostMusic).
+  floating;
 
   String get code => switch (this) {
     MiniPlayerMode.standard => 'default',
     MiniPlayerMode.capsule => 'capsule',
+    MiniPlayerMode.floating => 'floating',
   };
 
   static MiniPlayerMode fromCode(String? code, {TargetPlatform? platform}) {
     return switch (code) {
       'default' => MiniPlayerMode.standard,
       'capsule' => MiniPlayerMode.capsule,
+      'floating' => MiniPlayerMode.floating,
       _ => defaultMiniPlayerModeForPlatform(platform ?? defaultTargetPlatform),
     };
   }

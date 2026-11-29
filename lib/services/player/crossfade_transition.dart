@@ -1,5 +1,8 @@
+import 'dart:io';
 import 'dart:async';
 import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 class CrossfadeGains {
   const CrossfadeGains({required this.outgoing, required this.incoming});
@@ -109,6 +112,19 @@ CrossfadeGains crossfadeGains({
 }) {
   final target = masterVolume.clamp(0, 1).toDouble();
   final normalizedProgress = progress.clamp(0, 1).toDouble();
+  if (!kIsWeb && Platform.isIOS) {
+    // iPhone: dos canciones masterizadas al máximo, cada una al 71 %, suman
+    // más de 100 % y el mezclador del iPhone las recorta (se oía distorsión
+    // en el cambio). Aquí las dos ganancias suman siempre 100 % y siguen una
+    // curva suave (lenta al inicio y al final), así no se satura nunca.
+    final eased = normalizedProgress *
+        normalizedProgress *
+        (3 - 2 * normalizedProgress);
+    return CrossfadeGains(
+      outgoing: target * (1 - eased),
+      incoming: target * eased,
+    );
+  }
   // Audio volume is an amplitude multiplier, while perceived energy follows
   // roughly its square. Square-root gains keep total power constant and make
   // the incoming track audible from the beginning instead of hiding it until

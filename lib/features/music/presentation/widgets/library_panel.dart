@@ -1211,7 +1211,7 @@ class _LibraryRootView extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 6),
                 child: _LibraryEntry(
                   key: const ValueKey('library-downloads-entry'),
-                  icon: Icons.library_music_rounded,
+                  icon: Icons.download_done_rounded,
                   title: strings.downloadedSongs,
                   subtitle: strings.songCountWithDuration(
                     items.length,
@@ -1239,12 +1239,16 @@ class _LibraryRootView extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(
               children: [
-                Expanded(child: _SectionTitle(strings.playlist)),
-                _NeutralLibraryIconButton(
+                Expanded(child: _SectionTitle(strings.choose('Tus playlists', 'Your playlists'))),
+                FilledButton.tonalIcon(
                   key: const ValueKey('library-create-playlist-button'),
-                  tooltip: strings.newPlaylist,
-                  icon: Icons.add_rounded,
+                  style: FilledButton.styleFrom(
+                    shape: const StadiumBorder(),
+                    visualDensity: VisualDensity.compact,
+                  ),
                   onPressed: onCreatePlaylist,
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: Text(strings.choose('Nueva', 'New')),
                 ),
               ],
             ),
@@ -1301,7 +1305,7 @@ class _LibraryLiveEntry extends ConsumerWidget {
         padding: const EdgeInsets.symmetric(horizontal: 6),
         child: _LibraryEntry(
           key: const ValueKey('library-live-entry'),
-          icon: Icons.sensors_rounded,
+          icon: Icons.podcasts_rounded,
           title: strings.liveQueue,
           subtitle: strings.liveQueueSummary(
             items.length,
@@ -3783,48 +3787,175 @@ class _PlaylistList extends StatelessWidget {
 
     final tracksById = {for (final track in libraryTracks) track.id: track};
 
-    return SliverList.builder(
-      itemCount: playlists.length,
-      itemBuilder: (context, index) {
-        final playlist = playlists[index];
-        final playlistTracks = playlist.trackIds
-            .map((id) => tracksById[id])
-            .whereType<LocalTrack>()
-            .toList(growable: false);
-        final catalog = catalogPlaylists[playlist.id];
-        final catalogItems = catalog == null
-            ? const <_CatalogDisplayItem>[]
-            : _catalogDisplayItems(catalog, libraryTracks);
-        final itemCount = catalog == null
-            ? playlistTracks.length
-            : catalogItems.length;
-        final duration = catalog == null
-            ? sumKnownDurations(playlistTracks.map((track) => track.duration))
-            : sumKnownDurations(catalogItems.map((item) => item.duration));
-        final thumbnailSources =
-            catalogItems.isEmpty && playlistTracks.isNotEmpty || catalog == null
-            ? _playlistThumbnailSources(
-                playlist,
-                tracksById,
-                rotationSeed: artworkRotationSeed,
-              )
-            : _catalogPlaylistThumbnailSources(
-                playlist.id,
-                catalogItems,
-                rotationSeed: artworkRotationSeed,
-              );
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(6, 0, 6, appCardGap),
-          child: _PlaylistRow(
+    // Playlists en cuadrícula con portadas grandes (diseño GhostMusic).
+    return SliverPadding(
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      sliver: SliverGrid.builder(
+        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: 210,
+          mainAxisSpacing: 14,
+          crossAxisSpacing: 14,
+          childAspectRatio: 0.78,
+        ),
+        itemCount: playlists.length,
+        itemBuilder: (context, index) {
+          final playlist = playlists[index];
+          final playlistTracks = playlist.trackIds
+              .map((id) => tracksById[id])
+              .whereType<LocalTrack>()
+              .toList(growable: false);
+          final catalog = catalogPlaylists[playlist.id];
+          final catalogItems = catalog == null
+              ? const <_CatalogDisplayItem>[]
+              : _catalogDisplayItems(catalog, libraryTracks);
+          final itemCount = catalog == null
+              ? playlistTracks.length
+              : catalogItems.length;
+          final duration = catalog == null
+              ? sumKnownDurations(playlistTracks.map((track) => track.duration))
+              : sumKnownDurations(catalogItems.map((item) => item.duration));
+          final thumbnailSources =
+              catalogItems.isEmpty && playlistTracks.isNotEmpty ||
+                  catalog == null
+              ? _playlistThumbnailSources(
+                  playlist,
+                  tracksById,
+                  rotationSeed: artworkRotationSeed,
+                )
+              : _catalogPlaylistThumbnailSources(
+                  playlist.id,
+                  catalogItems,
+                  rotationSeed: artworkRotationSeed,
+                );
+          return _PlaylistGridCard(
             key: ValueKey('library-playlist-${playlist.id}'),
             playlist: playlist,
             thumbnailSources: thumbnailSources,
             subtitle: strings.songCountWithDuration(itemCount, duration),
             strings: strings,
             onTap: () => onOpenPlaylist(playlist.id),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _PlaylistGridCard extends StatelessWidget {
+  const _PlaylistGridCard({
+    required this.playlist,
+    required this.thumbnailSources,
+    required this.subtitle,
+    required this.strings,
+    required this.onTap,
+    super.key,
+  });
+
+  final Playlist playlist;
+  final List<PlaylistArtworkSource> thumbnailSources;
+  final String subtitle;
+  final AppStrings strings;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final onSurface = theme.colorScheme.onSurface;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              AspectRatio(
+                aspectRatio: 1,
+                child: LayoutBuilder(
+                  builder: (context, box) {
+                    final Widget cover;
+                    if (thumbnailSources.isNotEmpty) {
+                      cover = PlaylistArtworkMosaic(
+                        key: ValueKey('library-playlist-artwork-${playlist.id}'),
+                        sources: thumbnailSources,
+                        size: box.maxWidth,
+                        borderRadius: 18,
+                      );
+                    } else {
+                      final colors = playlist.isFavorites
+                          ? const [Color(0xFFFF6B8B), Color(0xFF8E24AA)]
+                          : const [Color(0xFF7C4DFF), Color(0xFF283593)];
+                      cover = Container(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(18),
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: colors,
+                          ),
+                        ),
+                        child: Icon(
+                          playlist.isFavorites
+                              ? Icons.favorite_rounded
+                              : Icons.queue_music_rounded,
+                          color: Colors.white,
+                          size: box.maxWidth * 0.32,
+                        ),
+                      );
+                    }
+                    return Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(18),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x40000000),
+                                blurRadius: 14,
+                                offset: Offset(0, 6),
+                              ),
+                            ],
+                          ),
+                          child: cover,
+                        ),
+                        if (playlist.isFavorites && thumbnailSources.isNotEmpty)
+                          const Positioned(
+                            top: 6,
+                            right: 6,
+                            child: FavoriteStarBadge(iconSize: 16),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                playlist.isFavorites ? strings.favorites : playlist.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: onSurface,
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              Text(
+                subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: onSurface.withValues(alpha: 0.55),
+                  fontSize: 12,
+                ),
+              ),
+            ],
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }
@@ -4112,39 +4243,23 @@ class _FolderShellState extends State<_FolderShell> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(appCardRadius),
-      side: BorderSide(
-        color: _hovered
-            ? colors.primary
-            : appListCardBorder(context, solidInLiquidGlass: true),
-      ),
-    );
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    // Burbuja GhostMusic: sin bordes, esquinas de 22.
+    final bubble = dark
+        ? const Color(0xFF1C1C1E)
+        : theme.colorScheme.surfaceContainerHigh;
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
-      child: AppCardGradientBorder(
-        solidInLiquidGlass: true,
-        emphasized: _hovered,
-        width: _hovered ? 1.4 : 1,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOutCubic,
-          decoration: ShapeDecoration(
-            color: appListCardSurface(context),
-            shape: shape,
-          ),
-          child: Material(
-            color: Colors.transparent,
-            elevation: 0,
-            shadowColor: const Color(0x14000000),
-            clipBehavior: Clip.antiAlias,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(appCardRadius),
-            ),
-            child: widget.child,
-          ),
+      child: AnimatedScale(
+        scale: _hovered ? 1.01 : 1,
+        duration: const Duration(milliseconds: 160),
+        child: Material(
+          color: bubble,
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+          child: widget.child,
         ),
       ),
     );
@@ -4156,24 +4271,37 @@ class _FolderIcon extends StatelessWidget {
 
   final IconData icon;
 
+  static (Color, Color) _colorsFor(IconData icon, Color accent) {
+    if (icon == Icons.download_done_rounded) {
+      return (const Color(0xFF64B5F6), const Color(0xFF1565C0));
+    }
+    if (icon == Icons.podcasts_rounded) {
+      return (const Color(0xFFFF6B8B), const Color(0xFF8E24AA));
+    }
+    if (icon == Icons.cloud_sync_rounded) {
+      return (const Color(0xFF4DD0E1), const Color(0xFF00838F));
+    }
+    if (icon == Icons.favorite_rounded) {
+      return (const Color(0xFFFF8A80), const Color(0xFFC2185B));
+    }
+    return (accent, Color.lerp(accent, Colors.black, 0.45)!);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final accent = Theme.of(context).extension<AppAccentTheme>();
-    final gradientColors = accent == null
-        ? const [Color(0xFF18C75A), Color(0xFF0B8F43), Color(0xFF076B35)]
-        : [accent.seed, accent.dark, accent.dark.withValues(alpha: 0.78)];
+    final (a, b) = _colorsFor(icon, Theme.of(context).colorScheme.primary);
     return Container(
       width: _libraryOverviewArtworkSize,
       height: _libraryOverviewArtworkSize,
       decoration: BoxDecoration(
+        shape: BoxShape.circle,
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: gradientColors,
+          colors: [a, b],
         ),
-        borderRadius: BorderRadius.circular(appListCardIconRadius),
       ),
-      child: Icon(icon, color: Theme.of(context).colorScheme.onPrimary),
+      child: Icon(icon, color: Colors.white),
     );
   }
 }
@@ -4950,7 +5078,7 @@ class _CloudSyncedSongsEntry extends ConsumerWidget {
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 6),
           child: _LibraryEntry(
-            icon: Icons.cloud_done_rounded,
+            icon: Icons.cloud_sync_rounded,
             title: 'Canciones de tu cuenta',
             subtitle:
                 '${songs.length} canciones sincronizadas entre tus dispositivos',

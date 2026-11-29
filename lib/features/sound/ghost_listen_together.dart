@@ -16,8 +16,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../services/player/player_service.dart';
+import '../music/data/datasources/remote_music_datasource.dart'
+    show trackInfoFromInnerTubeSong;
 import '../music/domain/entities/track_info.dart';
 import '../music/presentation/providers/music_providers.dart';
+import 'ghost_flac_resolver.dart';
+import 'ghost_shared_playlists.dart';
 
 enum GhostTogetherRole { none, host, guest }
 
@@ -42,6 +46,7 @@ class GhostListenTogether extends ChangeNotifier {
   int _lastPosMs = 0;
   DateTime _lastSent = DateTime(2000);
   bool _applying = false;
+  String? _appliedKey;
 
   String get _topic => 'ghostmusic-room-${code!.toLowerCase()}';
 
@@ -59,6 +64,26 @@ class GhostListenTogether extends ChangeNotifier {
     if (m != null) return m.group(1);
     final id = s.trackId ?? '';
     return RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(id) ? id : null;
+  }
+
+  /// Id de la canción en HiFi/FLAC ("hifi:123"), si es una de esas.
+  static String? hifiIdOf(PlayerSnapshot? s) {
+    final id = (s?.trackId ?? '').trim();
+    return id.startsWith(GhostFlacResolver.hifiIdPrefix) ? id : null;
+  }
+
+  /// Identifica la canción aunque no sea de YouTube (antes, con el modo HiFi
+  /// casi ninguna canción tenía id de YouTube y la sala nunca recibía nada).
+  static String? trackKeyOf(PlayerSnapshot? s) {
+    if (s == null) return null;
+    final video = videoIdOf(s);
+    if (video != null) return 'yt:$video';
+    final hifi = hifiIdOf(s);
+    if (hifi != null) return hifi;
+    final title = (s.title ?? '').trim().toLowerCase();
+    final artist = (s.artist ?? '').trim().toLowerCase();
+    if (title.isEmpty) return null;
+    return 'txt:$title|$artist';
   }
 
   // ---------------------------------------------------------------- Anfitrión
@@ -82,7 +107,7 @@ class GhostListenTogether extends ChangeNotifier {
 
   void _onHostSnapshot(PlayerSnapshot? s, {bool force = false}) {
     if (role != GhostTogetherRole.host || s == null) return;
-    final video = videoIdOf(s);
+    final video = trackKeyOf(s);
     if (video == null) return;
     final playing = s.status == PlayerStatus.playing || s.status == PlayerStatus.loading;
     final pos = s.position.inMilliseconds;
@@ -97,8 +122,10 @@ class GhostListenTogether extends ChangeNotifier {
     _lastPosMs = pos;
     _lastSent = DateTime.now();
     final payload = jsonEncode({
-      'v': 1,
-      'id': video,
+      'v': 2,
+      'key': video,
+      'id': videoIdOf(s),
+      'hifi': hifiIdOf(s),
       't': s.title ?? '',
       'a': s.artist ?? '',
       'img': s.thumbnailUrl,
@@ -185,7 +212,9 @@ class GhostListenTogether extends ChangeNotifier {
     if (container == null || _applying) return;
     final data = jsonDecode(raw) as Map<String, dynamic>;
     final video = data['id'] as String?;
-    if (video == null) return;
+    final hifi = data['hifi'] as String?;
+    final key = (data['key'] as String?) ?? (video == null ? null : 'yt:$video');
+    if (key == null) return;
     final ts = (data['ts'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch;
     final playing = data['play'] == true;
     final drift = DateTime.now().millisecondsSinceEpoch - ts;
@@ -197,19 +226,59 @@ class GhostListenTogether extends ChangeNotifier {
     notifyListeners();
     _applying = true;
     try {
-      if (videoIdOf(current) != video) {
-        await controller.playRemote(
-          TrackInfo(
+      final sameTrack = _appliedKey == key || trackKeyOf(current) == key;
+      if (!sameTrack) {
+        final title = (data['t'] as String?) ?? '';
+        final artist = (data['a'] as String?) ?? '';
+        TrackInfo? track;
+        if (video != null) {
+          track = TrackInfo(
             id: video,
-            title: (data['t'] as String?) ?? '',
-            artist: (data['a'] as String?) ?? '',
+            title: title,
+            artist: artist,
             url: 'https://music.youtube.com/watch?v=$video',
             thumbnailUrl: data['img'] as String?,
             metadataSource: TrackMetadataSource.youtubeMusic,
-          ),
-        );
-        await Future<void>.delayed(const Duration(milliseconds: 900));
-        await controller.seek(Duration(milliseconds: target + 900));
+          );
+        } else if (hifi != null) {
+          final raw = hifi.substring(GhostFlacResolver.hifiIdPrefix.length);
+          track = TrackInfo(
+            id: hifi,
+            title: title,
+            artist: artist,
+            url: '${GhostFlacResolver.monochromeBaseUrl}/track/$raw',
+            thumbnailUrl: data['img'] as String?,
+            metadataSource: TrackMetadataSource.youtubeMusic,
+          );
+        } else if (title.isNotEmpty) {
+          // Canción local o de otra fuente: se busca por nombre.
+          status = 'Buscando "$title"…';
+          notifyListeners();
+          final songs = await container
+              .read(youtubeMusicSearchProvider)
+              .searchSongs('$title $artist', limit: 3);
+          if (songs.isNotEmpty) track = trackInfoFromInnerTubeSong(songs.first);
+        }
+        if (track == null) {
+          status = 'No encontré "$title" para ponerla';
+          notifyListeners();
+          return;
+        }
+        _appliedKey = key;
+        await controller.playRemote(track);
+        // Espera a que la canción arranque antes de ir al mismo segundo.
+        for (var i = 0; i < 40; i++) {
+          final snap = container.read(playerControllerProvider).value;
+          if (snap?.status == PlayerStatus.playing &&
+              (snap?.position ?? Duration.zero) > Duration.zero) {
+            break;
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 250));
+        }
+        final waited = DateTime.now().millisecondsSinceEpoch - ts;
+        final seekTo = (data['pos'] as num? ?? 0).toInt() +
+            (playing ? waited.clamp(0, 120000) : 0);
+        await controller.seek(Duration(milliseconds: seekTo));
       } else {
         final pos = current?.position.inMilliseconds ?? 0;
         if ((pos - target).abs() > 3000) {
@@ -237,6 +306,7 @@ class GhostListenTogether extends ChangeNotifier {
     role = GhostTogetherRole.none;
     code = null;
     remoteTitle = null;
+    _appliedKey = null;
     _lastVideo = null;
     _lastPlaying = null;
     status = '';
@@ -306,7 +376,18 @@ class _TogetherSheetState extends State<_TogetherSheet> {
                 'Creá una sala y pasale el código a tus amigos: todos escuchan la misma canción al mismo tiempo.',
                 style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 13),
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 12),
+              // Playlists para los dos (parejas, amigos).
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(46),
+                  shape: const StadiumBorder(),
+                ),
+                onPressed: () => unawaited(showGhostSharedPlaylists(context)),
+                icon: const Icon(Icons.favorite_rounded),
+                label: const Text('Playlists compartidas'),
+              ),
+              const SizedBox(height: 14),
               if (t.role == GhostTogetherRole.none) ...[
                 FilledButton.icon(
                   style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52), shape: const StadiumBorder()),
