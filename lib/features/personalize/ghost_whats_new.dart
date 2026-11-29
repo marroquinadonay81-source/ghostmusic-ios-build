@@ -24,6 +24,33 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.6',
+    date: '29 nov 2026',
+    improvements: <String>[],
+    fixes: <String>[
+      'Adelantar canción: ya no se regresa a la anterior ni suena la canción '
+          'vieja con el video de la nueva. Si el FLAC de una canción HiFi no '
+          'responde, se busca en YouTube y suena igual.',
+      'HiFi: una canción que una vez sonó en AAC ya no se queda en AAC para '
+          'siempre; la próxima vez se vuelve a intentar el FLAC.',
+      'El FLAC se espera hasta 7 segundos (antes podían ser 18) para que el '
+          'cambio de canción no se trabe.',
+    ],
+  ),
+  GhostRelease(
+    version: '1.6.5',
+    date: '29 nov 2026',
+    improvements: <String>[
+      'Compartir con la canción (iPhone): ahora se comparte la carátula tal '
+          'como la ves (Degradado, Vinilo o Póster, con el sello de '
+          'GhostMusic) con 30 segundos de la canción sonando. Se manda como '
+          'archivo, sin enlaces.',
+    ],
+    fixes: <String>[
+      'Se quitó el video con el clip de fondo, que fallaba al armarse.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.4',
     date: '29 nov 2026',
     improvements: <String>[

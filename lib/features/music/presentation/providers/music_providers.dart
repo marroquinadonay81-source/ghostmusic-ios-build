@@ -2936,9 +2936,38 @@ final downloadAudioProvider = Provider<DownloadAudio>((ref) {
   return DownloadAudio(ref.watch(musicRepositoryProvider));
 });
 
+/// Canción HiFi sin id de YouTube: busca la misma canción en YouTube Music
+/// (mismo título) para poder sonar en AAC cuando el FLAC no responde.
+Future<String?> _findYouTubeIdForHiFi(
+  YouTubeMusicSearch search,
+  TrackInfo track,
+) async {
+  final title = track.title.trim();
+  final artist = track.artist.trim();
+  if (title.isEmpty) return null;
+  String norm(String value) => value
+      .toLowerCase()
+      .replaceAll(RegExp(r'\(.*?\)|\[.*?\]'), ' ')
+      .replaceAll(RegExp(r'[^a-z0-9áéíóúñü ]'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  final wanted = norm(title);
+  final songs = await search.searchSongs('$artist $title', limit: 6);
+  for (final song in songs) {
+    final found = norm(song.title);
+    if (found.isNotEmpty &&
+        (found == wanted || found.contains(wanted) || wanted.contains(found))) {
+      return song.videoId;
+    }
+  }
+  return songs.isEmpty ? null : songs.first.videoId;
+}
+
 final audioStreamResolverProvider = Provider<AudioStreamResolver>((ref) {
+  final search = ref.watch(youtubeMusicSearchProvider);
   final resolver = InnerTubeAudioResolver(
     ref.watch(innerTubePlaybackServiceProvider),
+    findYouTubeVideoId: (track) => _findYouTubeIdForHiFi(search, track),
   );
   ref.onDispose(() => unawaited(resolver.dispose()));
   return resolver;

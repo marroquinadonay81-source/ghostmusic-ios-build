@@ -5341,12 +5341,12 @@ Future<void> _shareTrack({
       artworkUrl: track.thumbnailUrl ?? track.catalogThumbnailUrl,
       link: link,
       lyrics: lyricLines,
-      // Video estilo Spotify (iPhone): usa el mismo clip del Canvas.
-      resolveClip: () {
+      // Carátula con la canción (iPhone): el audio del video de la canción.
+      resolveAudio: () {
         final snap = ref.read(playerControllerProvider).value;
         return ref
             .read(youtubeClipCanvasResolverProvider)
-            .resolveShare(
+            .resolveShareAudio(
               SpotifyCanvasTrack(
                 snap?.title ?? track.title,
                 snap?.artist ?? track.artist,

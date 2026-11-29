@@ -33,36 +33,22 @@ class YouTubeClipCanvasResolver {
   /// Video elegido para cada canción y desde dónde empieza el fragmento.
   final Map<SpotifyCanvasTrack, (String, Duration)> _picked = {};
 
-  /// Para compartir como video: un MP4 que se puede bajar completo (en
-  /// iPhone el Canvas usa HLS, que no se puede bajar ni editar) y, si ese
-  /// MP4 no trae sonido, el audio del mismo video aparte.
-  Future<GhostShareStreams?> resolveShare(SpotifyCanvasTrack track) async {
+  /// Para compartir la carátula con la canción: el audio (M4A) del video
+  /// de la canción y desde dónde empezar (la parte central).
+  Future<GhostShareAudio?> resolveShareAudio(SpotifyCanvasTrack track) async {
     await resolve(track);
     final picked = _picked[track];
     if (picked == null) return null;
     final (videoId, start) = picked;
-    final video = await _playback.resolve(
+    final audio = await _playback.resolve(
       videoId,
-      requireMuxedVideo: true,
+      requireAudioOnly: true,
       forShare: true,
     );
-    clipLog('Compartir: video itag=${video.format.itag} audio=${video.format.hasAudio}');
-    Uri? audioUri;
-    var audioHeaders = const <String, String>{};
-    if (!video.format.hasAudio) {
-      try {
-        final audio = await _playback.resolve(videoId, requireAudioOnly: true);
-        audioUri = audio.uri;
-        audioHeaders = audio.headers;
-      } on Object catch (error) {
-        clipLog('Compartir: sin audio aparte: $error');
-      }
-    }
-    return GhostShareStreams(
-      video: video.uri,
-      videoHeaders: video.headers,
-      audio: audioUri,
-      audioHeaders: audioHeaders,
+    clipLog('Compartir: audio itag=${audio.format.itag}');
+    return GhostShareAudio(
+      uri: audio.uri,
+      headers: audio.headers,
       start: start,
     );
   }
@@ -255,19 +241,15 @@ class _CachedClip {
   final DateTime expires;
 }
 
-/// Lo necesario para armar el video de compartir.
-class GhostShareStreams {
-  const GhostShareStreams({
-    required this.video,
-    required this.videoHeaders,
-    required this.audio,
-    required this.audioHeaders,
+/// El audio para compartir la carátula con sonido.
+class GhostShareAudio {
+  const GhostShareAudio({
+    required this.uri,
+    required this.headers,
     required this.start,
   });
 
-  final Uri video;
-  final Map<String, String> videoHeaders;
-  final Uri? audio;
-  final Map<String, String> audioHeaders;
+  final Uri uri;
+  final Map<String, String> headers;
   final Duration start;
 }

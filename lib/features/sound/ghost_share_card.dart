@@ -21,7 +21,7 @@ Future<void> showGhostShareSheet(
   required String link,
   required Future<void> Function() onShareLink,
   List<String> lyrics = const [],
-  Future<GhostShareStreams?> Function()? resolveClip,
+  Future<GhostShareAudio?> Function()? resolveAudio,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -34,7 +34,7 @@ Future<void> showGhostShareSheet(
       link: link,
       onShareLink: onShareLink,
       lyrics: lyrics,
-      resolveClip: resolveClip,
+      resolveAudio: resolveAudio,
     ),
   );
 }
@@ -51,7 +51,7 @@ class _GhostShareSheet extends StatefulWidget {
     required this.link,
     required this.onShareLink,
     required this.lyrics,
-    this.resolveClip,
+    this.resolveAudio,
   });
 
   final String title;
@@ -60,7 +60,7 @@ class _GhostShareSheet extends StatefulWidget {
   final String link;
   final Future<void> Function() onShareLink;
   final List<String> lyrics;
-  final Future<GhostShareStreams?> Function()? resolveClip;
+  final Future<GhostShareAudio?> Function()? resolveAudio;
 
   @override
   State<_GhostShareSheet> createState() => _GhostShareSheetState();
@@ -78,28 +78,28 @@ class _GhostShareSheetState extends State<_GhostShareSheet> {
   String? _videoStatus;
 
   bool get _canShareVideo =>
-      GhostShareVideo.supported && widget.resolveClip != null;
+      GhostShareVideo.supported && widget.resolveAudio != null;
 
-  /// Video vertical estilo Spotify: el clip del video atrás con la canción
-  /// y la portada al frente. Se manda como archivo, sin enlaces.
+  /// La carátula (tal como se ve, con el sello de GhostMusic) con la
+  /// canción sonando. Se manda como archivo, sin enlaces.
   Future<void> _shareVideo() async {
-    final resolve = widget.resolveClip;
+    final resolve = widget.resolveAudio;
     if (resolve == null) return;
     setState(() {
       _busy = true;
-      _videoStatus = 'Buscando el video…';
+      _videoStatus = 'Preparando la carátula…';
     });
     try {
-      final streams = await resolve();
-      if (streams == null) {
-        throw StateError('Esta canción no tiene video para compartir.');
+      final card = await _renderCard();
+      if (mounted) setState(() => _videoStatus = 'Buscando la canción…');
+      final audio = await resolve();
+      if (audio == null) {
+        throw StateError('No encontramos el audio de esta canción.');
       }
       final file = await GhostShareVideo.make(
-        streams: streams,
+        card: card,
+        audio: audio,
         title: widget.title,
-        artist: widget.artist,
-        cover: _image,
-        accent: _a,
         onStatus: (status) {
           if (mounted) setState(() => _videoStatus = status);
         },
@@ -115,7 +115,7 @@ class _GhostShareSheetState extends State<_GhostShareSheet> {
       if (mounted) {
         final message = error is StateError ? error.message : '$error';
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          SnackBar(content: Text('No se pudo crear el video: $message')),
+          SnackBar(content: Text('No se pudo compartir con sonido: $message')),
         );
       }
     } finally {
@@ -382,8 +382,8 @@ class _GhostShareSheetState extends State<_GhostShareSheet> {
                         height: 16,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : const Icon(Icons.movie_creation_rounded),
-                label: const Text('Compartir video con la canción'),
+                    : const Icon(Icons.music_note_rounded),
+                label: const Text('Compartir con la canción'),
               ),
               const SizedBox(height: 8),
             ],

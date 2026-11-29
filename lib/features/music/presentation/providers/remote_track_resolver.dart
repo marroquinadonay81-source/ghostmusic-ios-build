@@ -221,7 +221,7 @@ class RemoteTrackResolver {
 
   String _cacheKey(TrackInfo track) {
     final modePrefix = GhostSoundSettings.instance.hifiMultiSource
-        ? 'hifi-v2:'
+        ? 'hifi-v3:'
         : 'yt-v2:';
     final normalizedUrl = track.url.trim();
     if (normalizedUrl.isNotEmpty) {
@@ -276,8 +276,20 @@ class RemoteTrackResolver {
       }
       final merged = _mergeTrackInfo(track, _trackFromResolution(resolved));
       if (_hasPlayableStream(merged) && _isCurrentGeneration(key, generation)) {
-        final entry = _entries[key]!..streamExpiresAt = resolved.expiresAt;
-        if (!entry.isExpired) {
+        // Modo HiFi: si salió de YouTube (no FLAC) se guarda solo un rato y
+        // no en disco, así la próxima vez se vuelve a intentar el FLAC.
+        final hifiFallback =
+            GhostSoundSettings.instance.hifiMultiSource &&
+            !(resolved.codec ?? '').toLowerCase().contains('flac');
+        var expires = resolved.expiresAt;
+        if (hifiFallback) {
+          final shortLived = DateTime.now().add(const Duration(minutes: 3));
+          if (expires == null || shortLived.isBefore(expires)) {
+            expires = shortLived;
+          }
+        }
+        final entry = _entries[key]!..streamExpiresAt = expires;
+        if (!entry.isExpired && !hifiFallback) {
           unawaited(
             _persistResolvedEntry(
               key,

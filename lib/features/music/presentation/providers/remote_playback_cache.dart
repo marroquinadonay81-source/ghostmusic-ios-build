@@ -312,6 +312,11 @@ class RemotePlaybackCache {
     if (!_policy.enabled || _disposed || !_hasStream(track)) {
       return Future<File?>.value();
     }
+    // Modo HiFi: solo se guarda el FLAC. Si se guardaba el AAC de respaldo,
+    // la canción quedaba en AAC para siempre aunque el FLAC volviera.
+    if (GhostSoundSettings.instance.hifiMultiSource && !_isFlacStream(track)) {
+      return Future<File?>.value();
+    }
 
     final key = _cacheKey(track);
     final existing = _inFlight[key];
@@ -510,6 +515,10 @@ class RemotePlaybackCache {
         .cast<File>()
         .where((file) {
           final extension = p.extension(file.path).toLowerCase();
+          if (GhostSoundSettings.instance.hifiMultiSource &&
+              extension != '.flac') {
+            return false;
+          }
           return _audioExtensions.contains(extension) &&
               p.basenameWithoutExtension(file.path) == baseName;
         })
@@ -914,6 +923,12 @@ class RemotePlaybackCache {
     }
   }
 
+  bool _isFlacStream(TrackInfo track) {
+    final mime = (track.streamMimeType ?? '').toLowerCase();
+    final url = (track.streamUrl ?? '').toLowerCase();
+    return mime.contains('flac') || url.contains('flac');
+  }
+
   bool _hasStream(TrackInfo track) {
     final streamUrl = track.streamUrl;
     return streamUrl != null && streamUrl.trim().isNotEmpty;
@@ -943,7 +958,7 @@ class RemotePlaybackCache {
 
   String _cacheKeyFromSource(String source) {
     final modePrefix = GhostSoundSettings.instance.hifiMultiSource
-        ? 'hifi-v2:'
+        ? 'hifi-v3:'
         : 'yt-v2:';
     final effective = '$modePrefix$source';
     if (_policy.useHashedKeys) {

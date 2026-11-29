@@ -10,9 +10,17 @@ final class InnerTubeAudioResolver
         AudioStreamResolver,
         ContinuationAwareAudioStreamResolver,
         FallbackAwareAudioStreamResolver {
-  InnerTubeAudioResolver(this._playback, {this.disposePlaybackService = false});
+  InnerTubeAudioResolver(
+    this._playback, {
+    this.disposePlaybackService = false,
+    this.findYouTubeVideoId,
+  });
 
   final InnerTubePlaybackService _playback;
+
+  /// Busca en YouTube el video de una canción HiFi (que no trae id de
+  /// YouTube) para poder sonar en AAC cuando el FLAC no responde.
+  final Future<String?> Function(TrackInfo track)? findYouTubeVideoId;
   final bool disposePlaybackService;
   bool _disposed = false;
 
@@ -48,7 +56,25 @@ final class InnerTubeAudioResolver
       }
     }
     final directMonoId = GhostFlacResolver.extractMonochromeTrackId(track);
-    if (directMonoId != null) {
+    String? youtubeForHiFi;
+    if (directMonoId != null && findYouTubeVideoId != null) {
+      // El FLAC no respondió: se busca la misma canción en YouTube para que
+      // suene de todos modos (antes se mandaba el FLAC caído y la canción
+      // no cargaba, regresando a la anterior).
+      try {
+        youtubeForHiFi = await findYouTubeVideoId!(
+          track,
+        ).timeout(const Duration(seconds: 6));
+      } on Object {
+        youtubeForHiFi = null;
+      }
+      if (shouldContinue != null && !shouldContinue()) {
+        throw const AudioStreamResolverException(
+          'Audio stream resolution was superseded.',
+        );
+      }
+    }
+    if (directMonoId != null && youtubeForHiFi == null) {
       final rawUrl = '${GhostFlacResolver.monochromeBaseUrl}/track/$directMonoId';
       final proxiedUrl = await GhostFlacResolver.instance
           .wrapStreamUrlForLocalProxy(rawUrl, extension: 'flac');
@@ -69,9 +95,10 @@ final class InnerTubeAudioResolver
     }
     final sourceReference = track.url.trim();
     final idReference = track.id.trim();
-    final reference = InnerTubeVideoId.extract(sourceReference) != null
-        ? sourceReference
-        : idReference;
+    final reference = youtubeForHiFi ??
+        (InnerTubeVideoId.extract(sourceReference) != null
+            ? sourceReference
+            : idReference);
     if (InnerTubeVideoId.extract(reference) == null) {
       throw const AudioStreamResolverException(
         'InnerTube requires a YouTube URL or video ID.',
@@ -99,7 +126,11 @@ final class InnerTubeAudioResolver
         streamExtension: resolved.extension,
         streamMimeType: resolved.format.mimeType,
         httpHeaders: resolved.headers,
-        videoId: resolved.videoId,
+        // Una canción HiFi conserva su id para que el reproductor la siga
+        // reconociendo como la misma.
+        videoId: youtubeForHiFi != null && track.id.isNotEmpty
+            ? track.id
+            : resolved.videoId,
         formatId: resolved.format.itag.toString(),
         codec: resolved.codec,
         // A muxed format's bitrate includes video, so it cannot be shown as

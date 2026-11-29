@@ -130,22 +130,20 @@ public class GhostLockArtworkPlugin: NSObject, FlutterPlugin {
       }
     case "systemProxy":
       result(Self.systemProxy())
-    case "makeShareVideo":
+    case "makeShareStill":
       guard let args = call.arguments as? [String: Any],
-            let videoPath = args["video"] as? String,
-            let overlayPath = args["overlay"] as? String,
+            let imagePath = args["image"] as? String,
+            let audioPath = args["audio"] as? String,
             let outPath = args["out"] as? String
       else {
         result(nil)
         return
       }
       let startMs = (args["startMs"] as? NSNumber)?.intValue ?? 0
-      let durationMs = (args["durationMs"] as? NSNumber)?.intValue ?? 15000
-      let audioPath = args["audio"] as? String
-      Self.makeShareVideo(
-        videoPath: videoPath,
+      let durationMs = (args["durationMs"] as? NSNumber)?.intValue ?? 30000
+      Self.makeShareStill(
+        imagePath: imagePath,
         audioPath: audioPath,
-        overlayPath: overlayPath,
         outPath: outPath,
         startMs: startMs,
         durationMs: durationMs
@@ -505,118 +503,94 @@ extension MPNowPlayingInfoCenter {
 // MARK: - Compartir como video (estilo Spotify)
 
 extension GhostLockArtworkPlugin {
-  /// Arma un video vertical 1080x1920: el clip del video musical atrás (con
-  /// su audio, que es la canción) y encima la imagen con la portada, el
-  /// nombre y el artista. Se comparte como archivo .mp4, sin enlaces.
-  static func makeShareVideo(
-    videoPath: String,
-    audioPath: String?,
-    overlayPath: String,
+  /// Arma un .mp4 con la carátula quieta (la imagen que se comparte, con el
+  /// sello de GhostMusic) y un pedazo de la canción. Se comparte como
+  /// archivo, sin enlaces.
+  static func makeShareStill(
+    imagePath: String,
+    audioPath: String,
     outPath: String,
     startMs: Int,
     durationMs: Int,
     completion: @escaping (Bool) -> Void
   ) {
     DispatchQueue.global(qos: .userInitiated).async {
-      let asset = AVURLAsset(url: URL(fileURLWithPath: videoPath))
-      guard let videoTrack = asset.tracks(withMediaType: .video).first else {
-        NSLog("GhostShareVideo: el archivo no tiene pista de video")
+      guard let image = UIImage(contentsOfFile: imagePath)?.cgImage else {
+        NSLog("GhostShareStill: no se pudo leer la carátula")
         completion(false)
         return
       }
-      // El audio: el que traiga el video o, si no trae, el archivo aparte.
-      var audioTrack = asset.tracks(withMediaType: .audio).first
-      var audioAsset: AVURLAsset?
-      if audioTrack == nil, let audioPath {
-        audioAsset = AVURLAsset(url: URL(fileURLWithPath: audioPath))
-        audioTrack = audioAsset?.tracks(withMediaType: .audio).first
+      let audioAsset = AVURLAsset(url: URL(fileURLWithPath: audioPath))
+      guard let audioTrack = audioAsset.tracks(withMediaType: .audio).first else {
+        NSLog("GhostShareStill: el audio no tiene pista")
+        completion(false)
+        return
       }
-      let total = asset.duration
+      let audioTotal = audioAsset.duration
       var duration = CMTime(value: CMTimeValue(max(durationMs, 3000)), timescale: 1000)
       var start = CMTime(value: CMTimeValue(max(startMs, 0)), timescale: 1000)
-      if CMTimeCompare(duration, total) > 0 {
-        duration = total
+      if CMTimeCompare(duration, audioTotal) > 0 {
+        duration = audioTotal
         start = .zero
-      } else if CMTimeCompare(CMTimeAdd(start, duration), total) > 0 {
-        start = CMTimeSubtract(total, duration)
+      } else if CMTimeCompare(CMTimeAdd(start, duration), audioTotal) > 0 {
+        start = CMTimeSubtract(audioTotal, duration)
       }
-      let range = CMTimeRange(start: start, duration: duration)
 
-      let composition = AVMutableComposition()
-      guard let compVideo = composition.addMutableTrack(
-        withMediaType: .video,
-        preferredTrackID: kCMPersistentTrackID_Invalid
+      // 1) Video mudo con la carátula quieta.
+      let width = max(2, (image.width / 2) * 2)
+      let height = max(2, (image.height / 2) * 2)
+      let stillURL = URL(fileURLWithPath: NSTemporaryDirectory())
+        .appendingPathComponent("ghost_still_\(UUID().uuidString).mp4")
+      defer { try? FileManager.default.removeItem(at: stillURL) }
+      guard writeStillVideo(
+        image: image,
+        width: width,
+        height: height,
+        seconds: CMTimeGetSeconds(duration),
+        to: stillURL
       ) else {
         completion(false)
         return
       }
-      var compAudio: AVMutableCompositionTrack?
-      do {
-        try compVideo.insertTimeRange(range, of: videoTrack, at: .zero)
-      } catch {
-        NSLog("GhostShareVideo: no se pudo cortar el video: \(error)")
+      let stillAsset = AVURLAsset(url: stillURL)
+      guard let stillTrack = stillAsset.tracks(withMediaType: .video).first else {
+        NSLog("GhostShareStill: el video de la carátula salió vacío")
         completion(false)
         return
       }
-      if let audioTrack {
-        let audioTotal = audioTrack.timeRange.duration
-        var audioRange = range
-        if CMTimeCompare(CMTimeAdd(range.start, range.duration), audioTotal) > 0 {
-          audioRange = CMTimeRange(start: .zero, duration: range.duration)
-        }
-        compAudio = composition.addMutableTrack(
+
+      // 2) Se le pone la canción encima.
+      let composition = AVMutableComposition()
+      guard
+        let compVideo = composition.addMutableTrack(
+          withMediaType: .video,
+          preferredTrackID: kCMPersistentTrackID_Invalid
+        ),
+        let compAudio = composition.addMutableTrack(
           withMediaType: .audio,
           preferredTrackID: kCMPersistentTrackID_Invalid
         )
-        do {
-          try compAudio?.insertTimeRange(audioRange, of: audioTrack, at: .zero)
-        } catch {
-          if let compAudio { composition.removeTrack(compAudio) }
-          compAudio = nil
-        }
-      }
-
-      let renderSize = CGSize(width: 1080, height: 1920)
-      let natural = videoTrack.naturalSize.applying(videoTrack.preferredTransform)
-      let sourceSize = CGSize(width: abs(natural.width), height: abs(natural.height))
-      guard sourceSize.width > 0, sourceSize.height > 0 else {
+      else {
         completion(false)
         return
       }
-      // Llena la pantalla vertical (se recorta a los lados).
-      let scale = max(renderSize.width / sourceSize.width, renderSize.height / sourceSize.height)
-      let tx = (renderSize.width - sourceSize.width * scale) / 2
-      let ty = (renderSize.height - sourceSize.height * scale) / 2
-      let transform = videoTrack.preferredTransform
-        .concatenating(CGAffineTransform(scaleX: scale, y: scale))
-        .concatenating(CGAffineTransform(translationX: tx, y: ty))
-
-      let layerInstruction = AVMutableVideoCompositionLayerInstruction(assetTrack: compVideo)
-      layerInstruction.setTransform(transform, at: .zero)
-      let instruction = AVMutableVideoCompositionInstruction()
-      instruction.timeRange = CMTimeRange(start: .zero, duration: duration)
-      instruction.layerInstructions = [layerInstruction]
-
-      let videoComposition = AVMutableVideoComposition()
-      videoComposition.renderSize = renderSize
-      videoComposition.frameDuration = CMTime(value: 1, timescale: 30)
-      videoComposition.instructions = [instruction]
-
-      let frame = CGRect(origin: .zero, size: renderSize)
-      let parent = CALayer()
-      parent.frame = frame
-      let videoLayer = CALayer()
-      videoLayer.frame = frame
-      let overlay = CALayer()
-      overlay.frame = frame
-      overlay.contents = UIImage(contentsOfFile: overlayPath)?.cgImage
-      overlay.contentsGravity = .resizeAspectFill
-      parent.addSublayer(videoLayer)
-      parent.addSublayer(overlay)
-      videoComposition.animationTool = AVVideoCompositionCoreAnimationTool(
-        postProcessingAsVideoLayer: videoLayer,
-        in: parent
-      )
+      do {
+        let videoLength = CMTimeMinimum(duration, stillAsset.duration)
+        try compVideo.insertTimeRange(
+          CMTimeRange(start: .zero, duration: videoLength),
+          of: stillTrack,
+          at: .zero
+        )
+        try compAudio.insertTimeRange(
+          CMTimeRange(start: start, duration: duration),
+          of: audioTrack,
+          at: .zero
+        )
+      } catch {
+        NSLog("GhostShareStill: no se pudo juntar: \(error)")
+        completion(false)
+        return
+      }
 
       guard let export = AVAssetExportSession(
         asset: composition,
@@ -629,33 +603,115 @@ extension GhostLockArtworkPlugin {
       export.outputURL = URL(fileURLWithPath: outPath)
       export.outputFileType = .mp4
       export.shouldOptimizeForNetworkUse = true
-      export.videoComposition = videoComposition
-      if let compAudio {
-        // El audio entra y sale suave.
-        let params = AVMutableAudioMixInputParameters(track: compAudio)
-        let fade = CMTime(value: 800, timescale: 1000)
-        params.setVolumeRamp(
-          fromStartVolume: 0,
-          toEndVolume: 1,
-          timeRange: CMTimeRange(start: .zero, duration: fade)
-        )
-        params.setVolumeRamp(
-          fromStartVolume: 1,
-          toEndVolume: 0,
-          timeRange: CMTimeRange(start: CMTimeSubtract(duration, fade), duration: fade)
-        )
-        let mix = AVMutableAudioMix()
-        mix.inputParameters = [params]
-        export.audioMix = mix
+      // El audio entra y sale suave.
+      let params = AVMutableAudioMixInputParameters(track: compAudio)
+      let fade = CMTime(value: 900, timescale: 1000)
+      params.setVolumeRamp(
+        fromStartVolume: 0,
+        toEndVolume: 1,
+        timeRange: CMTimeRange(start: .zero, duration: fade)
+      )
+      params.setVolumeRamp(
+        fromStartVolume: 1,
+        toEndVolume: 0,
+        timeRange: CMTimeRange(start: CMTimeSubtract(duration, fade), duration: fade)
+      )
+      let mix = AVMutableAudioMix()
+      mix.inputParameters = [params]
+      export.audioMix = mix
+      let done = DispatchSemaphore(value: 0)
+      export.exportAsynchronously { done.signal() }
+      done.wait()
+      if export.status != .completed {
+        NSLog("GhostShareStill: falló la exportación: \(String(describing: export.error))")
       }
-      export.exportAsynchronously {
-        _ = audioAsset
-        if export.status != .completed {
-          NSLog("GhostShareVideo: falló la exportación: \(String(describing: export.error))")
-        }
-        completion(export.status == .completed)
-      }
+      completion(export.status == .completed)
     }
   }
-}
 
+  /// Escribe un video H.264 sin sonido con la misma imagen todo el rato
+  /// (un cuadro por segundo, que es lo que necesita una imagen quieta).
+  static func writeStillVideo(
+    image: CGImage,
+    width: Int,
+    height: Int,
+    seconds: Double,
+    to url: URL
+  ) -> Bool {
+    try? FileManager.default.removeItem(at: url)
+    guard let writer = try? AVAssetWriter(outputURL: url, fileType: .mp4) else {
+      return false
+    }
+    let settings: [String: Any] = [
+      AVVideoCodecKey: AVVideoCodecType.h264,
+      AVVideoWidthKey: width,
+      AVVideoHeightKey: height,
+    ]
+    let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
+    input.expectsMediaDataInRealTime = false
+    let adaptor = AVAssetWriterInputPixelBufferAdaptor(
+      assetWriterInput: input,
+      sourcePixelBufferAttributes: [
+        kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32ARGB,
+        kCVPixelBufferWidthKey as String: width,
+        kCVPixelBufferHeightKey as String: height,
+      ]
+    )
+    guard writer.canAdd(input) else { return false }
+    writer.add(input)
+    guard writer.startWriting() else {
+      NSLog("GhostShareStill: no arrancó el escritor: \(String(describing: writer.error))")
+      return false
+    }
+    writer.startSession(atSourceTime: .zero)
+
+    var created: CVPixelBuffer?
+    let attrs = [
+      kCVPixelBufferCGImageCompatibilityKey: true,
+      kCVPixelBufferCGBitmapContextCompatibilityKey: true,
+    ] as CFDictionary
+    CVPixelBufferCreate(
+      kCFAllocatorDefault,
+      width,
+      height,
+      kCVPixelFormatType_32ARGB,
+      attrs,
+      &created
+    )
+    guard let buffer = created else { return false }
+    CVPixelBufferLockBaseAddress(buffer, [])
+    if let context = CGContext(
+      data: CVPixelBufferGetBaseAddress(buffer),
+      width: width,
+      height: height,
+      bitsPerComponent: 8,
+      bytesPerRow: CVPixelBufferGetBytesPerRow(buffer),
+      space: CGColorSpaceCreateDeviceRGB(),
+      bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue
+    ) {
+      let rect = CGRect(x: 0, y: 0, width: width, height: height)
+      context.setFillColor(UIColor.black.cgColor)
+      context.fill(rect)
+      context.draw(image, in: rect)
+    }
+    CVPixelBufferUnlockBaseAddress(buffer, [])
+
+    let total = max(1, Int(seconds.rounded(.up)))
+    for second in 0...total {
+      while !input.isReadyForMoreMediaData {
+        Thread.sleep(forTimeInterval: 0.01)
+      }
+      let time = CMTime(value: CMTimeValue(second), timescale: 1)
+      if !adaptor.append(buffer, withPresentationTime: time) {
+        NSLog("GhostShareStill: no se pudo escribir el cuadro \(second)")
+        break
+      }
+    }
+    input.markAsFinished()
+    writer.endSession(atSourceTime: CMTime(value: CMTimeValue(total), timescale: 1))
+    let done = DispatchSemaphore(value: 0)
+    writer.finishWriting { done.signal() }
+    done.wait()
+    return writer.status == .completed
+  }
+}

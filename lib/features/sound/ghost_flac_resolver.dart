@@ -788,27 +788,21 @@ class GhostFlacResolver extends ChangeNotifier {
     _playbackResolving++;
     try {
       await _ensureIosProxyServer();
-      // Se espera más por el FLAC (antes a los 3 s pasaba a Opus) y si el
-      // servidor tardó se intenta una segunda vez antes de rendirse.
+      // Un solo intento de hasta 7 s: más espera trababa el cambio de
+      // canción (adelantar no cargaba la siguiente).
       Future<GhostHiFiResolvedStream?> attempt() => directMonoId != null
           ? _resolveMonochromeById(
               rawTrackId: directMonoId,
               durationSeconds: track.duration?.inSeconds ?? 0,
-            ).timeout(const Duration(seconds: 9))
+            ).timeout(const Duration(seconds: 7))
           : _resolveInternal(
               title: title,
               artist: artist,
               durationSeconds: track.duration?.inSeconds ?? 0,
               customEndpoint: settings.flacEndpoint.trim(),
               shouldContinue: shouldContinue,
-            ).timeout(const Duration(seconds: 9));
-      GhostHiFiResolvedStream? resolved;
-      try {
-        resolved = await attempt();
-      } on TimeoutException {
-        if (shouldContinue != null && !shouldContinue()) return null;
-        resolved = await attempt();
-      }
+            ).timeout(const Duration(seconds: 7));
+      final resolved = await attempt();
 
       if (resolved == null) {
         const yt = GhostTrackQualityInfo(

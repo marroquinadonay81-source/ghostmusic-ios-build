@@ -565,7 +565,16 @@ class InnerTubePlaybackService {
         affectsClientHealth: _playabilityAffectsClientHealth(response),
       );
     }
-    final candidates = forShare
+    final candidates = forShare && requireAudioOnly
+        // Compartir con la canción: audio M4A (AAC), que el iPhone puede
+        // editar (el Opus/WebM no).
+        ? _orderedAudioFormats(
+            response.audioFormats,
+            requireAudioOnly: true,
+          ).where(
+            (f) => f.mimeType.toLowerCase().startsWith('audio/mp4'),
+          ).toList()
+        : forShare
         // Compartir como video: un MP4 descargable (no HLS), liviano.
         ? _shareVideoFormats(response)
         : requireMuxedVideo
