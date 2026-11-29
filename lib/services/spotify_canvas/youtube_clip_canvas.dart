@@ -30,6 +30,43 @@ class YouTubeClipCanvasResolver {
   final Map<SpotifyCanvasTrack, _CachedClip> _cache = {};
   final Map<SpotifyCanvasTrack, Future<Uri?>> _inFlight = {};
 
+  /// Video elegido para cada canción y desde dónde empieza el fragmento.
+  final Map<SpotifyCanvasTrack, (String, Duration)> _picked = {};
+
+  /// Para compartir como video: un MP4 que se puede bajar completo (en
+  /// iPhone el Canvas usa HLS, que no se puede bajar ni editar) y, si ese
+  /// MP4 no trae sonido, el audio del mismo video aparte.
+  Future<GhostShareStreams?> resolveShare(SpotifyCanvasTrack track) async {
+    await resolve(track);
+    final picked = _picked[track];
+    if (picked == null) return null;
+    final (videoId, start) = picked;
+    final video = await _playback.resolve(
+      videoId,
+      requireMuxedVideo: true,
+      forShare: true,
+    );
+    clipLog('Compartir: video itag=${video.format.itag} audio=${video.format.hasAudio}');
+    Uri? audioUri;
+    var audioHeaders = const <String, String>{};
+    if (!video.format.hasAudio) {
+      try {
+        final audio = await _playback.resolve(videoId, requireAudioOnly: true);
+        audioUri = audio.uri;
+        audioHeaders = audio.headers;
+      } on Object catch (error) {
+        clipLog('Compartir: sin audio aparte: $error');
+      }
+    }
+    return GhostShareStreams(
+      video: video.uri,
+      videoHeaders: video.headers,
+      audio: audioUri,
+      audioHeaders: audioHeaders,
+      start: start,
+    );
+  }
+
   static bool isClip(Uri? uri) =>
       uri != null && uri.fragment.startsWith(fragmentPrefix);
 
@@ -135,6 +172,8 @@ class YouTubeClipCanvasResolver {
           ? const Duration(seconds: 8)
           : Duration.zero;
     }
+    _picked[track] = (video.videoId, start);
+    if (_picked.length > 60) _picked.remove(_picked.keys.first);
     final uri = resolved.uri.replace(
       fragment:
           '$fragmentPrefix${start.inMilliseconds},${clipLength.inMilliseconds}',
@@ -214,4 +253,21 @@ class _CachedClip {
 
   final Uri? url;
   final DateTime expires;
+}
+
+/// Lo necesario para armar el video de compartir.
+class GhostShareStreams {
+  const GhostShareStreams({
+    required this.video,
+    required this.videoHeaders,
+    required this.audio,
+    required this.audioHeaders,
+    required this.start,
+  });
+
+  final Uri video;
+  final Map<String, String> videoHeaders;
+  final Uri? audio;
+  final Map<String, String> audioHeaders;
+  final Duration start;
 }

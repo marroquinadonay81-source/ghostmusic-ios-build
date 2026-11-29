@@ -338,8 +338,10 @@ final searchBrowseCategoryArtworkProvider = FutureProvider.autoDispose
         if (first is InnerTubeHomeSongItem) {
           artwork = first.song.thumbnailUrl;
         } else if (first is InnerTubeHomeCollection) {
+          // GhostMusic: la portada de la playlist (arte cuadrado) y no la
+          // miniatura del primer video, que trae textos encima.
           artwork = first.thumbnailUrl;
-          if (search is YouTubeMusicCollectionLookup) {
+          if (artwork == null && search is YouTubeMusicCollectionLookup) {
             try {
               final songs = await ref.read(_searchBrowseRequestsProvider).run(
                 () {
@@ -366,7 +368,7 @@ final searchBrowseCategoryArtworkProvider = FutureProvider.autoDispose
           if (artwork != null) {
             await ref
                 .read(searchBrowseCategoryArtworkCacheProvider)
-                .write(category.id, artwork);
+                .write('v2:${category.id}', artwork);
           }
         }
         return artwork;

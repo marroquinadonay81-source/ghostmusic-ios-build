@@ -1289,7 +1289,7 @@ class _SearchBrowseCategoryCardState
   Future<void> _restoreCachedArtwork(String categoryId) async {
     final cached = await ref
         .read(searchBrowseCategoryArtworkCacheProvider)
-        .read(categoryId);
+        .read('v2:$categoryId');
     if (!mounted || cached == null || _artwork != null) return;
     setState(() => _artwork = cached);
   }
@@ -1315,7 +1315,7 @@ class _SearchBrowseCategoryCardState
     }
     final showPlaceholderIcon =
         _artwork == null && MediaQuery.textScalerOf(context).scale(20) <= 30;
-    const radius = BorderRadius.all(Radius.circular(12));
+    const radius = BorderRadius.all(Radius.circular(20));
     return Semantics(
       button: true,
       label: category.title,
@@ -1331,8 +1331,18 @@ class _SearchBrowseCategoryCardState
             gradient: LinearGradient(
               begin: AlignmentDirectional.topStart,
               end: AlignmentDirectional.bottomEnd,
-              colors: [visual.startColor, visual.endColor],
+              colors: [
+                Color.alphaBlend(
+                  Colors.black.withValues(alpha: .18),
+                  visual.startColor,
+                ),
+                Color.alphaBlend(
+                  Colors.black.withValues(alpha: .45),
+                  visual.endColor,
+                ),
+              ],
             ),
+            border: Border.all(color: Colors.white.withValues(alpha: .10)),
           ),
           child: InkWell(
             key: ValueKey('search-browse-action-${category.id}'),
@@ -1341,35 +1351,6 @@ class _SearchBrowseCategoryCardState
             child: Stack(
               clipBehavior: Clip.hardEdge,
               children: [
-                if (_artwork != null) ...[
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      child: SourceImage(
-                        key: ValueKey('search-browse-cover-${category.id}'),
-                        source: _artwork,
-                        opacity: 0.72,
-                        cacheWidth: 384,
-                        fallback: const SizedBox.shrink(),
-                      ),
-                    ),
-                  ),
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: AlignmentDirectional.centerStart,
-                            end: AlignmentDirectional.centerEnd,
-                            colors: [
-                              visual.startColor.withValues(alpha: 0.8),
-                              visual.endColor.withValues(alpha: 0.32),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
                 Positioned.fill(
                   child: IgnorePointer(
                     // SliverGrid already isolates the complete card. The
@@ -1384,6 +1365,46 @@ class _SearchBrowseCategoryCardState
                     ),
                   ),
                 ),
+                if (_artwork != null)
+                  PositionedDirectional(
+                    end: -12,
+                    bottom: -14,
+                    child: IgnorePointer(
+                      child: Transform.rotate(
+                        angle: 0.24,
+                        child: Container(
+                          width: 78,
+                          height: 78,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(14),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x66000000),
+                                blurRadius: 14,
+                                offset: Offset(-3, 5),
+                              ),
+                            ],
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(14),
+                            child: SourceImage(
+                              key: ValueKey(
+                                'search-browse-cover-${category.id}',
+                              ),
+                              source: _artwork,
+                              fit: BoxFit.cover,
+                              cacheWidth: 240,
+                              fallback: ColoredBox(
+                                color: visual.highlightColor.withValues(
+                                  alpha: .4,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 if (showPlaceholderIcon)
                   PositionedDirectional(
                     end: -7,
@@ -1434,7 +1455,7 @@ class _SearchBrowseCategoryCardState
                     padding: const EdgeInsetsDirectional.fromSTEB(
                       14,
                       13,
-                      14,
+                      62,
                       13,
                     ),
                     child: Align(

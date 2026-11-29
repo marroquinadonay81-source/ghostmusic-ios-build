@@ -25,22 +25,18 @@ abstract final class GhostShareVideo {
   /// Arma el video. [clip] es el fragmento del video musical que usa el
   /// Canvas. Devuelve el archivo listo o lanza un error con el motivo.
   static Future<File> make({
-    required Uri clip,
+    required GhostShareStreams streams,
     required String title,
     required String artist,
     required ImageProvider? cover,
     required Color accent,
     void Function(String status)? onStatus,
   }) async {
-    final window = YouTubeClipCanvasResolver.clipWindow(clip);
-    final start = window?.$1 ?? Duration.zero;
-    final source = clip.removeFragment();
-    final headers =
-        YouTubeClipCanvasResolver.headersByUrl[source.toString()] ??
-        const <String, String>{};
+    final start = streams.start;
     final dir = await getTemporaryDirectory();
     final stamp = DateTime.now().millisecondsSinceEpoch;
     final videoFile = File('${dir.path}/ghost_share_src_$stamp.mp4');
+    final audioFile = File('${dir.path}/ghost_share_audio_$stamp.m4a');
     final overlayFile = File('${dir.path}/ghost_share_overlay_$stamp.png');
     final safe = title.replaceAll(RegExp(r'[^\w\- ]'), '').trim();
     final outPath =
@@ -48,7 +44,18 @@ abstract final class GhostShareVideo {
 
     try {
       onStatus?.call('Bajando el video…');
-      await _download(source, headers, videoFile);
+      await _download(streams.video, streams.videoHeaders, videoFile);
+      var hasAudioFile = false;
+      final audio = streams.audio;
+      if (audio != null) {
+        onStatus?.call('Bajando la canción…');
+        try {
+          await _download(audio, streams.audioHeaders, audioFile);
+          hasAudioFile = true;
+        } on Object {
+          // Sin audio aparte: el video sale con lo que traiga.
+        }
+      }
 
       onStatus?.call('Poniendo la portada…');
       final overlay = await _renderOverlay(
@@ -63,6 +70,7 @@ abstract final class GhostShareVideo {
       final path = await _channel.invokeMethod<String>('makeShareVideo', {
         'video': videoFile.path,
         'overlay': overlayFile.path,
+        'audio': hasAudioFile ? audioFile.path : null,
         'out': outPath,
         'startMs': start.inMilliseconds,
         'durationMs': clipLength.inMilliseconds,
@@ -72,7 +80,7 @@ abstract final class GhostShareVideo {
       }
       return File(path);
     } finally {
-      for (final file in [videoFile, overlayFile]) {
+      for (final file in [videoFile, audioFile, overlayFile]) {
         try {
           if (await file.exists()) await file.delete();
         } on Object {
@@ -82,28 +90,55 @@ abstract final class GhostShareVideo {
     }
   }
 
+  /// Baja el archivo por pedazos (YouTube corta las descargas grandes de
+  /// una sola vez).
   static Future<void> _download(
     Uri url,
     Map<String, String> headers,
     File target,
   ) async {
+    const chunk = 3 * 1024 * 1024;
+    const maxBytes = 120 * 1024 * 1024;
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    final sink = target.openWrite();
     try {
-      final request = await client.getUrl(url);
-      headers.forEach(request.headers.set);
-      final response = await request.close().timeout(
-        const Duration(seconds: 20),
-      );
-      if (response.statusCode >= 400) {
-        throw HttpException('El video respondió ${response.statusCode}');
+      var offset = 0;
+      int? total = int.tryParse(url.queryParameters['clen'] ?? '');
+      while (total == null || offset < total) {
+        final request = await client.getUrl(url);
+        headers.forEach(request.headers.set);
+        request.headers.set(
+          HttpHeaders.rangeHeader,
+          'bytes=$offset-${offset + chunk - 1}',
+        );
+        final response = await request.close().timeout(
+          const Duration(seconds: 25),
+        );
+        if (response.statusCode >= 400) {
+          await response.drain<void>();
+          if (offset > 0 && response.statusCode == 416) break;
+          throw HttpException('El video respondió ${response.statusCode}');
+        }
+        final range = response.headers.value(HttpHeaders.contentRangeHeader);
+        final size = int.tryParse(range?.split('/').last ?? '');
+        if (size != null) total = size;
+        var received = 0;
+        await for (final data in response.timeout(
+          const Duration(seconds: 30),
+        )) {
+          sink.add(data);
+          received += data.length;
+        }
+        offset += received;
+        // El servidor mandó todo de una (sin pedazos) o ya no hay más.
+        if (response.statusCode == 200 || received == 0) break;
+        if (offset > maxBytes) {
+          throw const HttpException('El video es demasiado grande.');
+        }
       }
-      final sink = target.openWrite();
-      try {
-        await response.pipe(sink).timeout(const Duration(minutes: 2));
-      } finally {
-        await sink.close();
-      }
+      if (offset == 0) throw const HttpException('El video llegó vacío.');
     } finally {
+      await sink.close();
       client.close(force: true);
     }
   }

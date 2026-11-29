@@ -300,6 +300,7 @@ class InnerTubePlaybackService {
     bool skipPrimary = false,
     bool requireAudioOnly = false,
     bool requireMuxedVideo = false,
+    bool forShare = false,
     Set<String> excludedProfileKeys = const <String>{},
     InnerTubeContinuation? shouldContinue,
   }) {
@@ -324,6 +325,7 @@ class InnerTubePlaybackService {
         skipPrimary: skipPrimary,
         requireAudioOnly: requireAudioOnly,
         requireMuxedVideo: requireMuxedVideo,
+        forShare: forShare,
         excludedProfileKeys: exclusions,
         shouldContinue: shouldContinue,
       );
@@ -333,7 +335,8 @@ class InnerTubePlaybackService {
       videoId.value,
       skipPrimary,
       requireAudioOnly,
-      '$exclusionKey${requireMuxedVideo ? '\u0001video' : ''}',
+      '$exclusionKey${requireMuxedVideo ? '\u0001video' : ''}'
+          '${forShare ? '\u0002share' : ''}',
     );
     final existing = _inFlight[key];
     if (existing != null) return existing;
@@ -342,6 +345,7 @@ class InnerTubePlaybackService {
       skipPrimary: skipPrimary,
       requireAudioOnly: requireAudioOnly,
       requireMuxedVideo: requireMuxedVideo,
+      forShare: forShare,
       excludedProfileKeys: exclusions,
     );
     _inFlight[key] = future;
@@ -363,6 +367,7 @@ class InnerTubePlaybackService {
     required bool skipPrimary,
     required bool requireAudioOnly,
     bool requireMuxedVideo = false,
+    bool forShare = false,
     required Set<String> excludedProfileKeys,
     InnerTubeContinuation? shouldContinue,
   }) {
@@ -374,6 +379,7 @@ class InnerTubePlaybackService {
       skipPrimary: skipPrimary,
       requireAudioOnly: requireAudioOnly,
       requireMuxedVideo: requireMuxedVideo,
+      forShare: forShare,
       excludedProfileKeys: excludedProfileKeys,
       shouldContinue: continueResolution,
     ).timeout(
@@ -396,6 +402,7 @@ class InnerTubePlaybackService {
     required bool skipPrimary,
     required bool requireAudioOnly,
     bool requireMuxedVideo = false,
+    bool forShare = false,
     required Set<String> excludedProfileKeys,
     InnerTubeContinuation? shouldContinue,
   }) async {
@@ -447,6 +454,7 @@ class InnerTubePlaybackService {
           profile,
           requireAudioOnly: requireAudioOnly,
           requireMuxedVideo: requireMuxedVideo,
+          forShare: forShare,
           shouldContinue: shouldContinue,
           totalStopwatch: stopwatch,
         );
@@ -501,6 +509,7 @@ class InnerTubePlaybackService {
     InnerTubeClientProfile profile, {
     required bool requireAudioOnly,
     bool requireMuxedVideo = false,
+    bool forShare = false,
     required InnerTubeContinuation? shouldContinue,
     required Stopwatch totalStopwatch,
   }) async {
@@ -556,7 +565,10 @@ class InnerTubePlaybackService {
         affectsClientHealth: _playabilityAffectsClientHealth(response),
       );
     }
-    final candidates = requireMuxedVideo
+    final candidates = forShare
+        // Compartir como video: un MP4 descargable (no HLS), liviano.
+        ? _shareVideoFormats(response)
+        : requireMuxedVideo
         // Fragmento del Canvas: primero MP4 con audio+video en un archivo;
         // si no hay, MP4 solo de video (el Canvas va sin sonido). Se prefiere
         // poca resolucion: solo es un fondo.
@@ -581,6 +593,7 @@ class InnerTubePlaybackService {
         ? response.audioFormats.first
         : null;
     if (requireMuxedVideo &&
+        !forShare &&
         Platform.isIOS &&
         hlsManifest != null &&
         hlsFormat != null) {
@@ -605,7 +618,7 @@ class InnerTubePlaybackService {
         ),
       );
     }
-    if (requireMuxedVideo && candidates.isEmpty) {
+    if ((requireMuxedVideo || forShare) && candidates.isEmpty) {
       throw const InnerTubeClientResponseException(
         'The player response has no muxed MP4 video.',
         affectsClientHealth: false,
@@ -739,6 +752,33 @@ class InnerTubePlaybackService {
       'Every direct audio format was rejected.',
       cause: lastError,
     );
+  }
+
+  /// Video para compartir: un MP4 H.264 que se baja completo. Primero el que
+  /// trae audio y video juntos; si no, solo video cerca de 480p (liviano y
+  /// se ve bien de fondo).
+  List<InnerTubeAudioFormat> _shareVideoFormats(
+    InnerTubeParsedPlayerResponse response,
+  ) {
+    bool isAvc(InnerTubeAudioFormat f) =>
+        f.mimeType.toLowerCase().startsWith('video/mp4') &&
+        f.codecs.any((codec) => codec.toLowerCase().startsWith('avc1'));
+    bool usable(InnerTubeAudioFormat f) =>
+        f.sourceUri != null && !f.hasDrm && isAvc(f);
+    int height(InnerTubeAudioFormat format) {
+      final match = RegExp(r'(\d{3,4})p').firstMatch(format.qualityLabel ?? '');
+      return int.tryParse(match?.group(1) ?? '') ?? 0;
+    }
+
+    int rank(InnerTubeAudioFormat f) => (height(f) - 480).abs();
+    final muxed = response.audioFormats
+        .where((f) => !f.isAudioOnly && usable(f))
+        .toList();
+    final videoOnly =
+        response.videoFormats.where((f) => usable(f) && height(f) <= 1080)
+            .toList()
+          ..sort((a, b) => rank(a).compareTo(rank(b)));
+    return [...muxed, ...videoOnly];
   }
 
   /// Video para Canvas / modo Video: la mejor calidad hasta 1080p (más

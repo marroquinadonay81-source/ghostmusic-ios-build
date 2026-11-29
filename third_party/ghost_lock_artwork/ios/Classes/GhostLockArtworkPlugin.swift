@@ -141,8 +141,10 @@ public class GhostLockArtworkPlugin: NSObject, FlutterPlugin {
       }
       let startMs = (args["startMs"] as? NSNumber)?.intValue ?? 0
       let durationMs = (args["durationMs"] as? NSNumber)?.intValue ?? 15000
+      let audioPath = args["audio"] as? String
       Self.makeShareVideo(
         videoPath: videoPath,
+        audioPath: audioPath,
         overlayPath: overlayPath,
         outPath: outPath,
         startMs: startMs,
@@ -508,6 +510,7 @@ extension GhostLockArtworkPlugin {
   /// nombre y el artista. Se comparte como archivo .mp4, sin enlaces.
   static func makeShareVideo(
     videoPath: String,
+    audioPath: String?,
     overlayPath: String,
     outPath: String,
     startMs: Int,
@@ -517,10 +520,17 @@ extension GhostLockArtworkPlugin {
     DispatchQueue.global(qos: .userInitiated).async {
       let asset = AVURLAsset(url: URL(fileURLWithPath: videoPath))
       guard let videoTrack = asset.tracks(withMediaType: .video).first else {
+        NSLog("GhostShareVideo: el archivo no tiene pista de video")
         completion(false)
         return
       }
-      let audioTrack = asset.tracks(withMediaType: .audio).first
+      // El audio: el que traiga el video o, si no trae, el archivo aparte.
+      var audioTrack = asset.tracks(withMediaType: .audio).first
+      var audioAsset: AVURLAsset?
+      if audioTrack == nil, let audioPath {
+        audioAsset = AVURLAsset(url: URL(fileURLWithPath: audioPath))
+        audioTrack = audioAsset?.tracks(withMediaType: .audio).first
+      }
       let total = asset.duration
       var duration = CMTime(value: CMTimeValue(max(durationMs, 3000)), timescale: 1000)
       var start = CMTime(value: CMTimeValue(max(startMs, 0)), timescale: 1000)
@@ -543,16 +553,27 @@ extension GhostLockArtworkPlugin {
       var compAudio: AVMutableCompositionTrack?
       do {
         try compVideo.insertTimeRange(range, of: videoTrack, at: .zero)
-        if let audioTrack {
-          compAudio = composition.addMutableTrack(
-            withMediaType: .audio,
-            preferredTrackID: kCMPersistentTrackID_Invalid
-          )
-          try compAudio?.insertTimeRange(range, of: audioTrack, at: .zero)
-        }
       } catch {
+        NSLog("GhostShareVideo: no se pudo cortar el video: \(error)")
         completion(false)
         return
+      }
+      if let audioTrack {
+        let audioTotal = audioTrack.timeRange.duration
+        var audioRange = range
+        if CMTimeCompare(CMTimeAdd(range.start, range.duration), audioTotal) > 0 {
+          audioRange = CMTimeRange(start: .zero, duration: range.duration)
+        }
+        compAudio = composition.addMutableTrack(
+          withMediaType: .audio,
+          preferredTrackID: kCMPersistentTrackID_Invalid
+        )
+        do {
+          try compAudio?.insertTimeRange(audioRange, of: audioTrack, at: .zero)
+        } catch {
+          if let compAudio { composition.removeTrack(compAudio) }
+          compAudio = nil
+        }
       }
 
       let renderSize = CGSize(width: 1080, height: 1920)
@@ -628,6 +649,10 @@ extension GhostLockArtworkPlugin {
         export.audioMix = mix
       }
       export.exportAsynchronously {
+        _ = audioAsset
+        if export.status != .completed {
+          NSLog("GhostShareVideo: falló la exportación: \(String(describing: export.error))")
+        }
         completion(export.status == .completed)
       }
     }

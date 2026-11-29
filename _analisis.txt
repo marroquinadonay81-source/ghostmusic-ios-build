@@ -149,7 +149,6 @@ warning - A value for optional parameter 'key' isn't ever given. Try removing th
 warning - The declaration '_PlaylistRow' isn't referenced. Try removing the declaration of '_PlaylistRow' - lib\features\music\presentation\widgets\library_panel.dart:3963:7 - unused_element
 warning - A value for optional parameter 'key' isn't ever given. Try removing the unused parameter - lib\features\music\presentation\widgets\library_panel.dart:3970:11 - unused_element_parameter
 warning - Unused import: '../../../../core/theme/app_colors.dart'. Try removing the import directive - lib\features\music\presentation\widgets\local_music_panel.dart:7:8 - unused_import
-  error - The argument type 'VoidCallback?' can't be assigned to the parameter type 'VoidCallback'.  - lib\features\music\presentation\widgets\local_music_panel.dart:376:22 - argument_type_not_assignable
    info - The import of '../../../../services/youtube_music/innertube_models.dart' is unnecessary because all of the used elements are also provided by the import of '../../../../services/youtube_music/innertube_search_service.dart'. Try removing the import directive - lib\features\music\presentation\widgets\player_panel.dart:44:8 - unnecessary_import
 warning - The receiver can't be null, so the null-aware operator '?.' is unnecessary. Try replacing the operator '?.' with '.' - lib\features\music\presentation\widgets\player_panel.dart:5326:23 - invalid_null_aware_operator
 warning - The '!' will have no effect because the receiver can't be null. Try removing the '!' operator - lib\features\music\presentation\widgets\player_panel.dart:5327:35 - unnecessary_non_null_assertion
@@ -199,5 +198,5 @@ warning - Unused import: '../music/presentation/providers/music_providers.dart'.
    info - Use an initializing formal to assign a parameter to a field. Try using an initialing formal ('this._playback') to initialize the field - lib\services\spotify_canvas\youtube_clip_canvas.dart:20:8 - prefer_initializing_formals
   error - The type 'PlayerStyle' isn't exhaustively matched by the switch cases since it doesn't match the pattern 'PlayerStyle.prisma'. Try adding a wildcard pattern or cases that match 'PlayerStyle.prisma' - test\features\music\presentation\widgets\player_controls_favorites_test.dart:2148:31 - non_exhaustive_switch_expression
 
-62 issues found. (ran in 9.2s)
+61 issues found. (ran in 314.8s)
 FIN

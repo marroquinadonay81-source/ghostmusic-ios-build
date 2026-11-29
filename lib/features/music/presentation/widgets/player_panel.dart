@@ -5346,7 +5346,7 @@ Future<void> _shareTrack({
         final snap = ref.read(playerControllerProvider).value;
         return ref
             .read(youtubeClipCanvasResolverProvider)
-            .resolve(
+            .resolveShare(
               SpotifyCanvasTrack(
                 snap?.title ?? track.title,
                 snap?.artist ?? track.artist,

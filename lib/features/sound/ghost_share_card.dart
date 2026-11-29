@@ -21,7 +21,7 @@ Future<void> showGhostShareSheet(
   required String link,
   required Future<void> Function() onShareLink,
   List<String> lyrics = const [],
-  Future<Uri?> Function()? resolveClip,
+  Future<GhostShareStreams?> Function()? resolveClip,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -60,7 +60,7 @@ class _GhostShareSheet extends StatefulWidget {
   final String link;
   final Future<void> Function() onShareLink;
   final List<String> lyrics;
-  final Future<Uri?> Function()? resolveClip;
+  final Future<GhostShareStreams?> Function()? resolveClip;
 
   @override
   State<_GhostShareSheet> createState() => _GhostShareSheetState();
@@ -90,12 +90,12 @@ class _GhostShareSheetState extends State<_GhostShareSheet> {
       _videoStatus = 'Buscando el video…';
     });
     try {
-      final clip = await resolve();
-      if (clip == null || !YouTubeClipCanvasResolver.isClip(clip)) {
+      final streams = await resolve();
+      if (streams == null) {
         throw StateError('Esta canción no tiene video para compartir.');
       }
       final file = await GhostShareVideo.make(
-        clip: clip,
+        streams: streams,
         title: widget.title,
         artist: widget.artist,
         cover: _image,

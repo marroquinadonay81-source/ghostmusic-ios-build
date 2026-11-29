@@ -24,6 +24,20 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.4',
+    date: '29 nov 2026',
+    improvements: <String>[
+      'Búsqueda: los cuadros de Explorar todo tienen estilo nuevo, con la '
+          'portada de la playlist inclinada en la esquina en vez de una '
+          'imagen de video con textos encima.',
+    ],
+    fixes: <String>[
+      'Compartir como video (iPhone): ya se crea. Antes intentaba bajar un '
+          'video que el iPhone no puede editar; ahora baja un MP4 con el '
+          'sonido de la canción.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.3',
     date: '29 nov 2026',
     improvements: <String>[
