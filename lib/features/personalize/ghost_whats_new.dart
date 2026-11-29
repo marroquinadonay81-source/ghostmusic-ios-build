@@ -24,6 +24,22 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.7',
+    date: '29 nov 2026',
+    improvements: <String>[
+      'HiFi actualizado a como funciona Monochrome hoy: ahora usa varios '
+          'servidores FLAC (el oficial api.monochrome.tf y otros de '
+          'respaldo). Si uno falla prueba el siguiente y recuerda el que '
+          'funcionó.',
+      'La búsqueda HiFi también usa los servidores nuevos y trae la portada '
+          'del álbum.',
+    ],
+    fixes: <String>[
+      'Menos caídas a AAC: el servidor viejo (tracks.monochrome.st) ya casi '
+          'no respondía y quedó solo de respaldo.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.6',
     date: '29 nov 2026',
     improvements: <String>[],

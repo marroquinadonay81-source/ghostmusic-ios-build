@@ -114,6 +114,51 @@ class GhostFlacResolver extends ChangeNotifier {
   static final GhostFlacResolver instance = GhostFlacResolver._();
 
   static const String monochromeBaseUrl = 'https://tracks.monochrome.st';
+
+  /// Servidores HiFi (`hifi-api`), los mismos que usa Monochrome hoy
+  /// (github.com/monochrome-music/monochrome, INSTANCES.md y storage.js).
+  /// Se prueban en orden: el que funcionó la última vez va primero y el que
+  /// falla descansa 3 minutos. `tracks.monochrome.st` queda de último, como
+  /// lo tiene Monochrome.
+  static const List<String> hifiApiInstances = <String>[
+    'https://api.monochrome.tf',
+    'https://wolf.qqdl.site',
+    'https://maus.qqdl.site',
+    'https://vogel.qqdl.site',
+    'https://katze.qqdl.site',
+    'https://hund.qqdl.site',
+    'https://tracks.monochrome.st',
+  ];
+
+  String? _preferredHiFiInstance;
+  final Map<String, DateTime> _hifiInstanceRestUntil = <String, DateTime>{};
+
+  List<String> _hifiInstancesInOrder() {
+    final now = DateTime.now();
+    final ready = hifiApiInstances.where((url) {
+      final until = _hifiInstanceRestUntil[url];
+      return until == null || now.isAfter(until);
+    }).toList();
+    // Si todos están descansando, igual se intenta con todos.
+    if (ready.isEmpty) ready.addAll(hifiApiInstances);
+    final preferred = _preferredHiFiInstance;
+    if (preferred != null && ready.remove(preferred)) {
+      ready.insert(0, preferred);
+    }
+    return ready;
+  }
+
+  void _hifiInstanceWorked(String base) {
+    _preferredHiFiInstance = base;
+    _hifiInstanceRestUntil.remove(base);
+  }
+
+  void _hifiInstanceFailed(String base) {
+    _hifiInstanceRestUntil[base] = DateTime.now().add(
+      const Duration(minutes: 3),
+    );
+    if (_preferredHiFiInstance == base) _preferredHiFiInstance = null;
+  }
   static const String hifiIdPrefix = 'hifi:';
   static const String _qobuzWidgetAppId = '735532640';
   static const String _userAgent =
@@ -521,6 +566,79 @@ class GhostFlacResolver extends ChangeNotifier {
       return cached;
     }
 
+    // Primero los servidores HiFi nuevos (hifi-api); si ninguno responde,
+    // la búsqueda vieja de tracks.monochrome.st.
+    for (final base in _hifiInstancesInOrder().take(3)) {
+      final items = await _hifiSearchItems(
+        base,
+        cleanQuery,
+        timeout: const Duration(milliseconds: 3500),
+      );
+      if (items == null) {
+        _hifiInstanceFailed(base);
+        continue;
+      }
+      _hifiInstanceWorked(base);
+      final tracks = <TrackInfo>[];
+      final seenIds = <String>{};
+      for (final item in items) {
+        if (tracks.length >= limit) break;
+        if (item['streamReady'] == false || item['allowStreaming'] == false) {
+          continue;
+        }
+        final rawId = '${item['id'] ?? ''}'.trim();
+        var title = '${item['title'] ?? ''}'.trim();
+        if (rawId.isEmpty || title.isEmpty || !seenIds.add(rawId)) continue;
+        final version = '${item['version'] ?? ''}'.trim();
+        if (version.isNotEmpty && !title.contains(version)) {
+          title = '$title ($version)';
+        }
+        final artistDisplay = _hifiItemArtist(item);
+        final artists = artistDisplay.isEmpty
+            ? <String>[]
+            : artistDisplay.split(', ');
+        final album = item['album'];
+        final albumTitle = album is Map ? '${album['title'] ?? ''}'.trim() : '';
+        final artwork = _hifiItemCover(item);
+        final seconds = (item['duration'] as num?)?.toInt() ?? 0;
+        final legacyUrl = '$monochromeBaseUrl/track/$rawId';
+        tracks.add(
+          TrackInfo(
+            id: '$hifiIdPrefix$rawId',
+            title: title,
+            artist: artistDisplay.isEmpty ? 'Artista HiFi' : artistDisplay,
+            artists: artists,
+            album: albumTitle.isEmpty ? null : albumTitle,
+            duration: seconds > 0 ? Duration(seconds: seconds) : null,
+            thumbnailUrl: artwork,
+            catalogThumbnailUrl: artwork,
+            url: legacyUrl,
+            streamUrl: legacyUrl,
+            streamExtension: 'flac',
+            streamMimeType: 'audio/flac',
+            streamCodec: 'flac',
+            metadataSource: TrackMetadataSource.youtubeMusic,
+          ),
+        );
+      }
+      if (tracks.isEmpty) return const <TrackInfo>[];
+      _catalogSearchCache[cacheKey] = List<TrackInfo>.unmodifiable(tracks);
+      // Etiqueta sin pedir cada canción (pedir 12 a la vez hace que el
+      // servidor nos frene). Al reproducir se muestran los bits y kHz reales.
+      for (final track in tracks) {
+        _qualityByVideoId.putIfAbsent(
+          track.id,
+          () => const GhostTrackQualityInfo(
+            tier: 'FLAC LOSSLESS',
+            bitDepth: 16,
+            sampleRate: 44100,
+          ),
+        );
+      }
+      notifyListeners();
+      return tracks;
+    }
+
     try {
       final uri = Uri.parse(
         '$monochromeBaseUrl/search/tracks?q=${Uri.encodeQueryComponent(cleanQuery)}&limit=$limit',
@@ -880,18 +998,14 @@ class GhostFlacResolver extends ChangeNotifier {
     required String customEndpoint,
     bool Function()? shouldContinue,
   }) async {
-    // 1. Primero buscar en el servidor Lossless FLAC (tracks.monochrome.st),
-    // salvo que esté en backoff por caída/lentitud reciente.
-    if (!_isMonochromeDegraded) {
-      final monochromeStream = await _resolveMonochromeFlac(
-        title: title,
-        artist: artist,
-        durationSeconds: durationSeconds,
-      );
-      if (monochromeStream != null) {
-        return monochromeStream;
-      }
-    }
+    // 1. Servidores HiFi (hifi-api, como Monochrome hoy): FLAC / Hi-Res.
+    final apiStream = await _resolveViaHiFiApi(
+      title: title,
+      artist: artist,
+      durationSeconds: durationSeconds,
+      shouldContinue: shouldContinue,
+    );
+    if (apiStream != null) return apiStream;
     if (shouldContinue != null && !shouldContinue()) return null;
 
     // 2 y 3. Solo consultar catálogo Qobuz si hay endpoint personalizado configurado.
@@ -944,88 +1058,14 @@ class GhostFlacResolver extends ChangeNotifier {
     return null;
   }
 
-  Future<GhostHiFiResolvedStream?> _resolveMonochromeFlac({
-    required String title,
-    required String artist,
-    required int durationSeconds,
-  }) async {
-    try {
-      final cleanTitle = _cleanSearchQueryTitle(title, artist);
-      final cleanArtist = _cleanSearchQueryArtist(artist);
-      final queries = <String>{
-        '$cleanTitle $cleanArtist'.trim(),
-        '$title $artist'.trim(),
-        if (cleanTitle.isNotEmpty) cleanTitle,
-      }.where((q) => q.isNotEmpty).toList(growable: false);
-
-      for (final query in queries) {
-        final searchUri = Uri.parse(
-          '$monochromeBaseUrl/search/tracks?q=${Uri.encodeQueryComponent(query)}&limit=10',
-        );
-        final json = await _getJson(
-          searchUri,
-          headers: const {
-            'Accept': 'application/json',
-            'User-Agent': _userAgent,
-          },
-          timeout: const Duration(milliseconds: 3500),
-        );
-        final tracks = json?['tracks'];
-        if (tracks is! List || tracks.isEmpty) continue;
-
-        for (final checkDuration in const [true, false]) {
-          for (final raw in tracks) {
-            if (raw is! Map) continue;
-            if (raw['playable'] == false) continue;
-            final rawId = '${raw['trackId'] ?? raw['id'] ?? ''}'.trim();
-            final foundTitle = '${raw['title'] ?? ''}'.trim();
-            if (rawId.isEmpty || foundTitle.isEmpty) continue;
-
-            final artistNames = <String>[];
-            if (raw['artistNames'] is List) {
-              for (final a in raw['artistNames'] as List) {
-                final name = '$a'.trim();
-                if (name.isNotEmpty) artistNames.add(name);
-              }
-            }
-            final foundArtist = artistNames.join(', ');
-            final rawDur = (raw['duration'] as num?)?.toInt() ?? 0;
-            final foundDurationSec = rawDur > 1000 ? (rawDur ~/ 1000) : rawDur;
-
-            if (!_trackMatches(
-              expectedTitle: cleanTitle.isNotEmpty ? cleanTitle : title,
-              foundTitle: foundTitle,
-              expectedArtist: cleanArtist.isNotEmpty ? cleanArtist : artist,
-              foundArtist: foundArtist,
-              expectedDurationSec: checkDuration ? durationSeconds : 0,
-              foundDurationSec: foundDurationSec,
-            )) {
-              continue;
-            }
-
-            final isrc = '${raw['isrc'] ?? ''}'.trim().toUpperCase();
-            final stream = await _resolveMonochromeById(
-              rawTrackId: rawId,
-              durationSeconds: foundDurationSec > 0
-                  ? foundDurationSec
-                  : durationSeconds,
-              isrc: isrc.isEmpty ? null : isrc,
-            );
-            if (stream != null) return stream;
-          }
-        }
-      }
-      return null;
-    } catch (_) {
-      return null;
-    }
-  }
-
   Future<GhostHiFiResolvedStream?> _resolveMonochromeById({
     required String rawTrackId,
     required int durationSeconds,
     String? isrc,
   }) async {
+    final viaApi = await _resolveHiFiApiById(rawTrackId, isrc: isrc);
+    if (viaApi != null) return viaApi;
+    // Respaldo: la dirección vieja de tracks.monochrome.st.
     if (_isMonochromeDegraded) return null;
     final streamUri = Uri.parse('$monochromeBaseUrl/track/$rawTrackId');
     final inspected = await _inspectBinaryStreamHeader(
@@ -1281,6 +1321,223 @@ class GhostFlacResolver extends ChangeNotifier {
     } catch (_) {
       return null;
     }
+  }
+
+  /// `/search/?s=` de un servidor hifi-api. Devuelve null si el servidor no
+  /// respondió (para saltarlo) y una lista (quizá vacía) si respondió.
+  Future<List<Map>?> _hifiSearchItems(
+    String base,
+    String query, {
+    Duration timeout = const Duration(milliseconds: 2800),
+  }) async {
+    final json = await _getJson(
+      Uri.parse('$base/search/?s=${Uri.encodeQueryComponent(query)}'),
+      headers: const {'Accept': 'application/json', 'User-Agent': _userAgent},
+      timeout: timeout,
+    );
+    if (json == null) return null;
+    final data = json['data'] is Map ? json['data'] as Map : json;
+    Object? items = data['items'];
+    if (items is! List && data['tracks'] is Map) {
+      items = (data['tracks'] as Map)['items'];
+    }
+    if (items is! List && json['items'] is List) items = json['items'];
+    if (items is! List) return const <Map>[];
+    return items.whereType<Map>().toList(growable: false);
+  }
+
+  static String _hifiItemArtist(Map item) {
+    final names = <String>[];
+    final list = item['artists'];
+    if (list is List) {
+      for (final a in list) {
+        if (a is Map) {
+          final name = '${a['name'] ?? ''}'.trim();
+          if (name.isNotEmpty && !names.contains(name)) names.add(name);
+        }
+      }
+    }
+    if (names.isEmpty && item['artist'] is Map) {
+      final name = '${(item['artist'] as Map)['name'] ?? ''}'.trim();
+      if (name.isNotEmpty) names.add(name);
+    }
+    return names.join(', ');
+  }
+
+  static bool _hifiItemIsHiRes(Map item) {
+    final meta = item['mediaMetadata'];
+    final tags = meta is Map ? meta['tags'] : null;
+    if (tags is List && tags.any((t) => '$t'.toUpperCase().contains('HIRES'))) {
+      return true;
+    }
+    return '${item['audioQuality'] ?? ''}'.toUpperCase().contains('HI_RES');
+  }
+
+  static String? _hifiItemCover(Map item) {
+    final album = item['album'];
+    final cover = album is Map ? '${album['cover'] ?? ''}'.trim() : '';
+    if (cover.isEmpty) return null;
+    return 'https://resources.tidal.com/images/${cover.replaceAll('-', '/')}/640x640.jpg';
+  }
+
+  /// Elige la canción que coincide (por ISRC, o por título, artista y
+  /// duración).
+  ({String id, String? isrc, bool hiRes})? _pickHiFiItem(
+    List<Map> items, {
+    required String title,
+    required String artist,
+    required int durationSeconds,
+    String? isrc,
+  }) {
+    for (final checkDuration in const [true, false]) {
+      for (final raw in items) {
+        final id = '${raw['id'] ?? ''}'.trim();
+        if (id.isEmpty) continue;
+        if (raw['streamReady'] == false || raw['allowStreaming'] == false) {
+          continue;
+        }
+        final foundIsrc = '${raw['isrc'] ?? ''}'.trim().toUpperCase();
+        final pick = (
+          id: id,
+          isrc: foundIsrc.isEmpty ? null : foundIsrc,
+          hiRes: _hifiItemIsHiRes(raw),
+        );
+        if (isrc != null && isrc.isNotEmpty && foundIsrc == isrc) return pick;
+        if (_trackMatches(
+          expectedTitle: title,
+          foundTitle: '${raw['title'] ?? ''}'.trim(),
+          expectedArtist: artist,
+          foundArtist: _hifiItemArtist(raw),
+          expectedDurationSec: checkDuration ? durationSeconds : 0,
+          foundDurationSec: (raw['duration'] as num?)?.toInt() ?? 0,
+        )) {
+          return pick;
+        }
+      }
+    }
+    return null;
+  }
+
+  /// `/track/?id=&quality=` de un servidor hifi-api: el manifiesto trae la
+  /// dirección directa del FLAC. Hi-Res viene a veces como DASH (por
+  /// partes), que no sirve aquí; entonces se pide el FLAC normal.
+  Future<GhostHiFiResolvedStream?> _hifiTrackStream(
+    String base,
+    String trackId, {
+    bool tryHiRes = true,
+    String? isrc,
+    String providerKey = 'monochrome-hifi',
+  }) async {
+    for (final tier in [if (tryHiRes) 'HI_RES_LOSSLESS', 'LOSSLESS']) {
+      final payload = await _getJson(
+        Uri.parse(
+          '$base/track/?id=${Uri.encodeQueryComponent(trackId)}&quality=$tier',
+        ),
+        headers: const {'Accept': 'application/json', 'User-Agent': _userAgent},
+        timeout: const Duration(milliseconds: 2600),
+      );
+      if (payload == null) {
+        // Hi-Res puede no existir; el FLAC normal sí debe responder.
+        if (tier == 'LOSSLESS') return null;
+        continue;
+      }
+      try {
+        final data = payload['data'] is Map ? payload['data'] as Map : payload;
+        final manifestB64 = '${data['manifest'] ?? ''}'.trim();
+        if (manifestB64.isEmpty) continue;
+        final manifestText = utf8.decode(base64.decode(manifestB64));
+        if (!manifestText.trimLeft().startsWith('{')) continue;
+        final bts = jsonDecode(manifestText);
+        if (bts is! Map) continue;
+        final mimeType = '${bts['mimeType'] ?? 'audio/flac'}'.toLowerCase();
+        if (!mimeType.contains('flac')) continue;
+        final urls = bts['urls'];
+        if (urls is! List || urls.isEmpty) continue;
+        final resolvedUri = Uri.tryParse('${urls.first}'.trim());
+        if (resolvedUri == null || !resolvedUri.hasScheme) continue;
+        final bitDepth = (data['bitDepth'] as num?)?.toInt() ?? 16;
+        final sampleRate = (data['sampleRate'] as num?)?.toInt() ?? 44100;
+        return GhostHiFiResolvedStream(
+          uri: resolvedUri,
+          extension: 'flac',
+          mimeType: 'audio/flac',
+          codec: 'flac',
+          bitrate: (sampleRate * bitDepth * 2 * 0.68).round(),
+          sampleRate: sampleRate,
+          channels: 2,
+          bitDepth: bitDepth,
+          isrc: isrc,
+          providerKey: providerKey,
+          headers: const {'User-Agent': _userAgent},
+        );
+      } on Object {
+        continue;
+      }
+    }
+    return null;
+  }
+
+  /// Busca la canción en los servidores HiFi y devuelve su FLAC.
+  Future<GhostHiFiResolvedStream?> _resolveViaHiFiApi({
+    required String title,
+    required String artist,
+    required int durationSeconds,
+    bool Function()? shouldContinue,
+  }) async {
+    final cleanTitle = _cleanSearchQueryTitle(title, artist);
+    final cleanArtist = _cleanSearchQueryArtist(artist);
+    final query = '${cleanTitle.isEmpty ? title : cleanTitle} '
+            '${cleanArtist.isEmpty ? artist : cleanArtist}'
+        .trim();
+    for (final base in _hifiInstancesInOrder().take(3)) {
+      if (shouldContinue != null && !shouldContinue()) return null;
+      final items = await _hifiSearchItems(base, query);
+      if (items == null) {
+        _hifiInstanceFailed(base);
+        continue;
+      }
+      final pick = _pickHiFiItem(
+        items,
+        title: cleanTitle.isEmpty ? title : cleanTitle,
+        artist: cleanArtist.isEmpty ? artist : cleanArtist,
+        durationSeconds: durationSeconds,
+      );
+      // El servidor respondió pero la canción no está: los demás tienen el
+      // mismo catálogo, no vale la pena seguir.
+      if (pick == null) {
+        _hifiInstanceWorked(base);
+        return null;
+      }
+      final stream = await _hifiTrackStream(
+        base,
+        pick.id,
+        tryHiRes: pick.hiRes,
+        isrc: pick.isrc,
+      );
+      if (stream != null) {
+        _hifiInstanceWorked(base);
+        return stream;
+      }
+      _hifiInstanceFailed(base);
+    }
+    return null;
+  }
+
+  /// FLAC de una canción HiFi por su id (el id es el mismo en todos los
+  /// servidores).
+  Future<GhostHiFiResolvedStream?> _resolveHiFiApiById(
+    String trackId, {
+    String? isrc,
+  }) async {
+    for (final base in _hifiInstancesInOrder().take(2)) {
+      final stream = await _hifiTrackStream(base, trackId, isrc: isrc);
+      if (stream != null) {
+        _hifiInstanceWorked(base);
+        return stream;
+      }
+      _hifiInstanceFailed(base);
+    }
+    return null;
   }
 
   Future<GhostHiFiResolvedStream?> _tryTidalHiFiEndpoint({
