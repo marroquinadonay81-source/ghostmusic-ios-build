@@ -89,12 +89,26 @@ class YouTubeClipCanvasResolver {
     final artist = primaryVisualArtist(track.artist);
     if (title.isEmpty || artist.isEmpty) return null;
 
-    final videos = await (search as YouTubeMusicCatalogSearch).searchVideos(
-      '$artist $title',
-      limit: 8,
-    );
+    final catalog = search as YouTubeMusicCatalogSearch;
+    final videos = await catalog.searchVideos('$artist $title', limit: 10);
     clipLog('Videos encontrados: ${videos.length} ${videos.take(4).map((v) => '${v.videoId}:${v.title}').join(' | ')}');
-    final video = _pickVideo(videos, title, track.artist);
+    var picked = _pickVideo(videos, title, track.artist, track.duration);
+    // Si lo mejor no parece el video oficial, se busca otra vez pidiéndolo.
+    if (picked == null || picked.$2 < 30) {
+      try {
+        final more = await catalog.searchVideos(
+          '$artist $title official video',
+          limit: 10,
+        );
+        final second = _pickVideo(more, title, track.artist, track.duration);
+        if (second != null && (picked == null || second.$2 > picked.$2)) {
+          picked = second;
+        }
+      } on Object catch (error) {
+        clipLog('Segunda busqueda fallo: $error');
+      }
+    }
+    final video = picked?.$1;
     if (video == null) {
       clipLog('Ningun video coincide');
       return null;
@@ -131,16 +145,34 @@ class YouTubeClipCanvasResolver {
     return uri;
   }
 
-  InnerTubeSong? _pickVideo(
+  static final RegExp _officialWords = RegExp(
+    r'official\s*(music\s*)?video|video\s*oficial|videoclip|music\s*video|\(mv\)|\bm/v\b',
+  );
+  static final RegExp _lyricWords = RegExp(
+    r'lyric|letra|karaoke|sub\s*español|subtitulad',
+  );
+  static final RegExp _otherVersionWords = RegExp(
+    r'\baudio\b|visuali[sz]er|\b8d\b|slowed|sped\s*up|speed\s*up|reverb|\bcover\b|remix|\blive\b|en\s*vivo|ac[uú]stic|acoustic|instrumental|nightcore|tiktok|reacci[oó]n|reaction|tutorial|loop|1\s*hora|1\s*hour',
+  );
+
+  /// Elige el video con mejor puntaje: el oficial arriba; videos de letra,
+  /// "audio", visualizer, en vivo, covers, etc. abajo. Devuelve el video y
+  /// su puntaje.
+  (InnerTubeSong, int)? _pickVideo(
     List<InnerTubeSong> videos,
     String title,
     String artist,
+    Duration trackDuration,
   ) {
+    final wantedTitle = normalVisualText(title);
+    final rawTrackTitle = title.toLowerCase();
+
     bool titleMatches(InnerTubeSong video) {
       final found = normalVisualText(cleanVisualTrackTitle(video.title));
-      final wanted = normalVisualText(title);
-      return wanted.isNotEmpty &&
-          (sameVisualTitle(title, video.title) || found.contains(wanted));
+      return wantedTitle.isNotEmpty &&
+          (sameVisualTitle(title, video.title) ||
+              found.contains(wantedTitle) ||
+              normalVisualText(video.title).contains(wantedTitle));
     }
 
     bool artistMatches(InnerTubeSong video) =>
@@ -149,13 +181,31 @@ class YouTubeClipCanvasResolver {
           normalVisualText(primaryVisualArtist(artist)),
         );
 
-    for (final video in videos) {
-      if (titleMatches(video) && artistMatches(video)) return video;
+    (InnerTubeSong, int)? best;
+    for (final (index, video) in videos.indexed) {
+      if (!titleMatches(video)) continue;
+      final lower = video.title.toLowerCase();
+      var score = 0;
+      if (artistMatches(video)) score += 40;
+      if (_officialWords.hasMatch(lower)) score += 30;
+      if (video.artists.any((name) => name.toLowerCase().contains('vevo'))) {
+        score += 15;
+      }
+      if (_lyricWords.hasMatch(lower) && !_lyricWords.hasMatch(rawTrackTitle)) {
+        score -= 70;
+      }
+      final other = _otherVersionWords.firstMatch(lower)?.group(0);
+      if (other != null && !rawTrackTitle.contains(other)) score -= 45;
+      final length = video.duration;
+      if (length != null && trackDuration > Duration.zero) {
+        final diff = (length - trackDuration).inSeconds.abs();
+        if (diff > 90) score -= 15;
+      }
+      // Con puntajes iguales gana el que YouTube puso más arriba.
+      score -= index;
+      if (best == null || score > best.$2) best = (video, score);
     }
-    for (final video in videos) {
-      if (titleMatches(video)) return video;
-    }
-    return null;
+    return best;
   }
 }
 

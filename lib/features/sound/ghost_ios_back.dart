@@ -9,6 +9,14 @@ import 'package:flutter/services.dart';
 /// desde el borde izquierdo de la pantalla, como en las apps nativas.
 bool get ghostIsIos => !kIsWeb && Platform.isIOS;
 
+/// true mientras el reproductor tiene los controles escondidos (se tocó la
+/// pantalla para ver solo el video). Los botones de encima también se van.
+final ValueNotifier<bool> ghostPlayerChromeHidden = ValueNotifier(false);
+
+/// true mientras la letra está abierta dentro del reproductor (la carátula
+/// subió). Ahí el selector Música/Video estorba y se esconde.
+final ValueNotifier<bool> ghostPlayerLyricsOpen = ValueNotifier(false);
+
 /// Flechita "⌄" para cerrar el reproductor.
 class GhostIosBackButton extends StatelessWidget {
   const GhostIosBackButton({

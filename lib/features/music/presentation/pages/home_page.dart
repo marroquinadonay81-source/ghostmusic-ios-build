@@ -3860,18 +3860,10 @@ class _HomeRemoteRecommendationSection extends ConsumerWidget {
         GhostFlacResolver.instance,
       ]),
       builder: (context, _) {
-        final hifiOnly = GhostSoundSettings.instance.hifiMultiSource;
-        final visibleItems = hifiOnly
-            ? section.items
-                  .where((item) {
-                    if (item is HomeRecommendationTrackItem) {
-                      return !GhostFlacResolver.instance
-                          .isConfirmedYoutubeOnly(item.track);
-                    }
-                    return true;
-                  })
-                  .toList(growable: false)
-            : section.items;
+        // Se muestran todas las canciones: con HiFi suenan en FLAC cuando
+        // existe y si no en Opus. Antes se iban escondiendo mientras se
+        // revisaba la calidad y quedaban estantes con 1 sola canción.
+        final visibleItems = section.items;
         if (visibleItems.isEmpty) {
           return const SizedBox.shrink();
         }

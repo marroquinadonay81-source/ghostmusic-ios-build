@@ -607,6 +607,11 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
             outer.maxWidth > outer.maxHeight &&
             outer.maxWidth >= 500 &&
             outer.maxHeight >= 240;
+        // Reproductores que ya traen su botón de cerrar en el encabezado.
+        final layoutHasOwnCloseButton = !mobileLandscape &&
+            (widget.style == PlayerStyle.aether ||
+                widget.style.isFlowLayout ||
+                (spotifyLook && mobile));
         final fullBleedArtwork =
             mobile &&
             outer.maxHeight >= outer.maxWidth &&
@@ -1370,7 +1375,12 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
                             Positioned(
                               top: MediaQuery.paddingOf(context).top + 64,
                               right: 16,
-                              child: const GhostWatchModeToggle(),
+                              // Se esconde al tocar la pantalla (solo video)
+                              // y cuando la letra está abierta.
+                              child: _GhostOverlayVisibility(
+                                hideWithLyrics: true,
+                                child: const GhostWatchModeToggle(),
+                              ),
                             ),
                           if (ghostVideoMode)
                             Positioned.fill(
@@ -1379,8 +1389,8 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
                                 onCollapse: widget.onCollapse,
                               ),
                             ),
-                          // iPhone: flechita para regresar + deslizar desde
-                          // el borde izquierdo (en Android está el gesto atrás).
+                          // iPhone: deslizar desde el borde izquierdo para
+                          // regresar (en Android está el gesto atrás).
                           if (ghostIsIos && widget.onCollapse != null) ...[
                             Positioned(
                               left: 0,
@@ -1390,25 +1400,30 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
                                 onBack: widget.onCollapse!,
                               ),
                             ),
-                            if (widget.style != PlayerStyle.aether || ghostVideoMode)
-                            Positioned(
-                              top: MediaQuery.paddingOf(context).top + 64,
-                              left: 16,
-                              child: GhostIosBackButton(
-                                onPressed: widget.onCollapse!,
+                            // La flechita extra solo va en los reproductores
+                            // que no traen su propio botón de cerrar arriba
+                            // (Prisma, Lienzo, Constelación y Spotify ya lo
+                            // tienen; ahí la velocidad va en su encabezado).
+                            if (!ghostVideoMode && !layoutHasOwnCloseButton)
+                              Positioned(
+                                top: MediaQuery.paddingOf(context).top + 64,
+                                left: 16,
+                                child: _GhostOverlayVisibility(
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      GhostIosBackButton(
+                                        onPressed: widget.onCollapse!,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      const GhostSpeedButton(
+                                        color: Colors.white,
+                                        compact: true,
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ),
-                            ),
-                            // iPhone: velocidad de la música, junto a la
-                            // flechita de regresar (a la derecha tapaba el
-                            // botón de video).
-                            Positioned(
-                              top: MediaQuery.paddingOf(context).top + 70,
-                              left: 66,
-                              child: const GhostSpeedButton(
-                                color: Colors.white,
-                                compact: true,
-                              ),
-                            ),
                           ],
                           // PC: velocidad de la música en todos los
                           // reproductores (0.5x – 2x).
@@ -6874,6 +6889,41 @@ class _PlayerQualityTag extends ConsumerWidget {
       artist: artist,
       localSource: localSource,
       tagOnly: true,
+    );
+  }
+}
+
+/// Esconde un botón de encima del reproductor cuando se tocó la pantalla
+/// para ver solo el video y, si [hideWithLyrics], cuando la letra está
+/// abierta.
+class _GhostOverlayVisibility extends StatelessWidget {
+  const _GhostOverlayVisibility({
+    required this.child,
+    this.hideWithLyrics = false,
+  });
+
+  final Widget child;
+  final bool hideWithLyrics;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: ghostPlayerChromeHidden,
+      builder: (context, chromeHidden, _) => ValueListenableBuilder<bool>(
+        valueListenable: ghostPlayerLyricsOpen,
+        builder: (context, lyricsOpen, _) {
+          final hidden = chromeHidden || (hideWithLyrics && lyricsOpen);
+          return IgnorePointer(
+            ignoring: hidden,
+            child: AnimatedOpacity(
+              opacity: hidden ? 0 : 1,
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeInOutCubic,
+              child: child,
+            ),
+          );
+        },
+      ),
     );
   }
 }

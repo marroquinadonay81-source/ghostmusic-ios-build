@@ -141,8 +141,44 @@ class GhostFlacResolver extends ChangeNotifier {
   bool get _isMonochromeDegraded =>
       DateTime.now().isBefore(_monochromeBackoffUntil);
 
+  int _monochromeFailures = 0;
+  DateTime _monochromeFirstFailure = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Antes un solo fallo apagaba el servidor FLAC 15 minutos y la siguiente
+  /// búsqueda salía vacía. Ahora hacen falta 3 fallos seguidos en menos de
+  /// un minuto, y la pausa es de solo 1 minuto.
   void _markMonochromeDegraded() {
-    _monochromeBackoffUntil = DateTime.now().add(const Duration(minutes: 15));
+    final now = DateTime.now();
+    if (now.difference(_monochromeFirstFailure) > const Duration(minutes: 1)) {
+      _monochromeFirstFailure = now;
+      _monochromeFailures = 0;
+    }
+    _monochromeFailures++;
+    if (_monochromeFailures >= 3) {
+      _monochromeBackoffUntil = now.add(const Duration(minutes: 1));
+      _monochromeFailures = 0;
+    }
+  }
+
+  void _markMonochromeHealthy() {
+    _monochromeFailures = 0;
+  }
+
+  /// Un "solo YouTube" por error o lentitud se olvida a los 2 minutos para
+  /// volver a probar (antes quedaba marcado hasta cerrar la app).
+  void _forgetSoftFailureLater(String titleKey, String id) {
+    Timer(const Duration(minutes: 2), () {
+      final byKey = _qualityByTrackKey[titleKey];
+      if (byKey != null && byKey.isYoutubeFallback) {
+        _qualityByTrackKey.remove(titleKey);
+      }
+      if (id.isNotEmpty) {
+        final byId = _qualityByVideoId[id];
+        if (byId != null && byId.isYoutubeFallback) {
+          _qualityByVideoId.remove(id);
+        }
+      }
+    });
   }
 
   GhostTrackQualityInfo? _lastActiveStreamQuality;
@@ -468,7 +504,7 @@ class GhostFlacResolver extends ChangeNotifier {
   }) async {
     final cleanQuery = query.trim();
     if (cleanQuery.isEmpty) return const <TrackInfo>[];
-    if (_isMonochromeDegraded) return const <TrackInfo>[];
+    // Aunque el servidor esté marcado como lento, la búsqueda sí lo intenta.
 
     final cacheKey = '${cleanQuery.toLowerCase()}|$limit';
     final cached = _catalogSearchCache[cacheKey];
@@ -624,13 +660,13 @@ class GhostFlacResolver extends ChangeNotifier {
           ? await _resolveMonochromeById(
               rawTrackId: directMonoId,
               durationSeconds: track.duration?.inSeconds ?? 0,
-            ).timeout(const Duration(seconds: 5))
+            ).timeout(const Duration(seconds: 8))
           : await _resolveInternal(
               title: title,
               artist: artist,
               durationSeconds: track.duration?.inSeconds ?? 0,
               customEndpoint: GhostSoundSettings.instance.flacEndpoint.trim(),
-            ).timeout(const Duration(seconds: 5));
+            ).timeout(const Duration(seconds: 8));
 
       final info = resolved != null
           ? resolved.qualityInfo
@@ -650,6 +686,10 @@ class GhostFlacResolver extends ChangeNotifier {
         _qualityByTrackKey[titleKey] = info;
       }
       if (id.isNotEmpty) _qualityByVideoId[id] = info;
+      // Si no se encontró porque el servidor estaba en pausa, se reintenta.
+      if (resolved == null && _isMonochromeDegraded) {
+        _forgetSoftFailureLater(titleKey, id);
+      }
       notifyListeners();
       return info;
     } catch (_) {
@@ -669,6 +709,7 @@ class GhostFlacResolver extends ChangeNotifier {
         _qualityByTrackKey[titleKey] = fallback;
       }
       if (id.isNotEmpty) _qualityByVideoId[id] = fallback;
+      if (fallback.isYoutubeFallback) _forgetSoftFailureLater(titleKey, id);
       notifyListeners();
       return fallback;
     } finally {
@@ -744,14 +785,14 @@ class GhostFlacResolver extends ChangeNotifier {
           ? await _resolveMonochromeById(
               rawTrackId: directMonoId,
               durationSeconds: track.duration?.inSeconds ?? 0,
-            ).timeout(const Duration(milliseconds: 3500))
+            ).timeout(const Duration(milliseconds: 5000))
           : await _resolveInternal(
               title: title,
               artist: artist,
               durationSeconds: track.duration?.inSeconds ?? 0,
               customEndpoint: settings.flacEndpoint.trim(),
               shouldContinue: shouldContinue,
-            ).timeout(const Duration(milliseconds: 3500));
+            ).timeout(const Duration(milliseconds: 5000));
 
       if (resolved == null) {
         const yt = GhostTrackQualityInfo(
@@ -785,6 +826,7 @@ class GhostFlacResolver extends ChangeNotifier {
       );
       if (title.isNotEmpty) _qualityByTrackKey[titleKey] = yt;
       if (id.isNotEmpty) _qualityByVideoId[id] = yt;
+      _forgetSoftFailureLater(titleKey, id);
       notifyListeners();
       return null;
     }
@@ -981,6 +1023,8 @@ class GhostFlacResolver extends ChangeNotifier {
     );
     if (inspected == null) {
       _markMonochromeDegraded();
+    } else {
+      _markMonochromeHealthy();
     }
     return inspected;
   }
@@ -994,7 +1038,7 @@ class GhostFlacResolver extends ChangeNotifier {
     required int durationSeconds,
     String? isrc,
   }) async {
-    const timeout = Duration(milliseconds: 2400);
+    const timeout = Duration(milliseconds: 4500);
     final client = HttpClient()..connectionTimeout = timeout;
     try {
       final request = await client.getUrl(streamUri).timeout(timeout);

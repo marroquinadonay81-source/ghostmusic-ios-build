@@ -24,6 +24,33 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.1',
+    date: '29 nov 2026',
+    improvements: <String>[
+      'Modo HiFi desde Ajustes: la búsqueda muestra todas las canciones; las '
+          'que existen en FLAC suenan en FLAC y las demás en Opus. Ya no hay '
+          'que elegir HiFi u Opus en la búsqueda.',
+      'Canvas y modo Video eligen mejor el video: primero el video oficial, '
+          'y se evitan los videos de letra, "audio", visualizer, en vivo y '
+          'covers.',
+      'En iPhone la velocidad va a la par del botón de cerrar de arriba.',
+    ],
+    fixes: <String>[
+      'La búsqueda HiFi ya no sale vacía en la segunda búsqueda (un servidor '
+          'lento ya no apaga el FLAC por 15 minutos).',
+      'Inicio: las canciones ya no desaparecen solas ni quedan estantes con '
+          'una sola canción.',
+      'Al tocar la pantalla para ver el video se esconden todos los botones, '
+          'también la flecha, la velocidad y Música/Video.',
+      'Se quitó el segundo botón de cerrar en Prisma, Lienzo, Constelación y '
+          'Spotify, y Música/Video se esconde cuando abrís la letra.',
+      'La salida por cable solo dice "Lossless real" si el archivo también es '
+          'sin pérdida (con AAC u Opus dice "sin compresión extra").',
+      'El texto de Hi-Res ahora dice bien los bits y kHz (por ejemplo 24 bits '
+          'a 44.1 kHz).',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.0',
     date: '28 nov 2026',
     improvements: <String>[

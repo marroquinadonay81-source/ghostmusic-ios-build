@@ -195,10 +195,6 @@ class _SearchViewState extends ConsumerState<SearchView> {
 
   void _selectBrowseCategory(SearchBrowseCategory category) {
     FocusManager.instance.primaryFocus?.unfocus();
-    if (GhostSoundSettings.instance.hifiMultiSource) {
-      _submitSearch(category.title);
-      return;
-    }
     final callback = widget.onBrowseCategorySelected;
     if (callback != null) {
       callback(category);
@@ -425,18 +421,6 @@ class _SearchViewState extends ConsumerState<SearchView> {
                       onCleared: _clearSearch,
                     ),
                   ),
-                if (!selection.active) ...[
-                  const SizedBox(height: 8),
-                  GhostAudioSourceModeBar(
-                    onModeChanged: (_) {
-                      unawaited(
-                        ref
-                            .read(searchControllerProvider.notifier)
-                            .reloadCurrentQuery(),
-                      );
-                    },
-                  ),
-                ],
                 if (searchState.hasQuery &&
                     !showSuggestions &&
                     !selection.active) ...[
@@ -1781,15 +1765,9 @@ class _SearchCategoryResultsBody extends ConsumerWidget {
         GhostFlacResolver.instance,
       ]),
       builder: (context, _) {
-        final hifiOnly = GhostSoundSettings.instance.hifiMultiSource;
-        final visibleTracks = hifiOnly
-            ? tracks
-                  .where(
-                    (track) => !GhostFlacResolver.instance
-                        .isConfirmedYoutubeOnly(track),
-                  )
-                  .toList(growable: false)
-            : tracks;
+        // Con HiFi se muestran todas: suenan en FLAC si existe y si no en
+        // Opus. Antes se escondían y la búsqueda quedaba vacía.
+        final visibleTracks = tracks;
         if (visibleTracks.isEmpty) {
           return ConstrainedBox(
             constraints: BoxConstraints(
@@ -1797,10 +1775,8 @@ class _SearchCategoryResultsBody extends ConsumerWidget {
             ),
             child: const _SearchEmptyState(
               icon: Icons.high_quality_rounded,
-              title: 'Sin resultados en HiFi / FLAC',
-              subtitle:
-                  'No se encontraron pistas Lossless para esta búsqueda. '
-                  'Cambia al botón YOUTUBE arriba si deseas buscar en YouTube.',
+              title: 'Sin resultados',
+              subtitle: 'Probá escribirlo de otra forma.',
             ),
           );
         }

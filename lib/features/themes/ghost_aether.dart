@@ -25,6 +25,7 @@ import '../music/presentation/providers/music_providers.dart';
 import '../music/presentation/widgets/source_image.dart';
 import '../sound/ghost_ios_back.dart';
 import '../sound/ghost_license.dart';
+import '../sound/ghost_speed.dart';
 import 'ghost_themes.dart';
 
 const _serif = 'EB Garamond';
@@ -358,6 +359,14 @@ class _GhostAetherPlayerLayoutState
                         onTap: widget.onCollapse,
                         label: 'Cerrar',
                       ),
+                      // iPhone: la velocidad va a la par del botón de cerrar.
+                      if (ghostIsIos) ...[
+                        const SizedBox(width: 6),
+                        const GhostSpeedButton(
+                          color: Colors.white,
+                          compact: true,
+                        ),
+                      ],
                       Expanded(
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,

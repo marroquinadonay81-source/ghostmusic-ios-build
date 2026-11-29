@@ -97,6 +97,21 @@ class _GhostFlowPlayerLayoutState extends ConsumerState<_GhostFlowPlayerLayout>
   void initState() {
     super.initState();
     unawaited(GhostPlayerControlsPrefs.load());
+    _lyrics.addListener(_publishChrome);
+    _immersive.addListener(_publishChrome);
+  }
+
+  /// Avisa a los botones de encima (velocidad, Música/Video) si deben
+  /// esconderse.
+  void _publishChrome() {
+    final hidden = _hasVideo && _immersive.value > 0.5;
+    if (ghostPlayerChromeHidden.value != hidden) {
+      ghostPlayerChromeHidden.value = hidden;
+    }
+    final lyricsOpen = _lyrics.value > 0.05;
+    if (ghostPlayerLyricsOpen.value != lyricsOpen) {
+      ghostPlayerLyricsOpen.value = lyricsOpen;
+    }
   }
 
   @override
@@ -111,8 +126,12 @@ class _GhostFlowPlayerLayoutState extends ConsumerState<_GhostFlowPlayerLayout>
 
   @override
   void dispose() {
+    _lyrics.removeListener(_publishChrome);
+    _immersive.removeListener(_publishChrome);
     _lyrics.dispose();
     _immersive.dispose();
+    ghostPlayerChromeHidden.value = false;
+    ghostPlayerLyricsOpen.value = false;
     super.dispose();
   }
 
@@ -613,6 +632,9 @@ class _FlowHeader extends StatelessWidget {
               color: Colors.white,
             ),
           ),
+          // iPhone: la velocidad va a la par del botón de cerrar.
+          if (ghostIsIos)
+            const GhostSpeedButton(color: Colors.white, compact: true),
           Expanded(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -1668,7 +1690,16 @@ class _GhostImmersiveChromeState extends State<_GhostImmersiveChrome> {
   @override
   void didUpdateWidget(covariant _GhostImmersiveChrome oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!widget.enabled && _hidden) _hidden = false;
+    if (!widget.enabled && _hidden) {
+      _hidden = false;
+      ghostPlayerChromeHidden.value = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_hidden) ghostPlayerChromeHidden.value = false;
+    super.dispose();
   }
 
   @override
@@ -1676,7 +1707,10 @@ class _GhostImmersiveChromeState extends State<_GhostImmersiveChrome> {
     if (!widget.enabled) return widget.child;
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
-      onTap: () => setState(() => _hidden = !_hidden),
+      onTap: () {
+        setState(() => _hidden = !_hidden);
+        ghostPlayerChromeHidden.value = _hidden;
+      },
       child: AnimatedOpacity(
         opacity: _hidden ? 0 : 1,
         duration: const Duration(milliseconds: 320),

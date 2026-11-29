@@ -278,7 +278,7 @@ class GhostQualityCard extends StatelessWidget {
                       const SizedBox(width: 5),
                       Flexible(
                         child: Text(
-                          'Salida: ${route.displayText}',
+                          'Salida: ${ghostRouteTextForTier(route.displayText, info.tier)}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -1380,11 +1380,33 @@ class _QualityInfoCard extends StatelessWidget {
   ({String title, String body}) _explain() {
     final t = tier.toUpperCase();
     if (t.contains('HI-RES')) {
+      final lower = '$rawLabel $spec'.toLowerCase();
+      final bits =
+          int.tryParse(RegExp(r'(\d+)\s*-?\s*bit').firstMatch(lower)?.group(1) ?? '');
+      final khz = double.tryParse(
+        RegExp(r'(\d+(?:\.\d+)?)\s*khz').firstMatch(lower)?.group(1) ?? '',
+      );
+      final moreBits = bits != null && bits > 16;
+      final moreKhz = khz != null && khz > 44.1;
+      final khzText = khz == null
+          ? ''
+          : (khz == khz.roundToDouble() ? khz.toStringAsFixed(0) : '$khz');
+      final String detail;
+      if (moreBits && moreKhz) {
+        detail = 'Más que un CD: $bits bits a $khzText kHz (un CD es 16 bits a 44.1 kHz).';
+      } else if (moreBits) {
+        detail = 'Más detalle que un CD: $bits bits a ${khzText.isEmpty ? '44.1' : khzText} kHz '
+            '(un CD es 16 bits a 44.1 kHz).';
+      } else if (moreKhz) {
+        detail = 'Más que un CD: $khzText kHz (un CD es 16 bits a 44.1 kHz).';
+      } else {
+        detail = 'Más datos que un CD (16 bits a 44.1 kHz).';
+      }
       return (
         title: 'Alta resolución',
         body:
-            'Más datos que un CD: 24 bits y más de 44.1 kHz. Se nota en los detalles, '
-            'el aire de los instrumentos y la separación con buenos audífonos o un DAC.',
+            '$detail Se nota en los detalles, el aire de los instrumentos y la '
+            'separación con buenos audífonos o un DAC.',
       );
     }
     if (t.contains('FLAC') || t.contains('ALAC') || t.contains('HIFI')) {
@@ -1429,7 +1451,9 @@ class _QualityInfoCard extends StatelessWidget {
     } else if (lower.contains('mono')) {
       out.add(('Canales', 'Mono'));
     }
-    if (routeText != null) out.add(('Salida', routeText!));
+    if (routeText != null) {
+      out.add(('Salida', ghostRouteTextForTier(routeText!, tier)));
+    }
     return out;
   }
 
@@ -1564,4 +1588,20 @@ class _QualityInfoCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Texto de la salida según el archivo: "Lossless real" solo si el archivo
+/// también es sin pérdida. Con AAC u Opus el cable no le devuelve calidad,
+/// solo no la comprime de nuevo.
+String ghostRouteTextForTier(String routeText, String tier) {
+  final t = tier.toUpperCase();
+  final lossless = t.contains('FLAC') ||
+      t.contains('ALAC') ||
+      t.contains('HIFI') ||
+      t.contains('HI-RES') ||
+      t.contains('LOSSLESS') ||
+      t.contains('WAV') ||
+      t.contains('PCM');
+  if (lossless) return routeText;
+  return routeText.replaceAll('Lossless real', 'sin compresión extra');
 }

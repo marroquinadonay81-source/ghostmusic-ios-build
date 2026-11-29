@@ -265,6 +265,9 @@ class _SpotifyHeader extends StatelessWidget {
                 )
               else
                 const SizedBox(width: 48),
+              // iPhone: la velocidad va a la par del botón de cerrar.
+              if (ghostIsIos)
+                const GhostSpeedButton(color: Colors.white, compact: true),
               Expanded(
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,

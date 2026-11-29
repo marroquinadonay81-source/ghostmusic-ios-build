@@ -114,16 +114,38 @@ class RemoteMusicDataSource {
     }
 
     if (GhostSoundSettings.instance.hifiMultiSource) {
-      if (category == SearchCategory.songs) {
-        final hifiTracks = await GhostFlacResolver.instance.searchHiFiCatalog(
-          normalizedQuery,
-          limit: 24,
-        );
-        return SearchPage(
-          category: SearchCategory.songs,
-          backend: SearchBackend.innerTube,
-          tracks: hifiTracks,
-        );
+      if (category == SearchCategory.songs &&
+          !_isDirectYouTubeReference(normalizedQuery)) {
+        // Modo HiFi: se busca en el catálogo FLAC y en YouTube Music a la
+        // vez. Lo que existe en FLAC suena en FLAC; lo demás suena en Opus.
+        // Así la búsqueda nunca queda vacía si el servidor FLAC está lento.
+        final hifiFuture = GhostFlacResolver.instance
+            .searchHiFiCatalog(normalizedQuery, limit: 24)
+            .timeout(
+              const Duration(seconds: 6),
+              onTimeout: () => const <TrackInfo>[],
+            )
+            .catchError((Object _) => const <TrackInfo>[]);
+        var youtubeTracks = const <TrackInfo>[];
+        final musicSearch = youtubeMusicSearch;
+        if (musicSearch != null) {
+          try {
+            youtubeTracks = (await musicSearch.searchSongs(normalizedQuery))
+                .map(trackInfoFromInnerTubeSong)
+                .toList(growable: false);
+          } catch (error) {
+            if (!_isExpectedInnerTubeFailure(error)) rethrow;
+          }
+        }
+        final hifiTracks = await hifiFuture;
+        final merged = _mergeHiFiWithYouTube(hifiTracks, youtubeTracks);
+        if (merged.isNotEmpty) {
+          return SearchPage(
+            category: SearchCategory.songs,
+            backend: SearchBackend.innerTube,
+            tracks: merged,
+          );
+        }
       }
       if (category == SearchCategory.videos) {
         return SearchPage(
@@ -400,4 +422,38 @@ class RemoteMusicDataSource {
     }
     return edits <= 1;
   }
+}
+
+String _hifiMatchKey(TrackInfo track) {
+  String clean(String value) => value
+      .toLowerCase()
+      .replaceAll(RegExp(r'\([^)]*\)|\[[^\]]*\]'), ' ')
+      .replaceAll(RegExp(r'\b(feat|ft|con|with)\b.*'), ' ')
+      .replaceAll(RegExp(r'[^a-z0-9áéíóúñü]+'), '');
+  final artist = track.artist.split(RegExp(r',|&| x | y |feat\.?|ft\.')).first;
+  return '${clean(track.title)}|${clean(artist)}';
+}
+
+/// Orden de YouTube Music (es el más relevante), cambiando cada canción por
+/// su versión FLAC cuando existe; al final las FLAC que no salieron arriba.
+List<TrackInfo> _mergeHiFiWithYouTube(
+  List<TrackInfo> hifi,
+  List<TrackInfo> youtube,
+) {
+  if (youtube.isEmpty) return List.unmodifiable(hifi);
+  final hifiByKey = <String, TrackInfo>{};
+  for (final track in hifi) {
+    hifiByKey.putIfAbsent(_hifiMatchKey(track), () => track);
+  }
+  final used = <String>{};
+  final out = <TrackInfo>[];
+  for (final track in youtube) {
+    final key = _hifiMatchKey(track);
+    if (!used.add(key)) continue;
+    out.add(hifiByKey[key] ?? track);
+  }
+  for (final track in hifi) {
+    if (used.add(_hifiMatchKey(track))) out.add(track);
+  }
+  return List.unmodifiable(out);
 }
