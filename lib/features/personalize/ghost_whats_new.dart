@@ -24,6 +24,50 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.10',
+    date: '29 nov 2026',
+    improvements: <String>[
+      'Android: "Guardar en el almacenamiento" ahora viene apagado. Las '
+          'descargas se quedan solo dentro de la app; si lo encendés en '
+          'Personalizar, se copian también a Música › GhostMusic del '
+          'teléfono.',
+    ],
+    fixes: <String>[],
+  ),
+  GhostRelease(
+    version: '1.6.9',
+    date: '29 nov 2026',
+    improvements: <String>[],
+    fixes: <String>[
+      'Canciones descargadas sin internet: ya cargan. Con el modo HiFi '
+          'activo la app se saltaba las descargas que no eran FLAC para '
+          'buscar el HiFi, y sin internet no sonaba nada. Ahora, sin '
+          'internet, usa la descarga.',
+    ],
+  ),
+  GhostRelease(
+    version: '1.6.8',
+    date: '29 nov 2026',
+    improvements: <String>[
+      'PC: la barra de navegación ahora va abajo y flotando, como en el '
+          'celular, con los íconos nuevos.',
+      'PC: llega todo el rediseño (ajustes con vista previa, biblioteca, '
+          'local, letras, la tuerca de la letra y Explorar todo) y el '
+          'reproductor GhostMusic nuevo, centrado en pantallas anchas.',
+      'Android: Audio Lab rediseñado, con tarjetas de color, íconos en '
+          'círculos y controles nuevos.',
+    ],
+    fixes: <String>[
+      'HiFi primero en PC y Android: si el modo HiFi está activo, siempre se '
+          'busca el FLAC antes de usar YouTube (en PC se saltaba esa '
+          'búsqueda con canciones que ya traían dirección).',
+      'Elegir HiFi / FLAC en Calidad de audio del Audio Lab ahora sí activa '
+          'el modo HiFi.',
+      'Portadas descargadas: cargan sin internet y no se pierden al '
+          'actualizar la app en iPhone.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.7',
     date: '29 nov 2026',
     improvements: <String>[

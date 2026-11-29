@@ -779,9 +779,9 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
                             onOpenSearch: widget.onOpenSearch,
                             strings: strings,
                           )
-                        : spotifyLook &&
-                            mobile &&
-                            !mobileLandscape
+                        // PC también usa el reproductor GhostMusic nuevo
+                        // (centrado en pantallas anchas).
+                        : spotifyLook && !mobileLandscape
                         ? _SpotifyPlayerLayout(
                             drawBackground: !ghostTheme.isActive && clipUrl == null,
                             snapshot: snapshot,

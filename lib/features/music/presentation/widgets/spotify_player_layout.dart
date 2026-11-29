@@ -66,7 +66,10 @@ class _SpotifyPlayerLayoutState extends ConsumerState<_SpotifyPlayerLayout> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final height = constraints.maxHeight;
-        final width = constraints.maxWidth;
+        // PC / pantallas anchas: el contenido va en una columna centrada.
+        final fullWidth = constraints.maxWidth;
+        final width = math.min(fullWidth, 640.0);
+        final side = (fullWidth - width) / 2;
         const controlsHeight = 262.0;
         const headerHeight = 56.0;
         final artworkTop = topInset + headerHeight + 8;
@@ -130,6 +133,7 @@ class _SpotifyPlayerLayoutState extends ConsumerState<_SpotifyPlayerLayout> {
                 parent: AlwaysScrollableScrollPhysics(),
               ),
               slivers: [
+                for (final sliver in <Widget>[
                 SliverToBoxAdapter(
                   child: SizedBox(
                     height: heroSpace,
@@ -183,6 +187,11 @@ class _SpotifyPlayerLayoutState extends ConsumerState<_SpotifyPlayerLayout> {
                   ),
                 ),
                 SliverToBoxAdapter(child: SizedBox(height: 36 + bottomInset)),
+                ])
+                  SliverPadding(
+                    padding: EdgeInsets.symmetric(horizontal: side),
+                    sliver: sliver,
+                  ),
               ],
             ),
             Positioned(

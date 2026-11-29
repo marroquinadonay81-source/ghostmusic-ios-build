@@ -325,6 +325,32 @@ String? youtubeThumbnailSourceForVideoId(String? videoId) {
   return 'https://i.ytimg.com/vi/$normalized/hq720.jpg';
 }
 
+String? _iosContainerRoot;
+
+/// Registra la raíz actual del contenedor de iOS para reubicar automáticamente
+/// rutas antiguas de portadas descargadas después de actualizar/reinstalar el IPA.
+void setIosContainerRoot(String root) {
+  final trimmed = root.trim();
+  if (trimmed.isNotEmpty) {
+    _iosContainerRoot = trimmed;
+  }
+}
+
+File? _rebaseIosContainerFile(File file) {
+  if (!Platform.isIOS || file.existsSync()) return file;
+  final root = _iosContainerRoot;
+  if (root == null || root.isEmpty) return file;
+  final path = file.path;
+  for (final marker in const ['/Documents/', '/Library/', '/tmp/']) {
+    final at = path.indexOf(marker);
+    if (at >= 0) {
+      final candidate = File('$root${path.substring(at)}');
+      if (candidate.existsSync()) return candidate;
+    }
+  }
+  return file;
+}
+
 File? imageFileFromSource(String? source) {
   final normalized = source?.trim();
   if (normalized == null || normalized.isEmpty) {
@@ -333,12 +359,12 @@ File? imageFileFromSource(String? source) {
 
   final uri = Uri.tryParse(normalized);
   if (uri != null && uri.scheme == 'file') {
-    return File.fromUri(uri);
+    return _rebaseIosContainerFile(File.fromUri(uri));
   }
 
   if (isNetworkImageSource(normalized)) {
     return null;
   }
 
-  return File(normalized);
+  return _rebaseIosContainerFile(File(normalized));
 }

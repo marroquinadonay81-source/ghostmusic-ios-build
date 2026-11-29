@@ -1376,6 +1376,7 @@ class GhostArtworkFrame extends ConsumerWidget {
     // pantalla completa detrás, no dentro de la portada).
     if (!theme.isActive) return child;
     final framed = Stack(
+      fit: StackFit.passthrough,
       children: [
         child,
         Positioned.fill(

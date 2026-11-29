@@ -613,7 +613,8 @@ class GhostFlacResolver extends ChangeNotifier {
             thumbnailUrl: artwork,
             catalogThumbnailUrl: artwork,
             url: legacyUrl,
-            streamUrl: legacyUrl,
+            // Sin dirección directa: al reproducir se pide el FLAC a los
+            // servidores nuevos.
             streamExtension: 'flac',
             streamMimeType: 'audio/flac',
             streamCodec: 'flac',

@@ -75,6 +75,22 @@ class GhostLockArtwork {
   ) async {
     try {
       await _channel.invokeMethod<void>('clearStatic');
+      final isLocalThumb =
+          thumbnail.isNotEmpty &&
+          (thumbnail.startsWith('/') || thumbnail.startsWith('file:'));
+      // Si ya tenemos portada local (descargada), mostrarla al instante sin
+      // esperar red (en modo sin internet evitaba que cargara la portada).
+      if (isLocalThumb) {
+        final localFile = imageFileFromSource(thumbnail);
+        final resolvedLocal = localFile != null && localFile.existsSync()
+            ? localFile.path
+            : thumbnail;
+        if (generation != _generation) return;
+        await _channel.invokeMethod<void>('setStatic', {
+          'urls': <String>[resolvedLocal],
+        });
+        return;
+      }
       final urls = <String>[];
       if (title.isNotEmpty && artist.isNotEmpty) {
         final apple = await _appleCover(title, artist);
@@ -82,13 +98,7 @@ class GhostLockArtwork {
         if (apple != null) urls.add(apple);
       }
       if (thumbnail.isNotEmpty) {
-        final local = thumbnail.startsWith('/') ||
-            thumbnail.startsWith('file:');
-        if (local) {
-          urls.add(thumbnail);
-        } else {
-          urls.addAll(artworkSourceCandidates(thumbnail));
-        }
+        urls.addAll(artworkSourceCandidates(thumbnail));
       }
       final unique = urls.toSet().toList(growable: false);
       if (unique.isEmpty || generation != _generation) return;

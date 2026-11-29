@@ -637,6 +637,10 @@ class _HomePageState extends ConsumerState<HomePage>
   bool get _usesMobileNavigation =>
       AppPlatform.isMobileTargetPlatform(defaultTargetPlatform);
 
+  /// PC: la barra de navegación va abajo y flotando, como en el celular (ya
+  /// no al lado izquierdo).
+  static const bool _desktopFloatingNavigation = true;
+
   int get _homeIndex => 0;
   int get _searchIndex => 1;
   int get _localIndex => 2;
@@ -831,7 +835,9 @@ class _HomePageState extends ConsumerState<HomePage>
       return false;
     }
     final usesSideNavigation =
-        MediaQuery.sizeOf(context).width >= 920 && !_usesMobileNavigation;
+        MediaQuery.sizeOf(context).width >= 920 &&
+        !_usesMobileNavigation &&
+        !_desktopFloatingNavigation;
     if (_isPlayerSelected ||
         usesSideNavigation ||
         notification.depth != 0 ||
@@ -1277,7 +1283,8 @@ class _HomePageState extends ConsumerState<HomePage>
     final ghostTheme = ref.watch(ghostVisualThemeProvider);
     _scheduleHomeFeedActivityUpdate();
     final width = MediaQuery.sizeOf(context).width;
-    final useSideNavigation = width >= 920 && !_usesMobileNavigation;
+    final useSideNavigation =
+        width >= 920 && !_usesMobileNavigation && !_desktopFloatingNavigation;
     final showBottomNavigation = !useSideNavigation && !_isPlayerSelected;
     final systemBottomInset = _shellSystemBottomInset(context);
     final defaultMode = defaultMiniPlayerModeForPlatform(
@@ -1639,7 +1646,9 @@ class _HomePageState extends ConsumerState<HomePage>
                                           : 0,
                                       preserveBackdropMaterial:
                                           useLiquidBottomNavigation,
-                                      child: _BottomNavigation(
+                                      child: _DesktopNavigationWidth(
+                                        child: _BottomNavigation(
+                                        floating: !_usesMobileNavigation,
                                         selectedIndex: _selectedIndex,
                                         onDestinationSelected:
                                             selectBottomNavigationDestination,
@@ -1660,6 +1669,7 @@ class _HomePageState extends ConsumerState<HomePage>
                                             shellTransitionDuration,
                                         glassyCompact: _usesMobileNavigation,
                                         systemBottomInset: systemBottomInset,
+                                      ),
                                       ),
                                     ),
                                   ),
@@ -1967,6 +1977,27 @@ class _AppDestination {
   final String label;
 }
 
+/// PC: la barra de abajo no se estira a lo ancho de toda la ventana.
+class _DesktopNavigationWidth extends StatelessWidget {
+  const _DesktopNavigationWidth({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (AppPlatform.isMobileTargetPlatform(defaultTargetPlatform)) {
+      return child;
+    }
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 680),
+        child: child,
+      ),
+    );
+  }
+}
+
 class _BottomNavigation extends StatelessWidget {
   const _BottomNavigation({
     required this.selectedIndex,
@@ -1981,8 +2012,11 @@ class _BottomNavigation extends StatelessWidget {
     required this.transitionDuration,
     required this.glassyCompact,
     required this.systemBottomInset,
+    this.floating = false,
   });
 
+  /// PC: cápsula flotante centrada (como la barra del celular).
+  final bool floating;
   final int selectedIndex;
   final ValueChanged<int> onDestinationSelected;
   final VoidCallback onExpandLiquidNavigation;
@@ -2209,6 +2243,54 @@ class _BottomNavigation extends StatelessWidget {
                   },
                 );
               },
+            ),
+          ),
+        ),
+      );
+    }
+    if (floating) {
+      final radius = BorderRadius.circular(30);
+      return Padding(
+        padding: EdgeInsets.fromLTRB(16, 0, 16, 10 + systemBottomInset),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x55000000),
+                blurRadius: 24,
+                offset: Offset(0, 8),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            key: const ValueKey('bottom-navigation-glass'),
+            borderRadius: radius,
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+              child: DecoratedBox(
+                key: const ValueKey('bottom-navigation-surface'),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceChromeFor(
+                    context,
+                    accentModeAlpha: 0.86,
+                    transparentDarkAlpha: 0.55,
+                    transparentLightAlpha: 0.6,
+                    accentTintAlpha: 0.06,
+                  ),
+                  borderRadius: radius,
+                  border: Border.all(
+                    color: theme.colorScheme.outlineVariant.withValues(
+                      alpha: 0.6,
+                    ),
+                  ),
+                ),
+                child: SizedBox(
+                  key: const ValueKey('bottom-navigation-content'),
+                  height: baseHeight(glassyCompact: glassyCompact) - 14,
+                  child: navigationItems,
+                ),
+              ),
             ),
           ),
         ),

@@ -18,11 +18,13 @@ class PhoneMusicExporter {
 
   static final PhoneMusicExporter instance = PhoneMusicExporter._();
 
-  static const _enabledKey = 'ghost_export_phone_v1';
+  // v2: desde 1.6.10 viene apagado para todos; solo se copia al teléfono si
+  // el usuario lo enciende en Personalizar.
+  static const _enabledKey = 'ghost_export_phone_v2';
   static const musicFolder = '/storage/emulated/0/Music/GhostMusic';
   static const downloadFolder = '/storage/emulated/0/Download/GhostMusic';
 
-  final ValueNotifier<bool> enabled = ValueNotifier<bool>(true);
+  final ValueNotifier<bool> enabled = ValueNotifier<bool>(false);
   final ValueNotifier<String?> lastMessage = ValueNotifier<String?>(null);
 
   bool _loaded = false;
@@ -34,7 +36,7 @@ class PhoneMusicExporter {
     _loaded = true;
     try {
       final prefs = await SharedPreferences.getInstance();
-      enabled.value = prefs.getBool(_enabledKey) ?? true;
+      enabled.value = prefs.getBool(_enabledKey) ?? false;
     } on Object {
       // Se queda con el valor por defecto.
     }

@@ -66,6 +66,24 @@ class CachedArtworkImageProvider
     ImageDecoderCallback decode,
   ) async {
     try {
+      // Primero intentar servir directo desde disco (funciona 100% sin internet
+      // y evita revalidaciones de red que dejan colgadas las portadas offline).
+      final cached = await key.cacheManager.getFileFromCache(key.url);
+      if (cached != null && await cached.file.exists()) {
+        final cachedLen = await cached.file.length();
+        if (cachedLen > 0) {
+          try {
+            return await decode(
+              await ui.ImmutableBuffer.fromFilePath(cached.file.path),
+            );
+          } catch (_) {
+            await key.cacheManager.removeFile(key.url);
+          }
+        } else {
+          await key.cacheManager.removeFile(key.url);
+        }
+      }
+
       final file = await key.cacheManager.getSingleFile(key.url);
       if (await file.length() == 0) {
         await key.cacheManager.removeFile(key.url);
@@ -73,11 +91,6 @@ class CachedArtworkImageProvider
       }
       return await decode(await ui.ImmutableBuffer.fromFilePath(file.path));
     } catch (_) {
-      try {
-        await key.cacheManager.removeFile(key.url);
-      } catch (_) {
-        // The original transfer/decoding error remains authoritative.
-      }
       scheduleMicrotask(() => PaintingBinding.instance.imageCache.evict(key));
       rethrow;
     }

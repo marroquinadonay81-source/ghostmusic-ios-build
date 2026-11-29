@@ -515,7 +515,9 @@ class RemotePlaybackCache {
         .cast<File>()
         .where((file) {
           final extension = p.extension(file.path).toLowerCase();
+          // Sin internet sí se usa lo guardado aunque no sea FLAC.
           if (GhostSoundSettings.instance.hifiMultiSource &&
+              GhostNet.lastKnownOnline &&
               extension != '.flac') {
             return false;
           }

@@ -3016,8 +3016,13 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     AudioResolverFailureCallback? onResolverFailure,
     AudioResolverContinuationCallback? shouldContinue,
   }) async {
+    // PC: se reutiliza la dirección que ya trae la canción, salvo en modo
+    // HiFi (para que siempre se busque primero el FLAC en los servidores
+    // nuevos) o si es una canción HiFi con la dirección vieja.
     if (!forceRefresh &&
         !AppPlatform.isMobile &&
+        !GhostSoundSettings.instance.hifiMultiSource &&
+        !track.id.startsWith('hifi:') &&
         track.streamUrl != null &&
         track.thumbnailUrl != null) {
       return track;
@@ -3577,7 +3582,11 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
           // Si el usuario tiene activo HIFI / FLAC y el archivo descargado
           // anteriormente es un archivo comprimido de YouTube (.m4a/.caf/.webm),
           // no lo forzamos para que pueda reproducir el stream HiFi / FLAC real.
-          if (hifiMode && !_isLosslessLocalFile(repaired.filePath)) {
+          // Pero sin internet el HiFi no puede sonar: ahí se usa la copia
+          // descargada (antes no cargaba nada al estar desconectado).
+          if (hifiMode &&
+              !_isLosslessLocalFile(repaired.filePath) &&
+              await GhostNet.isOnline()) {
             continue;
           }
           return repaired;

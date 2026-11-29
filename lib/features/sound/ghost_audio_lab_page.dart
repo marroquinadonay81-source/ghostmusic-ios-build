@@ -1,4 +1,5 @@
-// Pantalla del Audio Lab (estilo tarjetas grandes con dibujos de línea).
+// Pantalla del Audio Lab (rediseño: tarjetas burbuja con color propio,
+// íconos en círculos de degradado y dibujos de línea de fondo).
 // Código propio de GhostMusic.
 
 import 'dart:async';
@@ -13,7 +14,7 @@ import 'ghost_audio_lab.dart';
 import 'ghost_sound.dart';
 
 const _bg = Color(0xFF07070A);
-const _card = Color(0xFF15151B);
+const _card = Color(0xFF16161D);
 const _line = Color(0x33FFFFFF);
 
 Future<void> openGhostAudioLab(BuildContext context) {
@@ -78,33 +79,15 @@ class GhostAudioLabPage extends ConsumerWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 22),
-              const Padding(
-                padding: EdgeInsets.only(left: 4),
-                child: Text(
-                  'Audio\nLab',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 46,
-                    height: 1.0,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -1.2,
-                  ),
-                ),
+              const SizedBox(height: 18),
+              _LabHeader(
+                subtitle: GhostAudioLab.available
+                    ? (lab.tenBands
+                          ? 'Motor de 10 bandas reales'
+                          : 'Ecualizador del sistema')
+                    : 'Por ahora solo en Android',
               ),
-              const SizedBox(height: 8),
-              Padding(
-                padding: const EdgeInsets.only(left: 4),
-                child: Text(
-                  GhostAudioLab.available
-                      ? (lab.tenBands
-                            ? 'Motor de 10 bandas reales activo'
-                            : 'Tu teléfono usa el ecualizador del sistema')
-                      : 'Por ahora el Audio Lab es solo para Android',
-                  style: TextStyle(color: Colors.white.withValues(alpha: 0.5), fontSize: 13),
-                ),
-              ),
-              const SizedBox(height: 22),
+              const SizedBox(height: 18),
               _MasterSwitch(
                 value: lab.enabled,
                 onChanged: lab.setEnabled,
@@ -112,6 +95,8 @@ class GhostAudioLabPage extends ConsumerWidget {
               const SizedBox(height: 12),
               _LabCard(
                 title: 'Ecualizador',
+                icon: Icons.equalizer_rounded,
+                colors: const [Color(0xFF00C6FF), Color(0xFF0072FF)],
                 status: lab.eqEnabled ? 'ON · ${lab.eqPresetLabel}' : 'OFF',
                 active: lab.eqEnabled && lab.enabled,
                 art: const _EqArt(),
@@ -121,6 +106,8 @@ class GhostAudioLabPage extends ConsumerWidget {
               ),
               _LabCard(
                 title: 'Efectos',
+                icon: Icons.auto_awesome_rounded,
+                colors: const [Color(0xFFFF6FD8), Color(0xFF8E54E9)],
                 status: effects.isEmpty ? 'TODO OFF' : effects.join(' · '),
                 active: effects.isNotEmpty && lab.enabled,
                 art: const _FxArt(),
@@ -128,6 +115,8 @@ class GhostAudioLabPage extends ConsumerWidget {
               ),
               _LabCard(
                 title: 'Escenario',
+                icon: Icons.surround_sound_rounded,
+                colors: const [Color(0xFFFF9A44), Color(0xFFFF4E7A)],
                 status: stage?.label.toUpperCase() ?? 'NINGUNO',
                 active: stage != null && lab.enabled,
                 art: const _StageArt(),
@@ -135,6 +124,8 @@ class GhostAudioLabPage extends ConsumerWidget {
               ),
               _LabCard(
                 title: 'Velocidad y tono',
+                icon: Icons.speed_rounded,
+                colors: const [Color(0xFF11998E), Color(0xFF38EF7D)],
                 status:
                     '${lab.speed.toStringAsFixed(2)}x · tono ${lab.pitch == 1 ? 'normal' : lab.pitch.toStringAsFixed(2)}',
                 active: (lab.speed != 1 || lab.pitch != 1) && lab.enabled,
@@ -143,6 +134,8 @@ class GhostAudioLabPage extends ConsumerWidget {
               ),
               _LabCard(
                 title: 'Transiciones',
+                icon: Icons.swap_horiz_rounded,
+                colors: const [Color(0xFFF7971E), Color(0xFFFFD200)],
                 status: crossfadeOn ? 'CROSSFADE ${crossfadeSecs}s' : 'OFF',
                 active: crossfadeOn,
                 art: const _FadeArt(),
@@ -150,8 +143,12 @@ class GhostAudioLabPage extends ConsumerWidget {
               ),
               _LabCard(
                 title: 'Calidad de audio',
-                status: GhostSoundSettings.instance.quality.label.toUpperCase(),
-                active: true,
+                icon: Icons.graphic_eq_rounded,
+                colors: const [Color(0xFF00E5A3), Color(0xFF00B4DB)],
+                status: GhostSoundSettings.instance.hifiMultiSource
+                    ? 'HIFI / FLAC PRIMERO'
+                    : GhostSoundSettings.instance.quality.label.toUpperCase(),
+                active: GhostSoundSettings.instance.hifiMultiSource,
                 art: const _WaveArt(),
                 compact: true,
                 onTap: () => _showQuality(context),
@@ -168,7 +165,7 @@ class GhostAudioLabPage extends ConsumerWidget {
       showModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,
-        backgroundColor: const Color(0xFF111116),
+        backgroundColor: const Color(0xFF101015),
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
         ),
@@ -381,7 +378,11 @@ class GhostAudioLabPage extends ConsumerWidget {
                 title: q.label,
                 subtitle: q.description,
                 selected: settings.quality == q,
-                onTap: () => settings.setQuality(q),
+                onTap: () {
+                  // HiFi aquí también activa el modo HiFi (FLAC primero).
+                  settings.setQuality(q);
+                  settings.setHifiMultiSource(q == GhostAudioQuality.hifi);
+                },
               ),
           ],
         ),
@@ -626,15 +627,119 @@ class _CircleButton extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
-    onTap: onTap,
-    child: Container(
-      width: 42,
-      height: 42,
-      decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF1C1C22)),
-      child: Icon(icon, color: Colors.white),
+  Widget build(BuildContext context) => Material(
+    color: Colors.white.withValues(alpha: 0.08),
+    shape: CircleBorder(
+      side: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
+    ),
+    clipBehavior: Clip.antiAlias,
+    child: InkWell(
+      onTap: onTap,
+      child: SizedBox.square(
+        dimension: 42,
+        child: Icon(icon, color: Colors.white),
+      ),
     ),
   );
+}
+
+/// Círculo con degradado y un ícono blanco (identidad de cada sección).
+class _Badge extends StatelessWidget {
+  const _Badge({required this.icon, required this.colors, this.size = 44});
+
+  final IconData icon;
+  final List<Color> colors;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: colors,
+      ),
+      boxShadow: [
+        BoxShadow(
+          color: colors.last.withValues(alpha: 0.4),
+          blurRadius: 14,
+          offset: const Offset(0, 5),
+        ),
+      ],
+    ),
+    child: Icon(icon, color: Colors.white, size: size * 0.5),
+  );
+}
+
+class _LabHeader extends StatelessWidget {
+  const _LabHeader({required this.subtitle});
+
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = Theme.of(context).colorScheme.primary;
+    return Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ShaderMask(
+            shaderCallback: (rect) => LinearGradient(
+              colors: [Colors.white, Color.lerp(accent, Colors.white, 0.25)!],
+            ).createShader(rect),
+            child: const Text(
+              'Audio Lab',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 40,
+                height: 1.0,
+                fontWeight: FontWeight.w900,
+                letterSpacing: -1.2,
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.07),
+              borderRadius: BorderRadius.circular(99),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: accent,
+                    boxShadow: [
+                      BoxShadow(color: accent.withValues(alpha: 0.8), blurRadius: 8),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.75),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _MasterSwitch extends StatelessWidget {
@@ -645,20 +750,62 @@ class _MasterSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(18, 6, 10, 6),
-      decoration: BoxDecoration(color: _card, borderRadius: BorderRadius.circular(22)),
+    final accent = Theme.of(context).colorScheme.primary;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 300),
+      padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(26),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: value
+              ? [
+                  Color.alphaBlend(accent.withValues(alpha: 0.45), _card),
+                  _card,
+                ]
+              : [_card, _card],
+        ),
+        border: Border.all(
+          color: value ? accent.withValues(alpha: 0.5) : Colors.white10,
+        ),
+      ),
       child: Row(
         children: [
-          Icon(Icons.science_outlined, color: Colors.white.withValues(alpha: 0.8)),
-          const SizedBox(width: 12),
-          const Expanded(
-            child: Text(
-              'Audio Lab activo',
-              style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+          _Badge(
+            icon: Icons.science_rounded,
+            colors: value
+                ? [Color.lerp(accent, Colors.white, 0.3)!, accent]
+                : const [Color(0xFF3A3A44), Color(0xFF24242C)],
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Audio Lab',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 16,
+                  ),
+                ),
+                Text(
+                  value ? 'Activo: tus ajustes suenan' : 'Apagado: sonido original',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.6),
+                    fontSize: 12.5,
+                  ),
+                ),
+              ],
             ),
           ),
-          Switch(value: value, onChanged: onChanged),
+          Switch.adaptive(
+            value: value,
+            activeTrackColor: accent,
+            onChanged: onChanged,
+          ),
         ],
       ),
     );
@@ -668,6 +815,8 @@ class _MasterSwitch extends StatelessWidget {
 class _LabCard extends StatelessWidget {
   const _LabCard({
     required this.title,
+    required this.icon,
+    required this.colors,
     required this.status,
     required this.active,
     required this.art,
@@ -676,6 +825,8 @@ class _LabCard extends StatelessWidget {
   });
 
   final String title;
+  final IconData icon;
+  final List<Color> colors;
   final String status;
   final bool active;
   final Widget art;
@@ -684,77 +835,111 @@ class _LabCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = Theme.of(context).colorScheme.primary;
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: Material(
-        color: _card,
-        borderRadius: BorderRadius.circular(28),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () {
-            HapticFeedback.selectionClick();
-            onTap();
-          },
-          child: SizedBox(
-            height: compact ? 96 : 126,
-            child: Stack(
-              children: [
-                Positioned(
-                  right: -6,
-                  top: 0,
-                  bottom: 0,
-                  width: compact ? 120 : 150,
-                  child: art,
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          AnimatedContainer(
-                            duration: const Duration(milliseconds: 250),
-                            width: 7,
-                            height: 7,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: active ? accent : Colors.white30,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 200),
-                            child: Text(
-                              status,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.55),
-                                fontSize: 10.5,
-                                letterSpacing: 0.8,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const Spacer(),
-                      Text(
-                        title,
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: compact ? 20 : 26,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.6,
-                        ),
-                      ),
-                    ],
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 300),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(26),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Color.alphaBlend(
+                colors.first.withValues(alpha: active ? 0.22 : 0.08),
+                _card,
+              ),
+              _card,
+            ],
+          ),
+          border: Border.all(
+            color: active
+                ? colors.last.withValues(alpha: 0.45)
+                : Colors.white.withValues(alpha: 0.06),
+          ),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(26),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () {
+              HapticFeedback.selectionClick();
+              onTap();
+            },
+            child: SizedBox(
+              height: compact ? 92 : 112,
+              child: Stack(
+                children: [
+                  Positioned(
+                    right: -6,
+                    top: 0,
+                    bottom: 0,
+                    width: compact ? 110 : 140,
+                    child: Opacity(opacity: 0.7, child: art),
                   ),
-                ),
-              ],
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                    child: Row(
+                      children: [
+                        _Badge(icon: icon, colors: colors, size: compact ? 42 : 48),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                title,
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: compact ? 19 : 22,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: -0.5,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Row(
+                                children: [
+                                  AnimatedContainer(
+                                    duration: const Duration(milliseconds: 250),
+                                    width: 7,
+                                    height: 7,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: active ? colors.last : Colors.white30,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                    child: Text(
+                                      status,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: active
+                                            ? Colors.white.withValues(alpha: 0.85)
+                                            : Colors.white.withValues(alpha: 0.5),
+                                        fontSize: 11,
+                                        letterSpacing: 0.8,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          color: Colors.white.withValues(alpha: 0.4),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -783,10 +968,15 @@ class _SheetTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 10),
+    padding: const EdgeInsets.only(bottom: 14),
     child: Text(
       text,
-      style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w800),
+      style: const TextStyle(
+        color: Colors.white,
+        fontSize: 24,
+        fontWeight: FontWeight.w900,
+        letterSpacing: -0.4,
+      ),
     ),
   );
 }
@@ -808,26 +998,63 @@ class _SliderRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
+    final accent = Theme.of(context).colorScheme.primary;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.05),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
         children: [
-          Icon(icon, color: Colors.white70, size: 22),
-          const SizedBox(width: 10),
-          SizedBox(
-            width: 96,
-            child: Text(label, style: const TextStyle(color: Colors.white)),
+          Row(
+            children: [
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: accent.withValues(alpha: 0.18),
+                ),
+                child: Icon(icon, color: accent, size: 17),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(99),
+                ),
+                child: Text(
+                  display,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
           ),
-          Expanded(
-            child: Slider(value: value.clamp(0.0, 1.0), onChanged: onChanged),
-          ),
-          SizedBox(
-            width: 66,
-            child: Text(
-              display,
-              textAlign: TextAlign.right,
-              style: const TextStyle(color: Colors.white70, fontSize: 12),
+          SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 5,
+              activeTrackColor: accent,
+              inactiveTrackColor: Colors.white.withValues(alpha: 0.12),
+              thumbColor: Colors.white,
+              overlayColor: accent.withValues(alpha: 0.15),
             ),
+            child: Slider(value: value.clamp(0.0, 1.0), onChanged: onChanged),
           ),
         ],
       ),
@@ -856,28 +1083,61 @@ class _ChoiceTile extends StatelessWidget {
       child: GestureDetector(
         onTap: onTap,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
+          duration: const Duration(milliseconds: 200),
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            color: Colors.white.withValues(alpha: selected ? 0.1 : 0.04),
-            border: Border.all(color: selected ? accent : Colors.white10),
+            borderRadius: BorderRadius.circular(20),
+            gradient: selected
+                ? LinearGradient(
+                    colors: [
+                      accent.withValues(alpha: 0.22),
+                      accent.withValues(alpha: 0.06),
+                    ],
+                  )
+                : null,
+            color: selected ? null : Colors.white.withValues(alpha: 0.05),
+            border: Border.all(
+              color: selected ? accent : Colors.white.withValues(alpha: 0.08),
+              width: selected ? 1.5 : 1,
+            ),
           ),
           child: Row(
             children: [
-              Icon(
-                selected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
-                color: selected ? accent : Colors.white38,
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                width: 26,
+                height: 26,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: selected ? accent : Colors.transparent,
+                  border: Border.all(
+                    color: selected ? accent : Colors.white38,
+                    width: 2,
+                  ),
+                ),
+                child: selected
+                    ? const Icon(Icons.check_rounded, size: 16, color: Colors.white)
+                    : null,
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
                     Text(
                       subtitle,
-                      style: TextStyle(color: Colors.white.withValues(alpha: 0.55), fontSize: 12),
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.55),
+                        fontSize: 12,
+                      ),
                     ),
                   ],
                 ),

@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'features/sound/ghost_shared_playlists.dart';
 import 'features/sound/ghost_discord.dart';
 import 'features/sound/ghost_license.dart';
@@ -13,6 +14,8 @@ import 'features/ai/ghost_dj.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'core/utils/image_source.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
@@ -87,6 +90,14 @@ AppStartupCoordinator launchGhostMusicApp({
   unawaited(GhostSoundSettings.instance.load());
   unawaited(GhostLicenseService.instance.init());
   unawaited(GhostIosAudio.ensureMusicSession());
+  if (Platform.isIOS) {
+    unawaited(
+      getApplicationDocumentsDirectory().then(
+        (docs) => setIosContainerRoot(docs.parent.path),
+        onError: (_) {},
+      ),
+    );
+  }
   unawaited(GhostAetherPrefs.load());
   // GhostMusic: registra errores en vez de dejar que tumben la app.
   final previousFlutterErrorHandler = FlutterError.onError;
