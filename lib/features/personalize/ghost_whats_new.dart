@@ -24,6 +24,23 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.11',
+    date: '30 nov 2026',
+    improvements: <String>[
+      'Vuelve el Hi-Res de 24 bits: GhostMusic busca primero en '
+          'tracks.monochrome.st (el archivo FLAC completo, a veces 24 bits) '
+          'y deja los servidores nuevos solo de respaldo.',
+      'Video de fondo a pantalla completa: los videos horizontales se '
+          'acercan para que ya no se vean las franjas negras de cine.',
+    ],
+    fixes: <String>[
+      'La búsqueda HiFi ya no se queda vacía esperando servidores caídos '
+          '(solo salía Opus).',
+      'Se quitaron los servidores qqdl.site, que redirigían a páginas '
+          'ajenas.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.10',
     date: '29 nov 2026',
     improvements: <String>[

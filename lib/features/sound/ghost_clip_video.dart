@@ -34,6 +34,7 @@ class GhostClipVideo extends StatefulWidget {
     required this.mode,
     this.fit = BoxFit.cover,
     this.reportVisibility = false,
+    this.zoomLandscape = false,
     super.key,
   });
 
@@ -41,6 +42,11 @@ class GhostClipVideo extends StatefulWidget {
   final bool isPlaying;
   final GhostClipMode mode;
   final BoxFit fit;
+
+  /// Fondo a pantalla completa: los videos horizontales se acercan un poco
+  /// más para que las franjas negras de cine que traen muchos videos
+  /// musicales (arriba y abajo) queden fuera de la pantalla.
+  final bool zoomLandscape;
 
   /// Avisa cuando el video se está viendo (para esconder la portada).
   final bool reportVisibility;
@@ -425,17 +431,21 @@ class _GhostClipVideoState extends State<GhostClipVideo>
       );
     } else if (exo != null && exo.value.isInitialized) {
       final size = exo.value.size;
-      child = SizedBox.expand(
-        child: FittedBox(
-          fit: widget.fit,
-          clipBehavior: Clip.hardEdge,
-          child: SizedBox(
-            width: size.width <= 0 ? 16 : size.width,
-            height: size.height <= 0 ? 9 : size.height,
-            child: VideoPlayer(exo),
-          ),
+      Widget fitted = FittedBox(
+        fit: widget.fit,
+        clipBehavior: Clip.hardEdge,
+        child: SizedBox(
+          width: size.width <= 0 ? 16 : size.width,
+          height: size.height <= 0 ? 9 : size.height,
+          child: VideoPlayer(exo),
         ),
       );
+      final landscape =
+          size.width > 0 && size.height > 0 && size.width > size.height * 1.3;
+      if (widget.zoomLandscape && landscape) {
+        fitted = Transform.scale(scale: 1.32, child: fitted);
+      }
+      child = SizedBox.expand(child: fitted);
     }
     if (child == null) return const SizedBox.expand();
     return AnimatedOpacity(
@@ -480,6 +490,7 @@ class GhostFullscreenVideoBackground extends StatelessWidget {
           isPlaying: isPlaying,
           mode: mode,
           reportVisibility: mode == GhostClipMode.canvas,
+          zoomLandscape: true,
         ),
         // Oscurece arriba y abajo para que se lean los textos y botones.
         const IgnorePointer(
