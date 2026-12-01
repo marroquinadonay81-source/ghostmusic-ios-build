@@ -615,7 +615,11 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
     // Portada animada de Apple Music: si la canción la tiene, va a pantalla
     // completa detrás del reproductor. Si no, queda la portada cuadrada.
     final appleFullscreenUrl =
-        useAppleArtwork && panelPortraitPhone && !ghostVideoMode
+        useAppleArtwork &&
+            panelPortraitPhone &&
+            !ghostVideoMode &&
+            // En el Vinilo no: ahí se tiene que ver el disco.
+            widget.style.baseLayout != PlayerStyle.classicVinyl
         ? canvasUrl
         : null;
     final squareCanvasUrl = appleFullscreenUrl == null ? canvasUrl : null;
@@ -949,6 +953,10 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
                                     if (!mobileLandscape)
                                       _PlayerHeader(
                                         snapshot: snapshot,
+                                        // PC: botón para regresar.
+                                        onCollapse: AppPlatform.isDesktop
+                                            ? widget.onCollapse
+                                            : null,
                                         trackTransitionsEnabled:
                                             widget.trackTransitionsEnabled,
                                         isFavorite: isFavorite,
@@ -3128,9 +3136,11 @@ class _PlayerHeader extends StatelessWidget {
     required this.onOpenArtist,
     required this.onOpenAlbum,
     required this.strings,
+    this.onCollapse,
   });
 
   final PlayerSnapshot snapshot;
+  final VoidCallback? onCollapse;
   final bool compactLandscape;
   final Color? foregroundColor;
   final bool trackTransitionsEnabled;
@@ -3160,6 +3170,16 @@ class _PlayerHeader extends StatelessWidget {
       constraints: BoxConstraints(minHeight: compactLandscape ? 48 : 58),
       child: Row(
         children: [
+          if (onCollapse != null)
+            _HeaderIconSlot(
+              child: IconButton(
+                key: const ValueKey('player-header-back'),
+                tooltip: 'Regresar',
+                style: IconButton.styleFrom(foregroundColor: controlColor),
+                icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 32),
+                onPressed: onCollapse,
+              ),
+            ),
           _HeaderIconSlot(
             child: IconButton(
               key: const ValueKey('player-queue-toggle'),
