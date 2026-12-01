@@ -16,6 +16,8 @@ import '../../../personalize/ghost_home_hero.dart';
 import '../../../personalize/ghost_profile.dart';
 import '../../../personalize/ghost_recap.dart';
 import '../../../personalize/ghost_personalize_page.dart';
+import '../../../sound/ghost_blend.dart';
+import '../../../sound/ghost_dislikes.dart';
 import '../../../sound/ghost_flac_resolver.dart';
 import '../../../sound/ghost_sound.dart';
 import '../../../sound/ghost_sound_widgets.dart';
@@ -1499,6 +1501,10 @@ class _HomePageState extends ConsumerState<HomePage>
             extendBody: !useSideNavigation && _usesMobileNavigation,
             body: SafeArea(
               bottom: false,
+              // Sin margen arriba: el fondo y el reproductor llegan hasta
+              // donde está la hora y la batería. Cada página lleva su propio
+              // margen (en _PersistentViewSlot), el reproductor no.
+              top: false,
               // BrowsingTabBackground always starts with its own opaque base,
               // including the photo path. Painting another full-window gradient
               // below it only adds overdraw and cannot affect the visible result.
@@ -3710,7 +3716,16 @@ class _PersistentViewSlotState extends State<_PersistentViewSlot> {
         widget.transitionStyle == _PersistentViewTransitionStyle.player;
     final tickerContent = TickerMode(
       enabled: widget.selected || widget.keepTickerEnabled,
-      child: widget.child,
+      // Las páginas dejan libre la barra de la hora; el reproductor no (su
+      // fondo, video o portada animada se extiende hasta arriba).
+      child: playerTransition
+          ? widget.child
+          : SafeArea(
+              left: false,
+              right: false,
+              bottom: false,
+              child: widget.child,
+            ),
     );
     final transitionedContent = playerTransition
         // Use exactly the same maintained-page motion as Lyrics: the artwork,
@@ -3756,6 +3771,205 @@ class _PersistentViewSlotState extends State<_PersistentViewSlot> {
             child: ExcludeSemantics(
               excluding: !widget.selected,
               child: transitionedContent,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "Mezcla para vos": toca el botón de aleatorio y suena música al azar
+/// sacada de tus gustos (Me gusta, lo que más escuchás y tus
+/// recomendaciones). Después sigue sola con canciones parecidas.
+class _GhostShuffleMixCard extends ConsumerStatefulWidget {
+  const _GhostShuffleMixCard({required this.onOpenPlayer});
+
+  final VoidCallback onOpenPlayer;
+
+  @override
+  ConsumerState<_GhostShuffleMixCard> createState() =>
+      _GhostShuffleMixCardState();
+}
+
+class _GhostShuffleMixCardState extends ConsumerState<_GhostShuffleMixCard> {
+  bool _busy = false;
+
+  Future<void> _play() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final strings = ref.read(appStringsProvider);
+    try {
+      final container = ProviderScope.containerOf(context, listen: false);
+      final pool = <TrackInfo>[
+        ...await GhostBlend.instance.tasteTracks(container),
+      ];
+      final sections =
+          ref.read(homeRecommendationsProvider).value ??
+          const <HomeRecommendationSection>[];
+      for (final section in sections) {
+        for (final item
+            in section.items.whereType<HomeRecommendationTrackItem>()) {
+          pool.add(item.track);
+        }
+      }
+      final seen = <String>{};
+      final picks = <TrackInfo>[];
+      pool.shuffle(math.Random());
+      for (final track in pool) {
+        final key = track.id.isNotEmpty ? track.id : track.url;
+        if (key.isEmpty || !seen.add(key)) continue;
+        if (GhostDislikes.instance.isDisliked(
+          id: track.id,
+          title: track.title,
+          artist: track.artist,
+        )) {
+          continue;
+        }
+        picks.add(track);
+        if (picks.length >= 30) break;
+      }
+      if (picks.isEmpty) {
+        messenger?.showSnackBar(
+          SnackBar(
+            content: Text(
+              strings.choose(
+                'Escuchá o dale "Me gusta" a algunas canciones y la mezcla '
+                    'aprende tus gustos.',
+                'Play or like some songs so the mix learns your taste.',
+              ),
+            ),
+          ),
+        );
+        return;
+      }
+      final queue = [
+        for (final track in picks) RecommendationPlaybackItem(track: track),
+      ];
+      final player = ref.read(playerControllerProvider.notifier);
+      final service = ref.read(youtubeMusicSearchProvider);
+      final seed = const GhostTrackLinkCodec().tryFromTrack(picks.first);
+      final playFuture = player.playRecommendation(
+        queue.first,
+        queue: queue,
+        queueSourceId:
+            'ghost-shuffle-mix:${DateTime.now().millisecondsSinceEpoch}',
+        queueExtender: service is YouTubeMusicRelated && seed != null
+            ? buildRelatedRadioQueueExtender(
+                related: service as YouTubeMusicRelated,
+                seedVideoId: seed.videoId,
+                initialQueue: queue,
+              )
+            : null,
+      );
+      widget.onOpenPlayer();
+      unawaited(playFuture);
+    } on Object {
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(
+            strings.choose(
+              'No se pudo armar la mezcla. Probá otra vez.',
+              'Could not build the mix. Try again.',
+            ),
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = ref.watch(appStringsProvider);
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: const ValueKey('home-shuffle-mix'),
+          borderRadius: BorderRadius.circular(22),
+          onTap: _busy ? null : () => unawaited(_play()),
+          child: Ink(
+            padding: const EdgeInsets.fromLTRB(12, 10, 16, 10),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(22),
+              gradient: LinearGradient(
+                colors: [
+                  scheme.primary.withValues(alpha: 0.30),
+                  scheme.tertiary.withValues(alpha: 0.18),
+                ],
+              ),
+              border: Border.all(color: scheme.primary.withValues(alpha: 0.35)),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: LinearGradient(
+                      colors: [scheme.primary, scheme.tertiary],
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: scheme.primary.withValues(alpha: 0.45),
+                        blurRadius: 14,
+                      ),
+                    ],
+                  ),
+                  child: _busy
+                      ? const Padding(
+                          padding: EdgeInsets.all(13),
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.4,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(
+                          Icons.shuffle_rounded,
+                          color: Colors.white,
+                          size: 26,
+                        ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        strings.choose('Mezcla para vos', 'Mix for you'),
+                        style: const TextStyle(
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      Text(
+                        strings.choose(
+                          'Música al azar según tus gustos',
+                          'Random music based on your taste',
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: scheme.onSurface.withValues(alpha: 0.65),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(
+                  Icons.play_circle_fill_rounded,
+                  color: scheme.primary,
+                  size: 30,
+                ),
+              ],
             ),
           ),
         ),
@@ -3833,6 +4047,10 @@ class _HomeView extends ConsumerWidget {
           ? const ScrollCacheExtent.pixels(600)
           : const ScrollCacheExtent.pixels(900),
       slivers: [
+        // Botón de aleatorio: música al azar según tus gustos.
+        SliverToBoxAdapter(
+          child: _GhostShuffleMixCard(onOpenPlayer: onOpenPlayer),
+        ),
         // (La barra HiFi / Opus ahora vive en Ajustes; Inicio queda limpio.)
         // Arriba: carátulas grandes de lo escuchado recientemente, con la
         // calidad de audio de cada una.

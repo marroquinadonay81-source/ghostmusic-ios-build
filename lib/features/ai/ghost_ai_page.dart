@@ -332,9 +332,73 @@ class _GhostAiPageState extends ConsumerState<GhostAiPage>
         await player.resume();
       case GhostAiAction.next:
         await player.playNext();
+      case GhostAiAction.playlist:
+        await _createAiPlaylist(reply);
       case GhostAiAction.none:
         await _say(reply.reply);
     }
+  }
+
+  /// Playlist armada por Ghost AI: busca cada canción, la guarda en tu
+  /// Biblioteca y empieza a sonar.
+  Future<void> _createAiPlaylist(GhostAiReply reply) async {
+    final queries = reply.queries.isNotEmpty
+        ? reply.queries
+        : [if (reply.query != null) reply.query!];
+    if (queries.isEmpty) {
+      await _say(reply.reply);
+      return;
+    }
+    _setMode(_OrbMode.searching);
+    setState(() => _caption = 'Armando tu playlist…');
+    final source = ref.read(remoteMusicDataSourceProvider);
+    final found = <TrackInfo>[];
+    final seen = <String>{};
+    // De a 4 búsquedas a la vez para no tardar mucho.
+    for (var i = 0; i < queries.length; i += 4) {
+      final batch = queries.skip(i).take(4);
+      final results = await Future.wait(
+        batch.map((query) async {
+          try {
+            final page = await source
+                .searchCategory(query, SearchCategory.songs)
+                .timeout(const Duration(seconds: 15));
+            return page.tracks.isEmpty ? null : page.tracks.first;
+          } on Object {
+            return null;
+          }
+        }),
+      );
+      for (final track in results) {
+        if (track == null) continue;
+        final key = track.id.isNotEmpty ? track.id : track.url;
+        if (seen.add(key)) found.add(track);
+      }
+      if (!mounted) return;
+    }
+    if (found.isEmpty) {
+      await _say('No pude encontrar las canciones. ¿Probamos con otra idea?');
+      return;
+    }
+    final name = reply.playlistName ?? 'Playlist de Ghost AI';
+    final playlists = ref.read(playlistsControllerProvider.notifier);
+    final playlist = await playlists.create('✨ $name');
+    if (playlist != null) {
+      await playlists.addRemoteTracksToPlaylist(playlist.id, found);
+    }
+    if (!mounted) return;
+    await _say(
+      playlist == null
+          ? reply.reply
+          : '${reply.reply} Tiene ${found.length} canciones y ya está en tu Biblioteca.',
+    );
+    _dj.startSession(found.first);
+    unawaited(
+      ref
+          .read(playerControllerProvider.notifier)
+          .playRemote(found.first, queue: found),
+    );
+    if (mounted) setState(() => _results = const []);
   }
 
   Future<void> _play(
@@ -945,6 +1009,8 @@ class _GhostAiPageState extends ConsumerState<GhostAiPage>
       'Reggaetón viejito',
       'Algo para llorar',
       'Rock en español',
+      'Armame una playlist para el gym',
+      'Haceme una playlist de baladas de los 2000',
     ];
     showModalBottomSheet<void>(
       context: context,

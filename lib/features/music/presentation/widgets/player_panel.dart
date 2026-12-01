@@ -1,4 +1,7 @@
 import '../../../sound/ghost_clip_video.dart';
+import '../../../sound/ghost_credits.dart';
+import '../../../sound/ghost_dislikes.dart';
+import '../../../sound/ghost_qr.dart';
 import '../../../sound/ghost_ios_back.dart';
 import '../../../themes/ghost_aether.dart';
 import '../../../sound/ghost_speed.dart';
@@ -26,7 +29,6 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/performance/performance_guard.dart';
 import '../../../themes/ghost_themes.dart';
-import '../../../../core/theme/app_dialog.dart';
 import '../../../../core/theme/app_ui.dart';
 import '../../../../core/utils/duration_formatter.dart';
 import '../../../../core/utils/image_source.dart';
@@ -63,9 +65,9 @@ import 'playback_dark_theme.dart';
 import 'playback_gradient_background.dart';
 import 'playback_menu_bottom_sheet.dart';
 import 'playlist_artwork.dart';
-import 'playlist_picker_dialog.dart';
 import 'source_image.dart';
 import 'spotify_canvas_video.dart';
+import 'queue_actions.dart';
 import 'track_change_transition.dart';
 import 'uniform_playback_slider_track_shape.dart';
 import 'wavy_playback_seek_bar.dart';
@@ -514,9 +516,14 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
       artist: snapshot.artist ?? '',
       album: snapshot.album ?? '',
       duration: snapshot.duration ?? Duration.zero,
+      // En el celular vertical la portada animada va a pantalla completa,
+      // así que se pide la versión alta (vertical) cuando existe.
       preferVertical:
-          widget.artworkStyle == PlayerArtworkStyle.expanded &&
-          widget.style.baseLayout != PlayerStyle.classicVinyl,
+          (AppPlatform.isMobileTargetPlatform(Theme.of(context).platform) &&
+              MediaQuery.sizeOf(context).height >=
+                  MediaQuery.sizeOf(context).width) ||
+          (widget.artworkStyle == PlayerArtworkStyle.expanded &&
+              widget.style.baseLayout != PlayerStyle.classicVinyl),
     );
     // Canvas de Spotify = fragmento del video musical. Portada animada de
     // Apple Music solo cuando se eligió esa opción.
@@ -595,6 +602,37 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
               albumTitle: albumTitle,
             ),
           );
+
+    // --- Pantalla completa hasta arriba (donde está la hora y la batería) ---
+    final panelMobile = AppPlatform.isMobileTargetPlatform(
+      Theme.of(context).platform,
+    );
+    final panelSize = MediaQuery.sizeOf(context);
+    final panelPortraitPhone = panelMobile &&
+        panelSize.height >= panelSize.width &&
+        panelSize.width <= 480;
+    final statusBarInset = panelMobile ? MediaQuery.paddingOf(context).top : 0.0;
+    // Portada animada de Apple Music: si la canción la tiene, va a pantalla
+    // completa detrás del reproductor. Si no, queda la portada cuadrada.
+    final appleFullscreenUrl =
+        useAppleArtwork && panelPortraitPhone && !ghostVideoMode
+        ? canvasUrl
+        : null;
+    final squareCanvasUrl = appleFullscreenUrl == null ? canvasUrl : null;
+    final clipBehind = clipUrl != null && !ghostVideoMode;
+    final videoBehind = clipBehind || appleFullscreenUrl != null;
+    final layoutDrawsOwnBackground =
+        panelSize.width <= panelSize.height &&
+        (widget.style == PlayerStyle.aether ||
+            widget.style.isFlowLayout ||
+            spotifyLook);
+    // El fondo borroso lo pinta el reproductor completo (también detrás de
+    // la hora) en vez de cada diseño.
+    final panelOwnsBackground = statusBarInset > 0 &&
+        widget.drawBackground &&
+        !ghostTheme.isActive &&
+        !widget.style.hasStyleLayer &&
+        !layoutDrawsOwnBackground;
 
     final panel = LayoutBuilder(
       builder: (context, outer) {
@@ -717,26 +755,16 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
-                          if (clipUrl != null && !ghostVideoMode)
-                            Positioned.fill(
-                              child: GhostFullscreenVideoBackground(
-                                url: clipUrl,
-                                isPlaying:
-                                    snapshot.status == PlayerStatus.playing,
-                                mode: GhostClipMode.canvas,
-                              ),
-                            ),
                           Positioned.fill(
                             child: _GhostImmersiveChrome(
                               // Con video a pantalla completa detrás, tocar la
                               // pantalla esconde los controles y deja el video.
-                              enabled: clipUrl != null &&
-                                  !ghostVideoMode &&
+                              enabled: videoBehind &&
                                   !widget.style.isFlowLayout,
                               child: widget.style == PlayerStyle.aether &&
                             !mobileLandscape
                         ? GhostAetherPlayerLayout(
-                            videoBehind: clipUrl != null && !ghostVideoMode,
+                            videoBehind: videoBehind,
                             snapshot: snapshot,
                             artworkSource: artworkSource,
                             artworkFallbackSource: artworkFallbackSource,
@@ -756,15 +784,15 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
                             artworkSource: artworkSource,
                             artworkFallbackSource: artworkFallbackSource,
                             visualIdentity: visualIdentity,
-                            canvasUrl: canvasUrl,
+                            canvasUrl: squareCanvasUrl,
                             videoStartOffset: videoStartOffset,
                             videoDurationHint: videoDurationHint,
                             animatedArtworkEnabled:
                                 widget.animatedArtworkEnabled ||
-                                canvasUrl != null,
+                                squareCanvasUrl != null,
                             drawBackground:
                                 widget.drawBackground && !ghostTheme.isActive,
-                            backgroundVideo: clipUrl != null && !ghostVideoMode,
+                            backgroundVideo: videoBehind,
                             trackTransitionsEnabled:
                                 widget.trackTransitionsEnabled,
                             hasTrack: hasTrack,
@@ -783,7 +811,7 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
                         // (centrado en pantallas anchas).
                         : spotifyLook && !mobileLandscape
                         ? _SpotifyPlayerLayout(
-                            drawBackground: !ghostTheme.isActive && clipUrl == null,
+                            drawBackground: !ghostTheme.isActive && !videoBehind,
                             snapshot: snapshot,
                             artworkSource: artworkSource,
                             artworkFallbackSource: artworkFallbackSource,
@@ -809,10 +837,10 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
                             artworkStyle: widget.artworkStyle,
                             animatedArtworkEnabled:
                                 widget.animatedArtworkEnabled,
-                            canvasUrl: canvasUrl,
+                            canvasUrl: squareCanvasUrl,
                             videoStartOffset: videoStartOffset,
                             videoDurationHint: videoDurationHint,
-                            drawBackground: widget.drawBackground && !ghostTheme.isActive && !widget.style.hasStyleLayer && clipUrl == null,
+                            drawBackground: widget.drawBackground && !ghostTheme.isActive && !widget.style.hasStyleLayer && !videoBehind && !panelOwnsBackground,
                             hasTrack: hasTrack,
                             isFavorite: isFavorite,
                             savedTrackId: savedTrackId,
@@ -838,11 +866,11 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
                             artworkStyle: widget.artworkStyle,
                             animatedArtworkEnabled:
                                 widget.animatedArtworkEnabled,
-                            canvasUrl: canvasUrl,
+                            canvasUrl: squareCanvasUrl,
                             autoFitInsetArtwork: autoFitInsetArtwork,
                             videoStartOffset: videoStartOffset,
                             videoDurationHint: videoDurationHint,
-                            drawBackground: widget.drawBackground && !ghostTheme.isActive && !widget.style.hasStyleLayer && clipUrl == null,
+                            drawBackground: widget.drawBackground && !ghostTheme.isActive && !widget.style.hasStyleLayer && !videoBehind && !panelOwnsBackground,
                             hasTrack: hasTrack,
                             isFavorite: isFavorite,
                             savedTrackId: savedTrackId,
@@ -859,7 +887,7 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
                           )
                         : Stack(
                             children: [
-                              if (widget.drawBackground && !ghostTheme.isActive && !widget.style.hasStyleLayer && clipUrl == null) ...[
+                              if (widget.drawBackground && !ghostTheme.isActive && !widget.style.hasStyleLayer && !videoBehind && !panelOwnsBackground) ...[
                                 _BlurredPlayerBackground(
                                   url: artworkSource,
                                   fallbackUrl: artworkFallbackSource,
@@ -895,7 +923,7 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
                                         widget.trackTransitionsEnabled,
                                     animatedArtworkEnabled:
                                         widget.animatedArtworkEnabled,
-                                    canvasUrl: canvasUrl,
+                                    canvasUrl: squareCanvasUrl,
                                     autoFitInsetArtwork: autoFitInsetArtwork,
                                     videoStartOffset: videoStartOffset,
                                     videoDurationHint: videoDurationHint,
@@ -1136,7 +1164,7 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
                                                         fullBleedArtwork,
                                                     animatedArtworkEnabled: widget
                                                         .animatedArtworkEnabled,
-                                                    canvasUrl: canvasUrl,
+                                                    canvasUrl: squareCanvasUrl,
                                                     videoStartOffset:
                                                         videoStartOffset,
                                                     videoDurationHint:
@@ -1373,7 +1401,7 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
                           ),
                           if (!ghostVideoMode)
                             Positioned(
-                              top: MediaQuery.paddingOf(context).top + 64,
+                              top: 64,
                               right: 16,
                               // Se esconde al tocar la pantalla (solo video)
                               // y cuando la letra está abierta.
@@ -1406,7 +1434,7 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
                             // tienen; ahí la velocidad va en su encabezado).
                             if (!ghostVideoMode && !layoutHasOwnCloseButton)
                               Positioned(
-                                top: MediaQuery.paddingOf(context).top + 64,
+                                top: 64,
                                 left: 16,
                                 child: _GhostOverlayVisibility(
                                   child: Row(
@@ -1497,9 +1525,75 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
       localPathFor: visualCache.coverPathFor,
       allowNetworkPreviews: visualActive,
       useMiniArtworkPreview: visualActive,
-      child: panel,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          // Fondos que llegan hasta arriba (detrás de la hora y la batería).
+          if (panelOwnsBackground && !videoBehind) ...[
+            _BlurredPlayerBackground(
+              url: artworkSource,
+              fallbackUrl: artworkFallbackSource,
+            ),
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: playerPlaybackOverlayColors(context),
+                    stops: const [0, 0.38, 0.72, 1],
+                  ),
+                ),
+              ),
+            ),
+          ] else if (statusBarInset > 0 &&
+              !videoBehind &&
+              widget.drawBackground &&
+              !ghostTheme.isActive)
+            // Diseños con fondo propio: solo se rellena la franja de arriba.
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: statusBarInset + 1,
+              child: _StatusBarArtworkStrip(
+                url: artworkSource,
+                fallbackUrl: artworkFallbackSource,
+              ),
+            ),
+          if (clipBehind && clipUrl != null)
+            Positioned.fill(
+              child: GhostFullscreenVideoBackground(
+                url: clipUrl,
+                isPlaying: snapshot.status == PlayerStatus.playing,
+                mode: GhostClipMode.canvas,
+              ),
+            ),
+          if (appleFullscreenUrl != null)
+            Positioned.fill(
+              child: _AppleArtworkFullscreenBackground(
+                url: appleFullscreenUrl,
+                artworkSource: artworkSource,
+                artworkFallbackSource: artworkFallbackSource,
+                identity: visualIdentity,
+                isPlaying: snapshot.status == PlayerStatus.playing,
+                startOffset: videoStartOffset,
+                durationHint: videoDurationHint,
+              ),
+            ),
+          Padding(
+            padding: EdgeInsets.only(top: statusBarInset),
+            child: MediaQuery.removePadding(
+              context: context,
+              removeTop: true,
+              child: panel,
+            ),
+          ),
+        ],
+      ),
     );
   }
+
 
   Future<void> _openMobilePlaybackQueue(BuildContext context) async {
     _hideKeyboard();
@@ -1710,6 +1804,124 @@ double _expandedArtworkHeroHeight(BoxConstraints constraints) {
   // too much of the image beneath the title and makes it look duplicated.
   final blurredTail = (width * 0.32).clamp(106.0, 138.0).toDouble();
   return math.min(width + blurredTail, constraints.maxHeight + upwardBleed);
+}
+
+/// Portada animada de Apple Music a pantalla completa detrás del
+/// reproductor. Mientras el video carga se ve el fondo borroso de la
+/// carátula; cuando ya se ve, la portada cuadrada se esconde.
+class _AppleArtworkFullscreenBackground extends StatefulWidget {
+  const _AppleArtworkFullscreenBackground({
+    required this.url,
+    required this.artworkSource,
+    required this.artworkFallbackSource,
+    required this.identity,
+    required this.isPlaying,
+    required this.startOffset,
+    required this.durationHint,
+  });
+
+  final Uri url;
+  final String? artworkSource;
+  final String? artworkFallbackSource;
+  final String identity;
+  final bool isPlaying;
+  final Duration startOffset;
+  final Duration durationHint;
+
+  @override
+  State<_AppleArtworkFullscreenBackground> createState() =>
+      _AppleArtworkFullscreenBackgroundState();
+}
+
+class _AppleArtworkFullscreenBackgroundState
+    extends State<_AppleArtworkFullscreenBackground> {
+  void _onShowing(bool showing) {
+    if (!mounted && showing) return;
+    if (ghostCanvasShowing.value != showing) {
+      ghostCanvasShowing.value = showing;
+    }
+  }
+
+  @override
+  void dispose() {
+    if (ghostCanvasShowing.value) {
+      scheduleMicrotask(() => ghostCanvasShowing.value = false);
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        _BlurredPlayerBackground(
+          url: widget.artworkSource,
+          fallbackUrl: widget.artworkFallbackSource,
+        ),
+        const Positioned.fill(child: ColoredBox(color: Color(0x66000000))),
+        SpotifyCanvasVideo(
+          key: ValueKey('apple-fullscreen-${widget.url}'),
+          url: widget.url,
+          isPlaying: widget.isPlaying,
+          identity: widget.identity,
+          startOffset: widget.startOffset,
+          durationHint: widget.durationHint,
+          onShowingChanged: _onShowing,
+        ),
+        // Oscurece arriba y abajo para que se lean los textos y botones.
+        const IgnorePointer(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Color(0x99000000),
+                  Color(0x11000000),
+                  Color(0x33000000),
+                  Color(0xDD000000),
+                ],
+                stops: [0, 0.22, 0.55, 1],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Franja detrás de la hora y la batería para los diseños que pintan su
+/// propio fondo: la carátula diminuta ampliada (se ve borrosa, sin costo).
+class _StatusBarArtworkStrip extends StatelessWidget {
+  const _StatusBarArtworkStrip({required this.url, required this.fallbackUrl});
+
+  final String? url;
+  final String? fallbackUrl;
+
+  @override
+  Widget build(BuildContext context) {
+    final source = url?.trim();
+    return IgnorePointer(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (source == null || source.isEmpty)
+            const _FallbackBackground()
+          else
+            SourceImage(
+              source: source,
+              fallbackSource: fallbackUrl,
+              fit: BoxFit.cover,
+              cacheWidth: 24,
+              fallback: const _FallbackBackground(),
+            ),
+          const ColoredBox(color: Color(0x8C000000)),
+        ],
+      ),
+    );
+  }
 }
 
 class _BlurredPlayerBackground extends StatelessWidget {
@@ -5329,9 +5541,9 @@ Future<void> _shareTrack({
   ];
   var link = '';
   try {
-    link = const GhostTrackLinkCodec().shareUriForTrack(track).toString();
+    link = const GhostTrackLinkCodec().shareUriOrSearch(track).toString();
   } on Object {
-    link = track.url;
+    link = const GhostTrackLinkCodec().searchUriForTrack(track).toString();
   }
   if (context.mounted) {
     await showGhostShareSheet(
@@ -6154,6 +6366,11 @@ class _PlayerMenu extends ConsumerWidget {
                         snapshot.isRemote && snapshot.sourceUrl != null,
                     canCancelDownload: canCancelDownload,
                     isFavorite: isFavorite,
+                    isDisliked: GhostDislikes.instance.isDisliked(
+                      id: snapshot.trackId,
+                      title: snapshot.title,
+                      artist: snapshot.artist,
+                    ),
                   ),
                 );
                 // Keep the original player context: the menu has already closed
@@ -6195,6 +6412,51 @@ class _PlayerMenu extends ConsumerWidget {
                         strings: strings,
                       ),
                     );
+                    return;
+                  case 'credits':
+                    unawaited(
+                      showGhostCredits(
+                        actionContext,
+                        title: snapshot.title ?? '',
+                        artist: snapshot.artist ?? '',
+                        album: snapshot.album,
+                      ),
+                    );
+                    return;
+                  case 'qr':
+                    if (shareTrack != null) {
+                      unawaited(showGhostTrackQr(actionContext, shareTrack));
+                    }
+                    return;
+                  case 'dislike':
+                    final messenger = ScaffoldMessenger.maybeOf(actionContext);
+                    final nowDisliked = await GhostDislikes.instance.toggle(
+                      id: snapshot.trackId,
+                      title: snapshot.title,
+                      artist: snapshot.artist,
+                    );
+                    messenger
+                      ?..hideCurrentSnackBar()
+                      ..showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            nowDisliked
+                                ? strings.choose(
+                                    'No me gusta: GhostMusic se la va a saltar.',
+                                    'Disliked: GhostMusic will skip it.',
+                                  )
+                                : strings.choose(
+                                    'Ya puede volver a sonar.',
+                                    'It can play again.',
+                                  ),
+                          ),
+                        ),
+                      );
+                    if (nowDisliked) {
+                      unawaited(
+                        ref.read(playerControllerProvider.notifier).playNext(),
+                      );
+                    }
                     return;
                   case 'artist':
                     onOpenArtist?.call();
@@ -6260,81 +6522,20 @@ class _PlayerMenu extends ConsumerWidget {
     if (currentTrackId == null || currentTrackId.trim().isEmpty) {
       return;
     }
-
-    final playlists = (await ref.read(
-      playlistsControllerProvider.future,
-    )).where((playlist) => !playlist.isFavorites).toList(growable: false);
-    if (!context.mounted) {
-      return;
-    }
-    if (playlists.isEmpty) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(strings.createPlaylistFirst)));
-      return;
-    }
-
-    final localTracks = await ref
-        .read(libraryRepositoryProvider)
-        .getLocalTracks();
-    final catalogPlaylists = await ref.read(catalogPlaylistsProvider.future);
-    if (!context.mounted) {
-      return;
-    }
-
-    final playlistId = await showAppDialog<String>(
-      context: context,
-      builder: (context) {
-        return PlaylistPickerDialog(
-          title: strings.choosePlaylist,
-          playlists: playlists,
-          tracks: localTracks,
-          catalogPlaylists: catalogPlaylists,
-        );
-      },
-    );
-    if (playlistId == null || !context.mounted) {
-      return;
-    }
-
+    // Se pueden elegir varias playlists a la vez (o crear una nueva).
     if (snapshot.isRemote) {
       final sourceUrl = snapshot.sourceUrl;
       if (sourceUrl == null || sourceUrl.trim().isEmpty) {
         return;
       }
-      try {
-        final added = await ref
-            .read(playlistsControllerProvider.notifier)
-            .addRemoteTrackToPlaylist(
-              playlistId,
-              _trackInfoFromSnapshot(sourceUrl, ref),
-            );
-        if (added == null) {
-          return;
-        }
-      } catch (error) {
-        if (!context.mounted) {
-          return;
-        }
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text(error.toString())));
-        return;
-      }
-      if (!context.mounted) {
-        return;
-      }
+      await ghostAddToPlaylists(
+        context,
+        ref,
+        remote: _trackInfoFromSnapshot(sourceUrl, ref),
+      );
     } else {
-      await ref
-          .read(playlistsControllerProvider.notifier)
-          .addTrackToPlaylist(playlistId, currentTrackId);
+      await ghostAddToPlaylists(context, ref, localTrackId: currentTrackId);
     }
-    if (!context.mounted) {
-      return;
-    }
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(strings.songAddedToPlaylist)));
   }
 
   TrackInfo _trackInfoFromSnapshot(String sourceUrl, WidgetRef ref) {
@@ -6365,8 +6566,10 @@ class _PlayerOptionsMenu extends StatelessWidget {
     required this.canDownload,
     required this.canCancelDownload,
     required this.isFavorite,
+    this.isDisliked = false,
   });
 
+  final bool isDisliked;
   final AppStrings strings;
   final bool canShare;
   final bool canOpenArtist;
@@ -6498,6 +6701,29 @@ class _PlayerOptionsMenu extends StatelessWidget {
                   ? strings.removeFromFavorites
                   : strings.addToFavorites,
               color: isFavorite ? Theme.of(context).colorScheme.primary : null,
+            ),
+            action(
+              key: 'player-menu-credits',
+              value: 'credits',
+              icon: Icons.badge_outlined,
+              label: strings.choose('Ver créditos', 'Show credits'),
+            ),
+            action(
+              key: 'player-menu-qr',
+              value: 'qr',
+              icon: Icons.qr_code_2_rounded,
+              label: strings.choose('Código QR de la canción', 'Song QR code'),
+              enabled: canShare,
+            ),
+            action(
+              key: 'player-menu-dislike',
+              value: 'dislike',
+              icon: isDisliked
+                  ? Icons.thumb_down_rounded
+                  : Icons.thumb_down_outlined,
+              label: isDisliked
+                  ? strings.choose('Ya no me disgusta', 'Remove dislike')
+                  : strings.choose('No me gusta (saltar)', 'Dislike (skip)'),
             ),
           ],
         ),

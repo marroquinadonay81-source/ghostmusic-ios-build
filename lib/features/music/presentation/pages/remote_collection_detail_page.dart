@@ -209,6 +209,10 @@ class _RemoteCollectionDetailPageState
                   onAddToPlaylist: visibleTracks.isEmpty
                       ? null
                       : () => _addToPlaylist(visibleTracks, resolvedTitle),
+                  downloadingAll: _downloadingAll,
+                  onDownloadAll: visibleTracks.isEmpty
+                      ? null
+                      : () => _downloadAll(visibleTracks),
                 ),
               ),
               switch (tracksState) {
@@ -326,6 +330,42 @@ class _RemoteCollectionDetailPageState
     );
   }
 
+  bool _downloadingAll = false;
+
+  /// Descarga todo el álbum / playlist de una vez (las que ya están
+  /// descargadas se saltan solas).
+  Future<void> _downloadAll(List<TrackInfo> tracks) async {
+    if (_downloadingAll || tracks.isEmpty) return;
+    final strings = ref.read(appStringsProvider);
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _downloadingAll = true);
+    try {
+      final queued = await ref
+          .read(downloadControllerProvider.notifier)
+          .downloadTracks(tracks);
+      if (!mounted) return;
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              queued == 0
+                  ? strings.noPendingPlaylistDownloads
+                  : strings.songsQueuedForDownload(queued),
+            ),
+          ),
+        );
+    } catch (error) {
+      debugPrint('Could not download the whole collection: $error');
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text(strings.bulkDownloadFailed)),
+      );
+    } finally {
+      if (mounted) setState(() => _downloadingAll = false);
+    }
+  }
+
   Future<void> _addToPlaylist(List<TrackInfo> tracks, String title) async {
     if (_addingToPlaylist) return;
     setState(() => _addingToPlaylist = true);
@@ -429,7 +469,13 @@ class _CollectionHeader extends StatelessWidget {
     required this.onAddToPlaylist,
     this.addingToPlaylist = false,
     this.songCountLabel,
+    this.onDownloadAll,
+    this.downloadingAll = false,
   });
+
+  /// Descargar todo el álbum.
+  final VoidCallback? onDownloadAll;
+  final bool downloadingAll;
 
   final String title;
   final String subtitle;
@@ -544,6 +590,21 @@ class _CollectionHeader extends StatelessWidget {
                     ),
                     icon: const Icon(Icons.playlist_add_rounded),
                     label: Text(addToPlaylistLabel),
+                  ),
+                if (onDownloadAll != null)
+                  FilledButton.tonalIcon(
+                    key: const ValueKey('remote-collection-download-all'),
+                    onPressed: downloadingAll ? null : onDownloadAll,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 48),
+                    ),
+                    icon: downloadingAll
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.download_for_offline_rounded),
+                    label: const Text('Descargar todo'),
                   ),
               ],
             ),

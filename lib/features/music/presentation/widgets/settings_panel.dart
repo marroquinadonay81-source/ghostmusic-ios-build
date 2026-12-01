@@ -1981,8 +1981,9 @@ class _AboutApplicationSettings extends StatelessWidget {
           icon: Icons.verified_rounded,
           title: strings.versionLabel,
           subtitle: AppConstants.appVersion,
-          // GhostMusic no busca actualizaciones en el repositorio original.
-          onTap: null,
+          // Toca para buscar una versión nueva en GitHub (cuando el repo esté
+          // configurado en AppConstants.githubRepository).
+          onTap: AppConstants.githubRepository.isEmpty ? null : onVersion,
           trailing: checkingForUpdates
               ? const SizedBox.square(
                   key: ValueKey('settings-version-check-progress'),

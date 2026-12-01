@@ -149,6 +149,24 @@ class JustAudioPlayerService
             if (!identical(player, _player)) {
               return;
             }
+            if (_crossfadeRamp != null) {
+              // iPhone: en el crossfade la canción que se va a veces "se
+              // regresa" unos segundos al final (vuelve a cargar el último
+              // pedazo) y se oye repetida. Si su posición retrocede, se corta
+              // ya y queda solo la canción nueva.
+              final last = _crossfadeOutgoingLastPosition;
+              if (last != null &&
+                  position + const Duration(milliseconds: 900) < last) {
+                _crossfadeOutgoingLastPosition = null;
+                unawaited(_promotePreparedCrossfadeImmediately());
+                return;
+              }
+              if (last == null || position > last) {
+                _crossfadeOutgoingLastPosition = position;
+              }
+            } else {
+              _crossfadeOutgoingLastPosition = null;
+            }
             if (_crossfadeRamp != null && !_primaryStillRepresentsSnapshot) {
               return;
             }
@@ -543,6 +561,10 @@ class JustAudioPlayerService
   final Map<AudioPlayer, int> _crossfadePlayLeases = <AudioPlayer, int>{};
   int _nextCrossfadePlayLease = 0;
   double _crossfadePrimaryGain = 1;
+
+  /// Última posición de la canción que se va durante el crossfade (para
+  /// notar si retrocede).
+  Duration? _crossfadeOutgoingLastPosition;
   double _crossfadeIncomingGain = 0;
   Future<void> _crossfadeVolumeWriteTail = Future<void>.value();
   final Set<Future<void>> _crossfadeRetirements = <Future<void>>{};

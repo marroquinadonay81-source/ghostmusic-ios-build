@@ -70,8 +70,13 @@ class SpotifyCanvasVideo extends StatefulWidget {
     this.durationHint = Duration.zero,
     this.autoFitInsetArtwork = false,
     this.coverPath,
+    this.onShowingChanged,
     super.key,
   });
+
+  /// Avisa cuando el video ya se ve (true) o se dejó de ver (false). Lo usa
+  /// la portada animada a pantalla completa para esconder la portada normal.
+  final ValueChanged<bool>? onShowingChanged;
 
   final Uri url;
   final bool isPlaying;
@@ -122,6 +127,38 @@ class _SpotifyCanvasVideoState extends State<SpotifyCanvasVideo>
   bool _insetFitResolved = true;
   double _insetZoom = 1;
   final Stopwatch _startupTimer = Stopwatch();
+  bool _reportedShowing = false;
+  Timer? _hideReportTimer;
+
+  void _reportShowing(bool showing, {bool immediate = false}) {
+    final callback = widget.onShowingChanged;
+    if (callback == null) return;
+    if (showing) {
+      _hideReportTimer?.cancel();
+      _hideReportTimer = null;
+      if (_reportedShowing) return;
+      _reportedShowing = true;
+      // Fuera del build para no redibujar otros widgets a mitad.
+      scheduleMicrotask(() => callback(true));
+      return;
+    }
+    if (!_reportedShowing) return;
+    if (immediate) {
+      _hideReportTimer?.cancel();
+      _hideReportTimer = null;
+      _reportedShowing = false;
+      scheduleMicrotask(() => callback(false));
+      return;
+    }
+    // Al dar la vuelta el video se apaga un instante: solo se avisa si
+    // sigue sin verse un rato (así la portada no parpadea).
+    _hideReportTimer ??= Timer(const Duration(milliseconds: 900), () {
+      _hideReportTimer = null;
+      if (!_reportedShowing) return;
+      _reportedShowing = false;
+      callback(false);
+    });
+  }
 
   @override
   void initState() {
@@ -785,6 +822,8 @@ class _SpotifyCanvasVideoState extends State<SpotifyCanvasVideo>
 
   @override
   void dispose() {
+    _reportShowing(false, immediate: true);
+    _hideReportTimer?.cancel();
     _generation++;
     _loopFrameFadeTimer?.cancel();
     _loopFrameReleaseTimer?.cancel();
@@ -801,6 +840,11 @@ class _SpotifyCanvasVideoState extends State<SpotifyCanvasVideo>
   Widget build(BuildContext context) {
     final controller = _controller;
     final size = controller?.value.size ?? Size.zero;
+    _reportShowing(
+      controller != null &&
+          !size.isEmpty &&
+          (_ready || _loopFrame != null),
+    );
     final zoom = effectivePortraitArtworkZoom(size, _insetZoom);
     final frames = Stack(
       fit: StackFit.expand,

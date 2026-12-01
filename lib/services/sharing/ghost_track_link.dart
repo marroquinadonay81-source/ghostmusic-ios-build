@@ -87,6 +87,25 @@ class GhostTrackLinkCodec {
     return hasYouTubeMusicSource ? link.youtubeMusicUri : link.youtubeUri;
   }
 
+  /// Siempre devuelve un enlace para compartir: el de la canción si tiene
+  /// id de YouTube, y si no (HiFi, JioSaavn, archivos propios) una búsqueda
+  /// de YouTube Music con el título y el artista, que abre en cualquier
+  /// teléfono.
+  Uri shareUriOrSearch(TrackInfo track) {
+    if (tryFromTrack(track) != null) return shareUriForTrack(track);
+    return searchUriForTrack(track);
+  }
+
+  Uri searchUriForTrack(TrackInfo track) {
+    final query = [
+      track.title.trim(),
+      track.artist.trim(),
+    ].where((part) => part.isNotEmpty).join(' ');
+    return Uri.https('music.youtube.com', '/search', <String, String>{
+      'q': query,
+    });
+  }
+
   String? extractVideoId(String candidate) {
     final normalized = candidate.trim();
     if (_videoIdPattern.hasMatch(normalized)) {

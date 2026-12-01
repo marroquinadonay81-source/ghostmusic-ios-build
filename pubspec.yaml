@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.6.11+171
+version: 1.6.16+176
 
 environment:
   sdk: ^3.12.0
@@ -87,6 +87,9 @@ dependencies:
   # flutter_inappwebview Android plugin is not yet compatible with AGP 9.
   flutter_secure_storage: 10.0.0
   share_plus: ^13.3.0
+  # Códigos QR con el fantasmita y la cámara para escanearlos.
+  qr_flutter: ^4.1.0
+  mobile_scanner: ^7.0.1
   # Ghost AI: voz (reconocimiento y lectura en voz alta).
   speech_to_text: '>=7.0.0 <8.0.0'
   flutter_tts: '>=4.0.0 <5.0.0'

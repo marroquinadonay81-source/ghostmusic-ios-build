@@ -57,7 +57,10 @@ class SharePlusTrackShareService implements TrackShareService {
   final TrackShareGateway gateway;
 
   @override
-  bool canShare(TrackInfo track) => codec.tryFromTrack(track) != null;
+  // Toda canción con nombre se puede compartir (si no tiene enlace de
+  // YouTube se manda una búsqueda con el título y el artista).
+  bool canShare(TrackInfo track) =>
+      codec.tryFromTrack(track) != null || track.title.trim().isNotEmpty;
 
   @override
   Future<void> shareTrack(
@@ -67,7 +70,7 @@ class SharePlusTrackShareService implements TrackShareService {
     String? subject,
     Rect? sharePositionOrigin,
   }) {
-    final shareUri = codec.shareUriForTrack(track);
+    final shareUri = codec.shareUriOrSearch(track);
     final normalizedMessage = message.trim();
     final text = <String>[
       if (normalizedMessage.isNotEmpty) normalizedMessage,

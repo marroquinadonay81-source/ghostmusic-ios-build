@@ -8,7 +8,9 @@ import 'package:path/path.dart' as p;
 
 import '../../../../core/platform/app_platform.dart';
 import '../../../personalize/ghost_home_hero.dart';
+import '../../../sound/ghost_blend.dart';
 import '../../../sound/ghost_license.dart';
+import '../../../sound/ghost_qr.dart';
 import '../../../sound/ghost_sound_widgets.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_dialog.dart';
@@ -42,6 +44,8 @@ import 'playlist_artwork.dart';
 import 'playlist_artwork_mosaic.dart';
 import 'playlist_picker_dialog.dart';
 import 'playlist_track_subtitle.dart';
+import 'pinned_playlists.dart';
+import 'queue_actions.dart';
 import 'scrolled_under_tab_frame.dart';
 import 'source_image.dart';
 import 'track_play_button.dart';
@@ -49,6 +53,8 @@ import 'track_play_button.dart';
 enum _LibraryRouteType { root, downloads, live, playlist }
 
 enum _TrackMenuAction {
+  playNext,
+  addToQueue,
   download,
   renameTrack,
   addToPlaylist,
@@ -60,6 +66,8 @@ enum _TrackMenuAction {
 enum _TrackSelectionAction { addToPlaylist, download, remove }
 
 enum _PlaylistMenuAction {
+  togglePin,
+  shareQr,
   searchSongs,
   downloadAll,
   cancelDownloads,
@@ -1233,6 +1241,9 @@ class _LibraryRootView extends StatelessWidget {
         ],
         const SliverToBoxAdapter(child: SizedBox(height: 8)),
         const SliverToBoxAdapter(child: _CloudSyncedSongsEntry()),
+        const SliverToBoxAdapter(child: SizedBox(height: 12)),
+        // Blend con un amigo y escanear códigos QR de GhostMusic.
+        const SliverToBoxAdapter(child: _LibraryQuickActions()),
         const SliverToBoxAdapter(child: SizedBox(height: 28)),
         SliverToBoxAdapter(
           child: Padding(
@@ -1285,6 +1296,47 @@ class _LibraryRootView extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _LibraryQuickActions extends ConsumerWidget {
+  const _LibraryQuickActions();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final strings = ref.watch(appStringsProvider);
+    final style = FilledButton.styleFrom(
+      shape: const StadiumBorder(),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: FilledButton.tonalIcon(
+              key: const ValueKey('library-blend-button'),
+              style: style,
+              onPressed: () => unawaited(showGhostBlend(context)),
+              icon: const Icon(Icons.join_inner_rounded),
+              label: Text(strings.choose('Blend', 'Blend')),
+            ),
+          ),
+          if (ghostQrScannerAvailable) ...[
+            const SizedBox(width: 10),
+            Expanded(
+              child: FilledButton.tonalIcon(
+                key: const ValueKey('library-scan-qr-button'),
+                style: style,
+                onPressed: () => unawaited(scanAndOpenGhostQr(context, ref)),
+                icon: const Icon(Icons.qr_code_scanner_rounded),
+                label: Text(strings.choose('Escanear QR', 'Scan QR')),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -1897,6 +1949,134 @@ TrackInfo? _remoteTrackInfoForLocal(LocalTrack track) {
   );
 }
 
+const _favoritesFilterAll = 'all';
+
+final _favoritesSmartFilterProvider =
+    NotifierProvider<_FavoritesSmartFilterNotifier, String>(
+      _FavoritesSmartFilterNotifier.new,
+    );
+
+class _FavoritesSmartFilterNotifier extends Notifier<String> {
+  @override
+  String build() => _favoritesFilterAll;
+
+  void select(String value) => state = value;
+}
+
+String _primaryArtist(_CatalogDisplayItem item) {
+  final artists = item.entry.track.artists;
+  if (artists.isNotEmpty && artists.first.trim().isNotEmpty) {
+    return artists.first.trim();
+  }
+  return item.artist.split(',').first.trim();
+}
+
+List<_CatalogDisplayItem> _applyFavoritesSmartFilter(
+  List<_CatalogDisplayItem> items,
+  String filter,
+) {
+  switch (filter) {
+    case 'downloaded':
+      return items.where((item) => item.localTrack != null).toList();
+    case 'online':
+      return items.where((item) => item.localTrack == null).toList();
+    case 'recent':
+      final limit = DateTime.now().subtract(const Duration(days: 30));
+      return items.where((item) => item.entry.createdAt.isAfter(limit)).toList()
+        ..sort((a, b) => b.entry.createdAt.compareTo(a.entry.createdAt));
+    case 'old':
+      return items.toList()
+        ..sort((a, b) => a.entry.createdAt.compareTo(b.entry.createdAt));
+    case 'short':
+      return items
+          .where(
+            (item) =>
+                item.duration != null &&
+                item.duration! <= const Duration(minutes: 3, seconds: 30),
+          )
+          .toList();
+  }
+  if (filter.startsWith('artist:')) {
+    final name = filter.substring('artist:'.length).toLowerCase();
+    return items
+        .where((item) => _primaryArtist(item).toLowerCase() == name)
+        .toList();
+  }
+  return items;
+}
+
+/// Fila de filtros arriba de "Me gusta".
+class _FavoritesSmartFilters extends ConsumerWidget {
+  const _FavoritesSmartFilters({required this.items, required this.selected});
+
+  final List<_CatalogDisplayItem> items;
+  final String selected;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final strings = ref.watch(appStringsProvider);
+    final counts = <String, int>{};
+    final names = <String, String>{};
+    for (final item in items) {
+      final artist = _primaryArtist(item);
+      if (artist.isEmpty) continue;
+      final key = artist.toLowerCase();
+      counts[key] = (counts[key] ?? 0) + 1;
+      names[key] = artist;
+    }
+    final topArtists = counts.entries.where((e) => e.value >= 2).toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    final hasDownloaded = items.any((item) => item.localTrack != null);
+    final hasOnline = items.any((item) => item.localTrack == null);
+    final options = <(String, String, IconData?)>[
+      (_favoritesFilterAll, strings.choose('Todas', 'All'), null),
+      ('recent', strings.choose('Recientes', 'Recent'), Icons.schedule_rounded),
+      if (hasDownloaded && hasOnline) ...[
+        (
+          'downloaded',
+          strings.choose('Descargadas', 'Downloaded'),
+          Icons.download_done_rounded,
+        ),
+        (
+          'online',
+          strings.choose('Por internet', 'Online'),
+          Icons.cloud_outlined,
+        ),
+      ],
+      ('short', strings.choose('Cortas', 'Short'), Icons.bolt_rounded),
+      ('old', strings.choose('Las primeras', 'Oldest'), Icons.history_rounded),
+      for (final artist in topArtists.take(8))
+        ('artist:${artist.key}', names[artist.key]!, Icons.person_rounded),
+    ];
+    final notifier = ref.read(_favoritesSmartFilterProvider.notifier);
+    return SizedBox(
+      height: 52,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(14, 6, 14, 8),
+        itemCount: options.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
+        itemBuilder: (context, index) {
+          final (value, label, icon) = options[index];
+          final isSelected = selected == value;
+          return ChoiceChip(
+            key: ValueKey('favorites-filter-$value'),
+            selected: isSelected,
+            showCheckmark: false,
+            avatar: icon == null ? null : Icon(icon, size: 16),
+            label: Text(label),
+            onSelected: (_) => notifier.select(
+              isSelected && value != _favoritesFilterAll
+                  ? _favoritesFilterAll
+                  : value,
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
 class _CatalogTrackListView extends ConsumerWidget {
   const _CatalogTrackListView({
     required this.artworkSources,
@@ -1954,6 +2134,14 @@ class _CatalogTrackListView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final strings = ref.watch(appStringsProvider);
     final selectionActive = selectedEntryIds.isNotEmpty;
+    // Filtros inteligentes de "Me gusta" (descargadas, recientes, artista…).
+    final smartFilter = playlist.isFavorites
+        ? ref.watch(_favoritesSmartFilterProvider)
+        : _favoritesFilterAll;
+    final filterActive = smartFilter != _favoritesFilterAll;
+    final visibleItems = filterActive
+        ? _applyFavoritesSmartFilter(items, smartFilter)
+        : items;
     final frame = ScrolledUnderTabFrame(
       surfaceKey: const ValueKey('library-detail-header-surface'),
       pinnedFooterSurfaceKey: const ValueKey('library-filter-region-surface'),
@@ -2003,7 +2191,11 @@ class _CatalogTrackListView extends ConsumerWidget {
                 : null,
           ),
         ),
-        ...(items.isEmpty
+        if (playlist.isFavorites && items.length > 1)
+          SliverToBoxAdapter(
+            child: _FavoritesSmartFilters(items: items, selected: smartFilter),
+          ),
+        ...(visibleItems.isEmpty
             ? <Widget>[
                 SliverFillRemaining(
                   hasScrollBody: false,
@@ -2021,11 +2213,13 @@ class _CatalogTrackListView extends ConsumerWidget {
                 SliverPadding(
                   padding: EdgeInsets.only(bottom: bottomContentPadding + 12),
                   sliver:
-                      filterController.text.trim().isEmpty && !selectionActive
+                      filterController.text.trim().isEmpty &&
+                          !selectionActive &&
+                          !filterActive
                       ? SliverReorderableList(
-                          itemCount: items.length,
+                          itemCount: visibleItems.length,
                           onReorderItem: (oldIndex, newIndex) async {
-                            final reordered = items.toList();
+                            final reordered = visibleItems.toList();
                             final moved = reordered.removeAt(oldIndex);
                             reordered.insert(newIndex, moved);
                             try {
@@ -2042,7 +2236,7 @@ class _CatalogTrackListView extends ConsumerWidget {
                             }
                           },
                           itemBuilder: (context, index) {
-                            final item = items[index];
+                            final item = visibleItems[index];
                             return Padding(
                               key: ValueKey(
                                 'library-catalog-row-${item.entry.id}',
@@ -2053,7 +2247,7 @@ class _CatalogTrackListView extends ConsumerWidget {
                                   'library-catalog-entry-${item.entry.id}',
                                 ),
                                 item: item,
-                                queueItems: queueItems,
+                                queueItems: filterActive ? visibleItems : queueItems,
                                 playlist: playlist,
                                 onOpenPlayer: onOpenPlayer,
                                 selectionActive: false,
@@ -2067,25 +2261,25 @@ class _CatalogTrackListView extends ConsumerWidget {
                           },
                         )
                       : SliverList.builder(
-                          itemCount: items.length,
+                          itemCount: visibleItems.length,
                           itemBuilder: (context, index) => Padding(
                             padding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
                             child: _CatalogTrackTile(
                               key: ValueKey(
-                                'library-catalog-entry-${items[index].entry.id}',
+                                'library-catalog-entry-${visibleItems[index].entry.id}',
                               ),
-                              item: items[index],
-                              queueItems: queueItems,
+                              item: visibleItems[index],
+                              queueItems: filterActive ? visibleItems : queueItems,
                               playlist: playlist,
                               onOpenPlayer: onOpenPlayer,
                               selectionActive: selectionActive,
                               selected: selectedEntryIds.contains(
-                                items[index].entry.id,
+                                visibleItems[index].entry.id,
                               ),
                               onLongPress: () =>
-                                  onSelectEntry(items[index].entry.id),
+                                  onSelectEntry(visibleItems[index].entry.id),
                               onSelectionTap: selectionActive
-                                  ? () => onToggleEntry(items[index].entry.id)
+                                  ? () => onToggleEntry(visibleItems[index].entry.id)
                                   : null,
                             ),
                           ),
@@ -2169,7 +2363,16 @@ class _CatalogTrackTileState extends ConsumerState<_CatalogTrackTile> {
         : _hovered
         ? Color.alphaBlend(colors.onSurface.withValues(alpha: 0.075), baseColor)
         : baseColor;
-    return MouseRegion(
+    return GhostQueueSwipe(
+      swipeKey: ValueKey('catalog-swipe-${widget.item.entry.id}'),
+      enabled: AppPlatform.isMobile &&
+          !widget.selectionActive &&
+          widget.item.isPlayable,
+      onAddToQueue: () =>
+          unawaited(_handleAction(context, _TrackMenuAction.addToQueue)),
+      onPlayNext: () =>
+          unawaited(_handleAction(context, _TrackMenuAction.playNext)),
+      child: MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: AppCardGradientBorder(
@@ -2347,6 +2550,24 @@ class _CatalogTrackTileState extends ConsumerState<_CatalogTrackTile> {
                                 );
                               }
                               if (widget.item.isPlayable) {
+                                entries.insertAll(0, [
+                                  PopupMenuItem<_TrackMenuAction>(
+                                    value: _TrackMenuAction.playNext,
+                                    child: _trackMenuItem(
+                                      context,
+                                      ghostPlayNextIcon,
+                                      ghostPlayNextLabel(strings),
+                                    ),
+                                  ),
+                                  PopupMenuItem<_TrackMenuAction>(
+                                    value: _TrackMenuAction.addToQueue,
+                                    child: _trackMenuItem(
+                                      context,
+                                      ghostAddToQueueIcon,
+                                      ghostAddToQueueLabel(strings),
+                                    ),
+                                  ),
+                                ]);
                                 entries.add(
                                   PopupMenuItem<_TrackMenuAction>(
                                     value: _TrackMenuAction.addToPlaylist,
@@ -2384,6 +2605,7 @@ class _CatalogTrackTileState extends ConsumerState<_CatalogTrackTile> {
           ),
         ),
       ),
+    ),
     );
   }
 
@@ -2453,6 +2675,19 @@ class _CatalogTrackTileState extends ConsumerState<_CatalogTrackTile> {
   ) async {
     final controller = ref.read(playlistsControllerProvider.notifier);
     switch (action) {
+      case _TrackMenuAction.playNext:
+      case _TrackMenuAction.addToQueue:
+        final remote = widget.item.playback?.remoteTrack;
+        final local = widget.item.localTrack;
+        await ghostEnqueue(
+          context,
+          ref,
+          remote: remote != null ? [remote] : const <TrackInfo>[],
+          local: remote == null && local != null
+              ? [local]
+              : const <LocalTrack>[],
+          playNext: action == _TrackMenuAction.playNext,
+        );
       case _TrackMenuAction.download:
         final remote = widget.item.playback?.remoteTrack;
         if (remote == null) return;
@@ -2478,26 +2713,15 @@ class _CatalogTrackTileState extends ConsumerState<_CatalogTrackTile> {
           );
         }
       case _TrackMenuAction.addToPlaylist:
-        final playlistId = await _pickDestinationPlaylist(
-          context,
-          ref,
-          excludePlaylistId: widget.playlist.id,
-        );
-        if (playlistId == null || !context.mounted) return;
+        // Se pueden elegir varias playlists a la vez.
         final local = widget.item.localTrack;
         final remote = widget.item.playback?.remoteTrack;
-        if (local != null) {
-          await controller.addTrackToPlaylist(playlistId, local.id);
-        } else if (remote != null) {
-          await controller.addRemoteTrackToPlaylist(playlistId, remote);
-        }
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(ref.read(appStringsProvider).songAddedToPlaylist),
-            ),
-          );
-        }
+        await ghostAddToPlaylists(
+          context,
+          ref,
+          remote: local == null ? remote : null,
+          localTrackId: local?.id,
+        );
       case _TrackMenuAction.removeFromPlaylist:
         await controller.removeCatalogEntry(
           widget.playlist.id,
@@ -3106,6 +3330,9 @@ class _PlaylistMenu extends ConsumerWidget {
       ),
     );
     final canCancelDownloads = hasPendingDownloads || preparingDownloads;
+    final pinned = ref.watch(
+      pinnedPlaylistsProvider.select((ids) => ids.contains(playlist.id)),
+    );
     final buttonSize = AppPlatform.isMobile ? 48.0 : 52.0;
     final buttonWidth = AppPlatform.isMobile ? 36.0 : 40.0;
     final iconSize = AppPlatform.isMobile ? 32.0 : 24.0;
@@ -3126,6 +3353,26 @@ class _PlaylistMenu extends ConsumerWidget {
         ),
         onSelected: (action) => _handleAction(context, ref, action),
         itemBuilder: (context) => [
+          PopupMenuItem(
+            key: ValueKey('playlist-pin-${playlist.id}'),
+            value: _PlaylistMenuAction.togglePin,
+            child: _trackMenuItem(
+              context,
+              pinned ? Icons.push_pin_outlined : Icons.push_pin_rounded,
+              pinned
+                  ? strings.choose('Desfijar de la Biblioteca', 'Unpin')
+                  : strings.choose('Fijar arriba en la Biblioteca', 'Pin to top'),
+            ),
+          ),
+          PopupMenuItem(
+            key: ValueKey('playlist-qr-${playlist.id}'),
+            value: _PlaylistMenuAction.shareQr,
+            child: _trackMenuItem(
+              context,
+              Icons.qr_code_2_rounded,
+              strings.choose('Compartir con QR', 'Share with QR'),
+            ),
+          ),
           if (onSearchRequested != null)
             PopupMenuItem(
               key: ValueKey('playlist-search-${playlist.id}'),
@@ -3218,6 +3465,10 @@ class _PlaylistMenu extends ConsumerWidget {
     _PlaylistMenuAction action,
   ) async {
     switch (action) {
+      case _PlaylistMenuAction.togglePin:
+        toggleGhostPlaylistPin(context, ref, playlist.id);
+      case _PlaylistMenuAction.shareQr:
+        await showGhostPlaylistQr(context, ref, playlist);
       case _PlaylistMenuAction.searchSongs:
         onSearchRequested?.call();
       case _PlaylistMenuAction.cancelDownloads:
@@ -3754,7 +4005,32 @@ class _SectionTitle extends StatelessWidget {
   }
 }
 
-class _PlaylistList extends StatelessWidget {
+/// Fija o quita una playlist de arriba de la Biblioteca (máximo 20).
+void toggleGhostPlaylistPin(
+  BuildContext context,
+  WidgetRef ref,
+  String playlistId,
+) {
+  final strings = ref.read(appStringsProvider);
+  final notifier = ref.read(pinnedPlaylistsProvider.notifier);
+  final wasPinned = notifier.isPinned(playlistId);
+  final ok = notifier.toggle(playlistId);
+  final text = !ok
+      ? strings.choose(
+          'Ya tenés $maxPinnedPlaylists fijadas. Desfijá una primero.',
+          'You already pinned $maxPinnedPlaylists. Unpin one first.',
+        )
+      : wasPinned
+      ? strings.choose('Playlist desfijada', 'Playlist unpinned')
+      : strings.choose('Playlist fijada arriba', 'Playlist pinned');
+  ScaffoldMessenger.maybeOf(context)
+    ?..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(content: Text(text), duration: const Duration(seconds: 2)),
+    );
+}
+
+class _PlaylistList extends ConsumerWidget {
   const _PlaylistList({
     required this.artworkRotationSeed,
     required this.playlists,
@@ -3772,7 +4048,25 @@ class _PlaylistList extends StatelessWidget {
   final ValueChanged<String> onOpenPlaylist;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Las fijadas van primero (en el orden en que se fijaron).
+    final pinnedIds = ref.watch(pinnedPlaylistsProvider);
+    final pinnedOrder = <String, int>{
+      for (var i = 0; i < pinnedIds.length; i++) pinnedIds[i]: i,
+    };
+    final playlists = pinnedOrder.isEmpty
+        ? this.playlists
+        : [
+            ...this.playlists
+                .where((playlist) => pinnedOrder.containsKey(playlist.id))
+                .toList()
+              ..sort(
+                (a, b) => pinnedOrder[a.id]!.compareTo(pinnedOrder[b.id]!),
+              ),
+            ...this.playlists.where(
+              (playlist) => !pinnedOrder.containsKey(playlist.id),
+            ),
+          ];
     if (playlists.isEmpty) {
       return SliverToBoxAdapter(
         child: Padding(
@@ -3833,7 +4127,11 @@ class _PlaylistList extends StatelessWidget {
             thumbnailSources: thumbnailSources,
             subtitle: strings.songCountWithDuration(itemCount, duration),
             strings: strings,
+            pinned: pinnedOrder.containsKey(playlist.id),
             onTap: () => onOpenPlaylist(playlist.id),
+            // Mantener presionada para fijarla arriba (o quitarla).
+            onLongPress: () =>
+                toggleGhostPlaylistPin(context, ref, playlist.id),
           );
         },
       ),
@@ -3848,6 +4146,8 @@ class _PlaylistGridCard extends StatelessWidget {
     required this.subtitle,
     required this.strings,
     required this.onTap,
+    this.pinned = false,
+    this.onLongPress,
     super.key,
   });
 
@@ -3856,6 +4156,8 @@ class _PlaylistGridCard extends StatelessWidget {
   final String subtitle;
   final AppStrings strings;
   final VoidCallback onTap;
+  final bool pinned;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -3866,6 +4168,7 @@ class _PlaylistGridCard extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(20),
         onTap: onTap,
+        onLongPress: onLongPress,
         child: Padding(
           padding: const EdgeInsets.all(4),
           child: Column(
@@ -3926,6 +4229,29 @@ class _PlaylistGridCard extends StatelessWidget {
                             top: 6,
                             right: 6,
                             child: FavoriteStarBadge(iconSize: 16),
+                          ),
+                        if (pinned)
+                          Positioned(
+                            top: 6,
+                            left: 6,
+                            child: Container(
+                              padding: const EdgeInsets.all(5),
+                              decoration: BoxDecoration(
+                                color: theme.colorScheme.primary,
+                                shape: BoxShape.circle,
+                                boxShadow: const [
+                                  BoxShadow(
+                                    color: Color(0x55000000),
+                                    blurRadius: 6,
+                                  ),
+                                ],
+                              ),
+                              child: Icon(
+                                Icons.push_pin_rounded,
+                                size: 14,
+                                color: theme.colorScheme.onPrimary,
+                              ),
+                            ),
                           ),
                       ],
                     );
@@ -4398,7 +4724,16 @@ class _LocalTrackTileState extends ConsumerState<_LocalTrackTile> {
         : _hovered
         ? colors.primary
         : AppColors.cardBorderFor(context, solidInLiquidGlass: true);
-    return Semantics(
+    return GhostQueueSwipe(
+      swipeKey: ValueKey('local-swipe-${widget.mode.name}-${track.id}'),
+      enabled: AppPlatform.isMobile && !selectionActive,
+      onAddToQueue: () => unawaited(
+        ghostEnqueue(context, ref, local: [track], playNext: false),
+      ),
+      onPlayNext: () => unawaited(
+        ghostEnqueue(context, ref, local: [track], playNext: true),
+      ),
+      child: Semantics(
       selected: selectionActive ? selected : null,
       container: true,
       child: MouseRegion(
@@ -4546,6 +4881,22 @@ class _LocalTrackTileState extends ConsumerState<_LocalTrackTile> {
                               itemBuilder: (context) => switch (mode) {
                                 _TrackListMode.downloads => [
                                   PopupMenuItem(
+                                    value: _TrackMenuAction.playNext,
+                                    child: _trackMenuItem(
+                                      context,
+                                      ghostPlayNextIcon,
+                                      ghostPlayNextLabel(strings),
+                                    ),
+                                  ),
+                                  PopupMenuItem(
+                                    value: _TrackMenuAction.addToQueue,
+                                    child: _trackMenuItem(
+                                      context,
+                                      ghostAddToQueueIcon,
+                                      ghostAddToQueueLabel(strings),
+                                    ),
+                                  ),
+                                  PopupMenuItem(
                                     value: _TrackMenuAction.renameTrack,
                                     child: Row(
                                       children: [
@@ -4610,6 +4961,22 @@ class _LocalTrackTileState extends ConsumerState<_LocalTrackTile> {
                                   ),
                                 ],
                                 _TrackListMode.playlist => [
+                                  PopupMenuItem(
+                                    value: _TrackMenuAction.playNext,
+                                    child: _trackMenuItem(
+                                      context,
+                                      ghostPlayNextIcon,
+                                      ghostPlayNextLabel(strings),
+                                    ),
+                                  ),
+                                  PopupMenuItem(
+                                    value: _TrackMenuAction.addToQueue,
+                                    child: _trackMenuItem(
+                                      context,
+                                      ghostAddToQueueIcon,
+                                      ghostAddToQueueLabel(strings),
+                                    ),
+                                  ),
                                   if (remoteTrack != null)
                                     PopupMenuItem(
                                       value: _TrackMenuAction.download,
@@ -4674,6 +5041,7 @@ class _LocalTrackTileState extends ConsumerState<_LocalTrackTile> {
           ),
         ),
       ),
+    ),
     );
   }
 
@@ -4746,6 +5114,14 @@ class _LocalTrackTileState extends ConsumerState<_LocalTrackTile> {
     _TrackMenuAction action,
   ) async {
     switch (action) {
+      case _TrackMenuAction.playNext:
+      case _TrackMenuAction.addToQueue:
+        await ghostEnqueue(
+          context,
+          ref,
+          local: [track],
+          playNext: action == _TrackMenuAction.playNext,
+        );
       case _TrackMenuAction.download:
         final remote = _remoteTrackInfoForLocal(track);
         if (remote == null) return;
@@ -4837,26 +5213,9 @@ class _LocalTrackTileState extends ConsumerState<_LocalTrackTile> {
     );
   }
 
-  Future<void> _addToPlaylist(BuildContext context, WidgetRef ref) async {
-    final playlistId = await _pickDestinationPlaylist(
-      context,
-      ref,
-      excludePlaylistId: this.playlistId,
-    );
-    if (playlistId == null || !context.mounted) {
-      return;
-    }
-
-    await ref
-        .read(playlistsControllerProvider.notifier)
-        .addTrackToPlaylist(playlistId, track.id);
-    if (!context.mounted) {
-      return;
-    }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(ref.read(appStringsProvider).songAddedToPlaylist)),
-    );
-  }
+  // Se pueden elegir varias playlists a la vez.
+  Future<void> _addToPlaylist(BuildContext context, WidgetRef ref) =>
+      ghostAddToPlaylists(context, ref, localTrackId: track.id);
 
   Future<void> _deleteTrack(BuildContext context, WidgetRef ref) async {
     final confirmed = await showAppDialog<bool>(

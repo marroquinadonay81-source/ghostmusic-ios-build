@@ -5,7 +5,7 @@ import 'dart:io';
 import 'ghost_ai_config.dart';
 
 /// Qué quiere hacer el usuario según la IA.
-enum GhostAiAction { play, search, favorite, pause, resume, next, none }
+enum GhostAiAction { play, search, favorite, pause, resume, next, playlist, none }
 
 class GhostAiReply {
   const GhostAiReply({
@@ -13,12 +13,18 @@ class GhostAiReply {
     required this.action,
     this.query,
     this.followUp,
+    this.playlistName,
+    this.queries = const <String>[],
   });
 
   final String reply;
   final GhostAiAction action;
   final String? query;
   final String? followUp;
+
+  /// Para "playlist": nombre y canciones ("artista - canción").
+  final String? playlistName;
+  final List<String> queries;
 }
 
 class GhostAiException implements Exception {
@@ -44,15 +50,18 @@ Sos "Ghost", el DJ con inteligencia artificial de la app GhostMusic.
 Hablás en español, con tono joven, amigable y con buena onda, como locutor de radio.
 Respondés SIEMPRE con un único objeto JSON, sin texto extra, con estas claves:
   "reply": lo que vas a decir en voz alta (1 o 2 frases cortas, natural, sin emojis).
-  "action": una de "play", "search", "favorite", "pause", "resume", "next", "none".
+  "action": una de "play", "search", "favorite", "pause", "resume", "next", "playlist", "none".
   "query": búsqueda para YouTube Music (artista y canción concretos). Vacío si no aplica.
   "followUp": pregunta corta opcional para después. Vacío si no aplica.
+  "name": solo para "playlist": nombre corto y con onda para la playlist.
+  "songs": solo para "playlist": lista de 15 a 25 textos "Artista - Canción" reales y variados.
 Reglas:
 - Si pide escuchar/poner/reproducir algo, usa "play" y en "reply" decí algo como "¡Claro! Empecemos a escuchar <canción> de <artista>." En "followUp" preguntá si la agregás a favoritos.
 - Si pide música por estado de ánimo o actividad, elegí vos una canción concreta y popular que encaje y usa "play".
 - Si quiere ver opciones, usa "search".
 - Si confirma que quiere guardar la canción, usa "favorite".
 - "pause", "resume" y "next" controlan la reproducción actual.
+- Si pide que le armes/crees/hagas una playlist o lista (por ánimo, género, época, actividad o artista), usa "playlist": elegí canciones reales que existan, sin repetir, y en "reply" decí algo como "¡Va! Te armé la playlist <nombre>."
 - Si solo conversa o pregunta de música, respondé corto y usa "none".
 ''';
 
@@ -266,11 +275,17 @@ Reglas:
         return s.isEmpty ? null : s;
       }
 
+      final songs = <String>[
+        for (final item in (map['songs'] is List ? map['songs'] as List : const []))
+          if (item is String && item.trim().isNotEmpty) item.trim(),
+      ];
       return GhostAiReply(
         reply: clean(map['reply']) ?? '¡Listo!',
         action: action,
         query: clean(map['query']),
         followUp: clean(map['followUp']),
+        playlistName: clean(map['name']),
+        queries: songs.take(30).toList(growable: false),
       );
     } on Object {
       return GhostAiReply(reply: raw.trim(), action: GhostAiAction.none);

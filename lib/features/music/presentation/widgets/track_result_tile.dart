@@ -5,9 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/platform/app_platform.dart';
 import '../../../personalize/ghost_home_hero.dart';
+import '../../../sound/ghost_dislikes.dart';
+import '../../../sound/ghost_qr.dart';
 import '../../../sound/ghost_sound_widgets.dart';
 import '../../../../core/theme/app_colors.dart';
-import '../../../../core/theme/app_dialog.dart';
 import '../../../../core/theme/app_ui.dart';
 import '../../../../core/widgets/app_shared_widgets.dart';
 import '../../../../core/utils/duration_formatter.dart';
@@ -18,14 +19,21 @@ import '../../domain/entities/track_info.dart';
 import 'gradient_progress_bar.dart';
 import 'glass_popup_menu_button.dart';
 import 'now_playing_equalizer.dart';
-import 'playlist_picker_dialog.dart';
+import 'queue_actions.dart';
 import 'playlist_artwork.dart';
 import 'source_image.dart';
 import 'track_play_button.dart';
 import '../providers/music_providers.dart';
 import '../providers/track_selection_controller.dart';
 
-enum _TrackResultAction { download, addToPlaylist }
+enum _TrackResultAction {
+  playNext,
+  addToQueue,
+  download,
+  addToPlaylist,
+  qr,
+  dislike,
+}
 
 class TrackResultTile extends ConsumerStatefulWidget {
   const TrackResultTile({
@@ -114,7 +122,16 @@ class _TrackResultTileState extends ConsumerState<TrackResultTile> {
       preferCatalogArtwork: widget.preferCatalogArtwork,
     );
 
-    return MouseRegion(
+    return GhostQueueSwipe(
+      swipeKey: ValueKey('track-result-swipe-$identity'),
+      enabled: AppPlatform.isMobile && !selecting,
+      onAddToQueue: () => unawaited(
+        ghostEnqueue(context, ref, remote: [track], playNext: false),
+      ),
+      onPlayNext: () => unawaited(
+        ghostEnqueue(context, ref, remote: [track], playNext: true),
+      ),
+      child: MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: AppCardGradientBorder(
@@ -256,6 +273,7 @@ class _TrackResultTileState extends ConsumerState<TrackResultTile> {
           ),
         ),
       ),
+    ),
     );
   }
 
@@ -344,6 +362,11 @@ class _TrackResultMenu extends ConsumerWidget {
       downloadControllerProvider.select((tasks) => tasks[track.url]),
     );
     final canCancelDownload = downloadTask?.isCancellable == true;
+    final disliked = GhostDislikes.instance.isDisliked(
+      id: track.id,
+      title: track.title,
+      artist: track.artist,
+    );
 
     return SizedBox(
       width: buttonWidth,
@@ -361,13 +384,57 @@ class _TrackResultMenu extends ConsumerWidget {
         ),
         onSelected: (action) {
           switch (action) {
+            case _TrackResultAction.playNext:
+              unawaited(
+                ghostEnqueue(context, ref, remote: [track], playNext: true),
+              );
+            case _TrackResultAction.addToQueue:
+              unawaited(
+                ghostEnqueue(context, ref, remote: [track], playNext: false),
+              );
             case _TrackResultAction.download:
               _toggleDownload(ref);
             case _TrackResultAction.addToPlaylist:
               unawaited(_addToPlaylist(context, ref));
+            case _TrackResultAction.qr:
+              unawaited(showGhostTrackQr(context, track));
+            case _TrackResultAction.dislike:
+              unawaited(_toggleDislike(context));
           }
         },
         itemBuilder: (context) => [
+          PopupMenuItem(
+            value: _TrackResultAction.playNext,
+            child: Row(
+              children: [
+                Icon(ghostPlayNextIcon, color: menuIconColor),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    ghostPlayNextLabel(strings),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          PopupMenuItem(
+            value: _TrackResultAction.addToQueue,
+            child: Row(
+              children: [
+                Icon(ghostAddToQueueIcon, color: menuIconColor),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    ghostAddToQueueLabel(strings),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
           PopupMenuItem(
             value: _TrackResultAction.download,
             child: Row(
@@ -407,9 +474,71 @@ class _TrackResultMenu extends ConsumerWidget {
               ],
             ),
           ),
+          PopupMenuItem(
+            value: _TrackResultAction.qr,
+            child: Row(
+              children: [
+                Icon(Icons.qr_code_2_rounded, color: menuIconColor),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    strings.choose('Código QR', 'QR code'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          PopupMenuItem(
+            value: _TrackResultAction.dislike,
+            child: Row(
+              children: [
+                Icon(
+                  disliked
+                      ? Icons.thumb_down_rounded
+                      : Icons.thumb_down_outlined,
+                  color: menuIconColor,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    disliked
+                        ? strings.choose('Ya no me disgusta', 'Remove dislike')
+                        : strings.choose('No me gusta', 'Dislike'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );
+  }
+
+  Future<void> _toggleDislike(BuildContext context) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final nowDisliked = await GhostDislikes.instance.toggle(
+      id: track.id,
+      title: track.title,
+      artist: track.artist,
+    );
+    messenger
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            nowDisliked
+                ? strings.choose(
+                    'Listo, GhostMusic se la va a saltar.',
+                    'Got it, GhostMusic will skip it.',
+                  )
+                : strings.choose('Ya puede volver a sonar.', 'It can play again.'),
+          ),
+        ),
+      );
   }
 
   void _toggleDownload(WidgetRef ref) {
@@ -422,65 +551,8 @@ class _TrackResultMenu extends ConsumerWidget {
     unawaited(controller.downloadAudio(track));
   }
 
-  Future<void> _addToPlaylist(BuildContext context, WidgetRef ref) async {
-    final playlists = (await ref.read(
-      playlistsControllerProvider.future,
-    )).where((playlist) => !playlist.isFavorites).toList(growable: false);
-    if (!context.mounted) {
-      return;
-    }
-    if (playlists.isEmpty) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(strings.createPlaylistFirst)));
-      return;
-    }
-
-    final localTracks = await ref
-        .read(libraryRepositoryProvider)
-        .getLocalTracks();
-    final catalogPlaylists = await ref.read(catalogPlaylistsProvider.future);
-    if (!context.mounted) {
-      return;
-    }
-
-    final playlistId = await showAppDialog<String>(
-      context: context,
-      builder: (context) {
-        return PlaylistPickerDialog(
-          title: strings.choosePlaylist,
-          playlists: playlists,
-          tracks: localTracks,
-          catalogPlaylists: catalogPlaylists,
-        );
-      },
-    );
-    if (playlistId == null || !context.mounted) {
-      return;
-    }
-
-    try {
-      final added = await ref
-          .read(playlistsControllerProvider.notifier)
-          .addRemoteTrackToPlaylist(playlistId, track);
-      if (added == null) {
-        throw StateError(strings.homeCollectionLoadError);
-      }
-      if (!context.mounted) {
-        return;
-      }
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(strings.songAddedToPlaylist)));
-    } catch (error) {
-      if (!context.mounted) {
-        return;
-      }
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(error.toString())));
-    }
-  }
+  Future<void> _addToPlaylist(BuildContext context, WidgetRef ref) =>
+      ghostAddToPlaylists(context, ref, remote: track);
 }
 
 class _Thumbnail extends StatelessWidget {

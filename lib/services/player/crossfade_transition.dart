@@ -117,12 +117,15 @@ CrossfadeGains crossfadeGains({
     // más de 100 % y el mezclador del iPhone las recorta (se oía distorsión
     // en el cambio). Aquí las dos ganancias suman siempre 100 % y siguen una
     // curva suave (lenta al inicio y al final), así no se satura nunca.
-    final eased = normalizedProgress *
-        normalizedProgress *
-        (3 - 2 * normalizedProgress);
+    double smooth(double x) => x * x * (3 - 2 * x);
+    // La que se va termina de bajar al 65 % del cambio: así los últimos
+    // segundos de su archivo (donde el iPhone a veces repite un pedazo) ya
+    // no se oyen. La suma nunca pasa de 100 %.
+    final outgoingFade = smooth((normalizedProgress / 0.65).clamp(0, 1).toDouble());
+    final incoming = smooth(normalizedProgress);
     return CrossfadeGains(
-      outgoing: target * (1 - eased),
-      incoming: target * eased,
+      outgoing: target * (1 - outgoingFade),
+      incoming: target * incoming,
     );
   }
   // Audio volume is an amplitude multiplier, while perceived energy follows

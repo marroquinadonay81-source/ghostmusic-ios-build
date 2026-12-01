@@ -22,6 +22,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../music/domain/entities/playlist.dart';
 import '../music/domain/entities/track_info.dart';
 import '../music/presentation/providers/music_providers.dart';
+import 'ghost_blend.dart';
 
 class GhostSharedLink {
   GhostSharedLink({
@@ -512,6 +513,8 @@ class _GhostSharedPlaylistSyncState
   void _sync() {
     if (!mounted) return;
     unawaited(GhostSharedPlaylists.instance.syncAll(_container));
+    // Los Blend se actualizan como mucho cada 10 minutos.
+    unawaited(GhostBlend.instance.syncAll(_container));
   }
 
   @override

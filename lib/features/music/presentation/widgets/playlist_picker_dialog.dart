@@ -171,6 +171,157 @@ class PlaylistPickerDialog extends StatelessWidget {
   }
 }
 
+/// Elegir una o varias playlists a la vez (se marcan con un check).
+/// Devuelve la lista de ids elegidos, o null si se canceló.
+class MultiPlaylistPickerDialog extends StatefulWidget {
+  const MultiPlaylistPickerDialog({
+    required this.title,
+    required this.playlists,
+    required this.tracks,
+    required this.strings,
+    this.catalogPlaylists = const <CatalogPlaylist>[],
+    this.onCreatePlaylist,
+    super.key,
+  });
+
+  final String title;
+  final List<Playlist> playlists;
+  final List<LocalTrack> tracks;
+  final List<CatalogPlaylist> catalogPlaylists;
+  final AppStrings strings;
+
+  /// Crea una playlist nueva y devuelve su id (queda marcada).
+  final Future<Playlist?> Function()? onCreatePlaylist;
+
+  @override
+  State<MultiPlaylistPickerDialog> createState() =>
+      _MultiPlaylistPickerDialogState();
+}
+
+class _MultiPlaylistPickerDialogState extends State<MultiPlaylistPickerDialog> {
+  final Set<String> _selected = <String>{};
+  late List<Playlist> _playlists = widget.playlists
+      .where((playlist) => !playlist.isFavorites)
+      .toList();
+
+  Future<void> _create() async {
+    final create = widget.onCreatePlaylist;
+    if (create == null) return;
+    final created = await create();
+    if (created == null || !mounted) return;
+    setState(() {
+      _playlists = <Playlist>[created, ..._playlists];
+      _selected.add(created.id);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = widget.strings;
+    final tracksById = {for (final track in widget.tracks) track.id: track};
+    final catalogsById = <String, CatalogPlaylist>{
+      for (final catalog in widget.catalogPlaylists)
+        catalog.playlist.id: catalog,
+    };
+    return AppAlertDialog(
+      key: const ValueKey('multi-playlist-picker-dialog'),
+      title: Row(
+        children: [
+          Expanded(
+            child: Text(
+              widget.title,
+              style: TextStyle(color: AppColors.contentHeadingFor(context)),
+            ),
+          ),
+          if (widget.onCreatePlaylist != null)
+            IconButton(
+              tooltip: strings.newPlaylist,
+              icon: const Icon(Icons.add_rounded),
+              onPressed: () => _create(),
+            ),
+        ],
+      ),
+      contentPadding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
+      content: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 420,
+          maxHeight: math.min(480, MediaQuery.sizeOf(context).height * 0.6),
+        ),
+        child: SizedBox(
+          width: 420,
+          child: ListView.builder(
+            shrinkWrap: true,
+            itemCount: _playlists.length,
+            itemBuilder: (context, index) {
+              final playlist = _playlists[index];
+              final selected = _selected.contains(playlist.id);
+              return InkWell(
+                key: ValueKey('multi-playlist-option-${playlist.id}'),
+                onTap: () => setState(() {
+                  if (!_selected.remove(playlist.id)) {
+                    _selected.add(playlist.id);
+                  }
+                }),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 12, 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _PlaylistOption(
+                          playlist: playlist,
+                          thumbnailSources: _playlistThumbnailSources(
+                            playlist,
+                            tracksById,
+                            catalog: catalogsById[playlist.id],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 160),
+                        child: Icon(
+                          selected
+                              ? Icons.check_circle_rounded
+                              : Icons.radio_button_unchecked_rounded,
+                          key: ValueKey(selected),
+                          color: selected
+                              ? Theme.of(context).colorScheme.primary
+                              : AppColors.contentSubtitleFor(context),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(strings.cancel),
+        ),
+        FilledButton.icon(
+          key: const ValueKey('multi-playlist-confirm'),
+          icon: const Icon(Icons.check_rounded),
+          label: Text(
+            _selected.length <= 1
+                ? strings.choose('Agregar', 'Add')
+                : strings.choose(
+                    'Agregar a ${_selected.length}',
+                    'Add to ${_selected.length}',
+                  ),
+          ),
+          onPressed: _selected.isEmpty
+              ? null
+              : () => Navigator.of(context).pop(_selected.toList()),
+        ),
+      ],
+    );
+  }
+}
+
 class _PlaylistOption extends StatelessWidget {
   const _PlaylistOption({
     required this.playlist,

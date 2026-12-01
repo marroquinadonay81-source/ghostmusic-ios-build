@@ -24,6 +24,88 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.16',
+    date: '30 nov 2026',
+    improvements: <String>[
+      'Mezcla para vos: en Inicio hay un botón de aleatorio que pone música '
+          'al azar según tus gustos (Me gusta, lo que más escuchás y tus '
+          'recomendaciones) y después sigue con canciones parecidas.',
+      'Créditos de la canción: en el menú ⋯ del reproductor, "Ver créditos" '
+          'muestra quién la canta, la compuso y la produjo, el álbum y el año.',
+      'Tu nombre dorado con brillo y la etiqueta PREMIUM del perfil se '
+          'quedan siempre.',
+    ],
+    fixes: <String>[
+      'Compartir: ya no sale bloqueado en canciones HiFi o de otras fuentes. '
+          'Si la canción no tiene enlace de YouTube se comparte una búsqueda '
+          'con el título y el artista, que abre en WhatsApp y cualquier app.',
+    ],
+  ),
+  GhostRelease(
+    version: '1.6.15',
+    date: '30 nov 2026',
+    improvements: <String>[
+      'Blend: juntá tus gustos con un amigo (Biblioteca › Blend). GhostMusic '
+          'arma una playlist con lo de los dos y se actualiza sola.',
+      'Códigos QR con el fantasmita: compartí una canción (menú ⋯) o una '
+          'playlist (su menú ⋯ › Compartir con QR) y escanealos desde '
+          'Biblioteca › Escanear QR.',
+      '"No me gusta": desde el menú ⋯ marcá las canciones que no querés '
+          'oír; GhostMusic se las salta cuando vienen en la cola.',
+      'Ghost AI arma playlists: pedile "armame una playlist para el gym" y '
+          'la crea en tu Biblioteca y la pone a sonar.',
+      'Filtros en "Me gusta": Recientes, Descargadas, Por internet, Cortas, '
+          'Las primeras y tus artistas favoritos.',
+    ],
+    fixes: <String>[],
+  ),
+  GhostRelease(
+    version: '1.6.14',
+    date: '30 nov 2026',
+    improvements: <String>[
+      'Cola como en Spotify: en el menú ⋯ de cada canción están '
+          '"Reproducir a continuación" y "Agregar a la cola". En el celular '
+          'también podés deslizar la canción: a la derecha la agrega a la '
+          'cola y a la izquierda la pone a continuación.',
+      'Añadir a playlist: ahora podés marcar varias playlists a la vez y '
+          'hasta crear una nueva desde ahí mismo.',
+      'Fijar playlists: mantené presionada una playlist en la Biblioteca (o '
+          'usá su menú ⋯) para fijarla arriba. Hasta 20 fijadas, con un pin.',
+    ],
+    fixes: <String>[],
+  ),
+  GhostRelease(
+    version: '1.6.13',
+    date: '30 nov 2026',
+    improvements: <String>[
+      'Portada animada de Apple Music a pantalla completa: si la canción '
+          'tiene portada animada, se ve en toda la pantalla detrás del '
+          'reproductor (tocá la pantalla para esconder los controles). Si no '
+          'tiene, queda la portada cuadrada de siempre.',
+      'El reproductor llega hasta arriba: el fondo, el video y la portada '
+          'animada ahora se ven también detrás de la hora y la batería, sin '
+          'la franja negra.',
+    ],
+    fixes: <String>[],
+  ),
+  GhostRelease(
+    version: '1.6.12',
+    date: '30 nov 2026',
+    improvements: <String>[
+      'Descargar todo: en cada álbum, playlist o mix hay un botón para '
+          'bajar todas las canciones de una sola vez.',
+      'GhostMusic ahora es gratis en todos lados: ya no pide códigos de '
+          'activación y todo viene desbloqueado.',
+      'Aviso de actualización: cuando haya una versión nueva en GitHub, la '
+          'app te avisa al abrirla.',
+    ],
+    fixes: <String>[
+      'iPhone: en el crossfade la canción que se iba ya no "se regresa" '
+          'unos segundos ni se repite el final; se corta limpio y queda la '
+          'nueva.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.11',
     date: '30 nov 2026',
     improvements: <String>[

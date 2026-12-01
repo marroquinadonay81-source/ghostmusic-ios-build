@@ -162,9 +162,9 @@ class GhostLicenseService extends ChangeNotifier {
   final ValueNotifier<List<GhostCloudSong>> cloudSongs =
       ValueNotifier<List<GhostCloudSong>>(const []);
 
-  /// Solo Android y Windows PC exigen código si la cuenta no es Premium.
-  bool get isEnforcedPlatform =>
-      !kIsWeb && (Platform.isAndroid || Platform.isWindows);
+  /// Desde 1.6.12 GhostMusic es gratis en todos lados (solo donaciones):
+  /// ningún equipo pide código y todo queda desbloqueado.
+  bool get isEnforcedPlatform => false;
 
   String get deviceId => _deviceId;
   String? get activeCode => _activeCode;
@@ -207,8 +207,9 @@ class GhostLicenseService extends ChangeNotifier {
     return _hasValidAccountPremium || _hasValidLocalCode;
   }
 
-  /// true si el usuario tiene Premium activo (por cuenta, código o iPhone).
-  bool get isPremium => isUnlocked;
+  /// El nombre dorado con brillo y la etiqueta PREMIUM del perfil se
+  /// quedan siempre (GhostMusic ahora es gratis para todos).
+  bool get isPremium => true;
 
   Duration get remaining {
     if (!isUnlocked || isPermanent) return Duration.zero;

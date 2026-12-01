@@ -160,7 +160,8 @@ AppStartupCoordinator launchGhostMusicApp({
   (runApplication ?? runApp)(
     const ProviderScope(
       child: _LocalArtworkMaintenance(
-        child: GhostMusicApp(checkForUpdatesOnStartup: false),
+        // Avisa si hay una versión nueva en los Releases de GitHub.
+        child: GhostMusicApp(checkForUpdatesOnStartup: true),
       ),
     ),
   );

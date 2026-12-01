@@ -3990,7 +3990,31 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     if (navigationGeneration != _queueNavigationGeneration) {
       return;
     }
-    final nextIndex = _nextQueueIndex(automatic: automatic);
+    var nextIndex = _nextQueueIndex(automatic: automatic);
+    // "No me gusta": se salta esas canciones.
+    var dislikeGuard = 0;
+    while (nextIndex >= 0 &&
+        nextIndex < _queue.length &&
+        _isQueueItemDisliked(_queue[nextIndex]) &&
+        dislikeGuard++ < _queue.length) {
+      if (_shuffleEnabled) {
+        _queueIndex = nextIndex;
+        _markCurrentQueueIndexPlayed();
+        final candidate = _nextQueueIndex(automatic: automatic);
+        if (candidate == nextIndex) break;
+        nextIndex = candidate;
+      } else if (nextIndex + 1 < _queue.length) {
+        nextIndex++;
+      } else {
+        break;
+      }
+    }
+    if (nextIndex >= 0 &&
+        nextIndex < _queue.length &&
+        _isQueueItemDisliked(_queue[nextIndex]) &&
+        automatic) {
+      nextIndex = -1;
+    }
     if (nextIndex < 0) {
       if (automatic) {
         _releasePlaybackIntent();
@@ -4027,6 +4051,98 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     _publishPlaybackQueue();
     unawaited(_maybeExtendRecommendationQueue());
     await _playQueueItem(_queue[index]);
+  }
+
+  bool _isQueueItemDisliked(_QueueItem item) {
+    final remote = item.remote;
+    if (remote != null) {
+      return GhostDislikes.instance.isDisliked(
+        id: remote.id,
+        title: remote.title,
+        artist: remote.artist,
+      );
+    }
+    final local = item.local;
+    if (local != null) {
+      return GhostDislikes.instance.isDisliked(
+        id: local.sourceId,
+        title: local.title,
+        artist: local.artist,
+      );
+    }
+    return false;
+  }
+
+  /// "Reproducir a continuación" (playNext) o "Agregar a la cola" (al final),
+  /// como en Spotify. Solo cambia la cola que está sonando, no la playlist.
+  /// Devuelve false cuando no había nada sonando: entonces empieza a sonar
+  /// lo que se agregó.
+  Future<bool> enqueueTracks({
+    List<TrackInfo> remote = const <TrackInfo>[],
+    List<LocalTrack> local = const <LocalTrack>[],
+    required bool playNext,
+  }) async {
+    if (remote.isEmpty && local.isEmpty) return true;
+    if (_queue.isEmpty || _queueIndex < 0 || _queueIndex >= _queue.length) {
+      if (remote.isNotEmpty) {
+        await playRemote(remote.first, queue: remote);
+      } else {
+        await playLocal(local.first, queue: local);
+      }
+      return false;
+    }
+    final service = ref.read(playerServiceProvider);
+    final wasNativeLocal = _useNativeLocalQueue &&
+        _localQueue != null &&
+        service.supportsLocalQueueReplacement;
+    final additions = <_QueueItem>[
+      ...remote.map(_remoteQueueEntries.newRemoteItem),
+      ...local.map(_QueueItem.local),
+    ];
+    final insertAt = playNext ? _queueIndex + 1 : _queue.length;
+    final playedBefore = Set<int>.of(_shufflePlayedIndices);
+    final currentIndex = _queueIndex;
+    final next = List<_QueueItem>.of(_queue)..insertAll(insertAt, additions);
+    _queue = List<_QueueItem>.unmodifiable(next);
+    _queueIndex = currentIndex;
+    _resetShuffleHistory();
+    if (_shuffleEnabled) {
+      // Con aleatorio, lo de "a continuación" igual suena primero.
+      _queueNavigation.restoreShuffleState(
+        playedIndices: <int>{
+          for (final index in playedBefore)
+            index >= insertAt ? index + additions.length : index,
+          currentIndex,
+        },
+        plan: playNext
+            ? List<int>.generate(additions.length, (i) => insertAt + i)
+            : const <int>[],
+      );
+    }
+    _publishPlaybackQueue();
+
+    final newLocalQueue = _localQueue;
+    if (wasNativeLocal) {
+      if (newLocalQueue != null) {
+        await service.replaceLocalQueue(newLocalQueue, _queueIndex);
+        unawaited(_stageLocalCrossfade());
+        return true;
+      }
+      // La cola nativa (solo descargadas) no sabe tocar canciones de
+      // internet: queda solo la actual y GhostMusic sigue con la cola.
+      final currentLocal = _queue[_queueIndex].local;
+      _useNativeLocalQueue = false;
+      if (currentLocal != null) {
+        await service.replaceLocalQueue(<LocalTrack>[currentLocal], 0);
+      }
+    }
+    if (_queue[_queueIndex].remote != null) {
+      _remotePrefetch.invalidate();
+      unawaited(_warmUpcomingRemoteTracks(_playRequestId));
+    } else {
+      unawaited(_stageLocalCrossfade());
+    }
+    return true;
   }
 
   /// Reorders only the active playback queue. The library/playlist itself is

@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import '../../core/constants/app_constants.dart';
 import '../../core/utils/background_work.dart';
 import '../../core/utils/bounded_byte_stream.dart';
 
@@ -25,7 +26,7 @@ class AppReleaseCheckResult {
 
 class GitHubReleaseChecker {
   GitHubReleaseChecker({
-    this.repository = 'BryamContreras/GhostMusic-Music',
+    this.repository = AppConstants.githubRepository,
     GitHubLatestReleaseFetcher? fetchLatestRelease,
   }) : _fetchLatestRelease = fetchLatestRelease ?? _fetchFromGitHub;
 
@@ -36,6 +37,14 @@ class GitHubReleaseChecker {
       Uri.https('api.github.com', '/repos/$repository/releases/latest');
 
   Future<AppReleaseCheckResult> check({required String currentVersion}) async {
+    // Sin repositorio configurado no hay nada que revisar.
+    if (repository.trim().isEmpty) {
+      return AppReleaseCheckResult(
+        currentVersion: currentVersion,
+        latestVersion: currentVersion,
+        releaseTag: currentVersion,
+      );
+    }
     final payload = await _fetchLatestRelease(latestReleaseEndpoint);
     final rawTag = payload['tag_name'];
     if (rawTag is! String || rawTag.trim().isEmpty) {
