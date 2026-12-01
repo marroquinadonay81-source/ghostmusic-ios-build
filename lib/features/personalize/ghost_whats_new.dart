@@ -24,6 +24,25 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.23',
+    date: '1 dic 2026',
+    improvements: <String>[],
+    fixes: <String>[
+      'Estadísticas abre en "Todo el año" en vez del mes actual (el 1 de '
+          'diciembre parecía que solo llevabas unos minutos escuchados).',
+    ],
+  ),
+  GhostRelease(
+    version: '1.6.22',
+    date: '1 dic 2026',
+    improvements: <String>[],
+    fixes: <String>[
+      'iPhone: la música de Tu Resumen ahora sale por el mismo camino que tus '
+          'canciones (HiFi, JioSaavn o YouTube) y suena aunque el teléfono '
+          'esté en silencio o no hubiera nada sonando antes.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.21',
     date: '1 dic 2026',
     improvements: <String>[],
