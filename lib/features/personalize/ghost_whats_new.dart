@@ -24,6 +24,15 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.25',
+    date: '1 dic 2026',
+    improvements: <String>[],
+    fixes: <String>[
+      'Tu Resumen: la música vuelve a sonar como antes (se regresó al '
+          'reproductor que sí funcionaba en el iPhone).',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.24',
     date: '1 dic 2026',
     improvements: <String>[
