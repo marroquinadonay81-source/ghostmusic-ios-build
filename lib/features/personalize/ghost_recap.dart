@@ -14,6 +14,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:video_player/video_player.dart';
+
+import '../../services/player/player_service.dart';
+import '../../services/spotify_canvas/spotify_canvas_resolver.dart';
+import '../music/presentation/providers/spotify_canvas_provider.dart';
 
 import '../music/presentation/providers/music_providers.dart';
 import '../music/presentation/widgets/source_image.dart';
@@ -611,6 +616,125 @@ String _hourLabel(int hour) {
   return '$h ${hour < 12 ? 'am' : 'pm'}';
 }
 
+/// La música de fondo del Resumen: suena un pedacito (el coro) de tus
+/// canciones más escuchadas, cambiando con suavidad entre historias.
+class _RecapSoundtrack {
+  _RecapSoundtrack(this.container);
+
+  final ProviderContainer container;
+  VideoPlayerController? _current;
+  String? _currentKey;
+  int _generation = 0;
+  bool muted = false;
+  bool _resumeMain = false;
+  bool _ended = false;
+
+  /// Pausa lo que estabas escuchando (se reanuda al salir).
+  Future<void> begin() async {
+    try {
+      final snapshot = container.read(playerControllerProvider).value;
+      if (snapshot?.status == PlayerStatus.playing) {
+        _resumeMain = true;
+        await container.read(playerControllerProvider.notifier).pause();
+      }
+    } on Object {
+      // nada
+    }
+  }
+
+  Future<void> play(GhostRecapItem? song) async {
+    if (_ended || song == null) return;
+    final key = '${song.name}|${song.subtitle}';
+    if (key == _currentKey) return;
+    _currentKey = key;
+    final generation = ++_generation;
+    final old = _current;
+    _current = null;
+    unawaited(_fadeOutAndDispose(old));
+    try {
+      final audio = await container
+          .read(youtubeClipCanvasResolverProvider)
+          .resolveShareAudio(
+            SpotifyCanvasTrack(song.name, song.subtitle, Duration.zero),
+          )
+          .timeout(const Duration(seconds: 15));
+      if (audio == null || generation != _generation || _ended) return;
+      final controller = VideoPlayerController.networkUrl(
+        audio.uri,
+        httpHeaders: audio.headers,
+        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+      );
+      await controller.initialize().timeout(const Duration(seconds: 15));
+      if (generation != _generation || _ended) {
+        await controller.dispose();
+        return;
+      }
+      await controller.setLooping(true);
+      await controller.setVolume(0);
+      await controller.seekTo(audio.start);
+      await controller.play();
+      _current = controller;
+      await _fade(controller, 0, muted ? 0 : 1, generation);
+    } on Object {
+      // Sin música para esta historia (sin internet o no se encontró).
+    }
+  }
+
+  Future<void> _fade(
+    VideoPlayerController controller,
+    double from,
+    double to,
+    int generation,
+  ) async {
+    const steps = 12;
+    for (var i = 1; i <= steps; i++) {
+      if (generation != _generation && to > from) return;
+      try {
+        await controller.setVolume(from + (to - from) * i / steps);
+      } on Object {
+        return;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 70));
+    }
+  }
+
+  Future<void> _fadeOutAndDispose(VideoPlayerController? controller) async {
+    if (controller == null) return;
+    try {
+      await _fade(controller, controller.value.volume, 0, -1);
+      await controller.pause();
+    } on Object {
+      // nada
+    }
+    try {
+      await controller.dispose();
+    } on Object {
+      // nada
+    }
+  }
+
+  void setMuted(bool value) {
+    muted = value;
+    unawaited(_current?.setVolume(value ? 0 : 1) ?? Future<void>.value());
+  }
+
+  Future<void> end() async {
+    if (_ended) return;
+    _ended = true;
+    _generation++;
+    final old = _current;
+    _current = null;
+    await _fadeOutAndDispose(old);
+    if (_resumeMain) {
+      try {
+        await container.read(playerControllerProvider.notifier).resume();
+      } on Object {
+        // nada
+      }
+    }
+  }
+}
+
 class _RecapStories extends StatefulWidget {
   const _RecapStories({required this.period, required this.year});
   final GhostRecapPeriod period;
@@ -640,6 +764,34 @@ class _RecapStoriesState extends State<_RecapStories>
   final GlobalKey _captureKey = GlobalKey();
   int _page = 0;
   bool _sharing = false;
+  late final _RecapSoundtrack _soundtrack = _RecapSoundtrack(
+    ProviderScope.containerOf(context, listen: false),
+  );
+
+  /// Qué canción suena en cada historia (como en Wrapped).
+  GhostRecapItem? _songForPage(int page) {
+    final songs = widget.period.songs;
+    if (songs.isEmpty) return null;
+    GhostRecapItem pick(int index) =>
+        songs[index < songs.length ? index : 0];
+    switch (page) {
+      case 0:
+      case 1:
+        return pick(1);
+      case 2:
+      case 3:
+        final artist = widget.period.artists.firstOrNull?.name;
+        for (final song in songs) {
+          if (artist != null && song.subtitle == artist) return song;
+        }
+        return pick(0);
+      case 6:
+      case 7:
+        return pick(2);
+      default:
+        return pick(0);
+    }
+  }
 
   static const _palettes = <List<Color>>[
     [Color(0xFF1B0B3A), Color(0xFF6A11CB), Color(0xFFFF2E93)],
@@ -657,10 +809,15 @@ class _RecapStoriesState extends State<_RecapStories>
   void initState() {
     super.initState();
     unawaited(_timer.forward());
+    unawaited(() async {
+      await _soundtrack.begin();
+      await _soundtrack.play(_songForPage(0));
+    }());
   }
 
   @override
   void dispose() {
+    unawaited(_soundtrack.end());
     _timer.dispose();
     _ambient.dispose();
     super.dispose();
@@ -668,6 +825,7 @@ class _RecapStoriesState extends State<_RecapStories>
 
   void _goTo(int page) {
     setState(() => _page = page);
+    unawaited(_soundtrack.play(_songForPage(page)));
     unawaited(HapticFeedback.selectionClick());
     unawaited(_timer.forward(from: 0));
   }
@@ -892,6 +1050,18 @@ class _RecapStoriesState extends State<_RecapStories>
                             : null,
                       ),
                     ),
+                  IconButton(
+                    tooltip: _soundtrack.muted ? 'Activar música' : 'Silenciar',
+                    onPressed: () => setState(
+                      () => _soundtrack.setMuted(!_soundtrack.muted),
+                    ),
+                    icon: Icon(
+                      _soundtrack.muted
+                          ? Icons.volume_off_rounded
+                          : Icons.volume_up_rounded,
+                      color: Colors.white,
+                    ),
+                  ),
                   IconButton(
                     onPressed: () => Navigator.of(context).maybePop(),
                     icon: const Icon(Icons.close_rounded, color: Colors.white),
