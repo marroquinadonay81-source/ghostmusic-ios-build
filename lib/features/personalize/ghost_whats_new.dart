@@ -24,6 +24,25 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.21',
+    date: '1 dic 2026',
+    improvements: <String>[],
+    fixes: <String>[
+      'iPhone: la música de Tu Resumen no sonaba. Ahora usa el mismo motor '
+          'de audio que tus canciones, y si una canción no tiene video '
+          'musical la busca directo y empieza cerca del coro.',
+    ],
+  ),
+  GhostRelease(
+    version: '1.6.20',
+    date: '1 dic 2026',
+    improvements: <String>[],
+    fixes: <String>[
+      'PC y Linux: el botón de velocidad (1x) ya no queda flotando arriba en '
+          'medio; ahora está a la par de Música / Video.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.19',
     date: '1 dic 2026',
     improvements: <String>[

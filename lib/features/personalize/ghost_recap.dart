@@ -15,10 +15,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:video_player/video_player.dart';
+import 'package:just_audio/just_audio.dart';
 
 import '../../services/player/player_service.dart';
 import '../../services/spotify_canvas/spotify_canvas_resolver.dart';
+import '../../services/spotify_canvas/youtube_clip_canvas.dart';
 import '../music/presentation/providers/spotify_canvas_provider.dart';
 
 import '../music/presentation/providers/music_providers.dart';
@@ -652,7 +653,7 @@ class _RecapSoundtrack {
   _RecapSoundtrack(this.container);
 
   final ProviderContainer container;
-  VideoPlayerController? _current;
+  AudioPlayer? _current;
   String? _currentKey;
   int _generation = 0;
   bool muted = false;
@@ -672,6 +673,40 @@ class _RecapSoundtrack {
     }
   }
 
+  /// El audio del coro: primero el fragmento del Canvas; si no hay video
+  /// musical, la canción buscada directo (empieza cerca del coro).
+  Future<GhostShareAudio?> _resolveAudio(GhostRecapItem song) async {
+    try {
+      final clip = await container
+          .read(youtubeClipCanvasResolverProvider)
+          .resolveShareAudio(
+            SpotifyCanvasTrack(song.name, song.subtitle, Duration.zero),
+          )
+          .timeout(const Duration(seconds: 12));
+      if (clip != null) return clip;
+    } on Object {
+      // se prueba la otra forma
+    }
+    final results = await container
+        .read(youtubeMusicSearchProvider)
+        .searchSongs('${song.name} ${song.subtitle}'.trim(), limit: 3)
+        .timeout(const Duration(seconds: 10));
+    for (final result in results) {
+      final videoId = result.videoId.trim();
+      if (videoId.isEmpty) continue;
+      final stream = await container
+          .read(innerTubePlaybackServiceProvider)
+          .resolve(videoId, requireAudioOnly: true, forShare: true)
+          .timeout(const Duration(seconds: 12));
+      return GhostShareAudio(
+        uri: stream.uri,
+        headers: stream.headers,
+        start: const Duration(seconds: 45),
+      );
+    }
+    return null;
+  }
+
   Future<void> play(GhostRecapItem? song) async {
     if (_ended || song == null) return;
     final key = '${song.name}|${song.subtitle}';
@@ -681,37 +716,38 @@ class _RecapSoundtrack {
     final old = _current;
     _current = null;
     unawaited(_fadeOutAndDispose(old));
+    AudioPlayer? player;
     try {
-      final audio = await container
-          .read(youtubeClipCanvasResolverProvider)
-          .resolveShareAudio(
-            SpotifyCanvasTrack(song.name, song.subtitle, Duration.zero),
-          )
-          .timeout(const Duration(seconds: 15));
+      final audio = await _resolveAudio(song);
       if (audio == null || generation != _generation || _ended) return;
-      final controller = VideoPlayerController.networkUrl(
-        audio.uri,
-        httpHeaders: audio.headers,
-        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
-      );
-      await controller.initialize().timeout(const Duration(seconds: 15));
+      // El mismo motor de audio que usa la app (en el iPhone suena con la
+      // pantalla en silencio y por los audífonos, igual que tu música).
+      player = AudioPlayer(useProxyForRequestHeaders: false);
+      await player
+          .setAudioSource(
+            AudioSource.uri(audio.uri, headers: audio.headers),
+            initialPosition: audio.start,
+          )
+          .timeout(const Duration(seconds: 20));
       if (generation != _generation || _ended) {
-        await controller.dispose();
+        await player.dispose();
         return;
       }
-      await controller.setLooping(true);
-      await controller.setVolume(0);
-      await controller.seekTo(audio.start);
-      await controller.play();
-      _current = controller;
-      await _fade(controller, 0, muted ? 0 : 1, generation);
-    } on Object {
-      // Sin música para esta historia (sin internet o no se encontró).
+      await player.setLoopMode(LoopMode.one);
+      await player.setVolume(0);
+      unawaited(player.play());
+      _current = player;
+      await _fade(player, 0, muted ? 0 : 1, generation);
+    } on Object catch (error) {
+      debugPrint('[Resumen] sin música para ${song.name}: $error');
+      if (player != null && !identical(player, _current)) {
+        unawaited(player.dispose());
+      }
     }
   }
 
   Future<void> _fade(
-    VideoPlayerController controller,
+    AudioPlayer player,
     double from,
     double to,
     int generation,
@@ -720,7 +756,7 @@ class _RecapSoundtrack {
     for (var i = 1; i <= steps; i++) {
       if (generation != _generation && to > from) return;
       try {
-        await controller.setVolume(from + (to - from) * i / steps);
+        await player.setVolume(from + (to - from) * i / steps);
       } on Object {
         return;
       }
@@ -728,16 +764,16 @@ class _RecapSoundtrack {
     }
   }
 
-  Future<void> _fadeOutAndDispose(VideoPlayerController? controller) async {
-    if (controller == null) return;
+  Future<void> _fadeOutAndDispose(AudioPlayer? player) async {
+    if (player == null) return;
     try {
-      await _fade(controller, controller.value.volume, 0, -1);
-      await controller.pause();
+      await _fade(player, player.volume, 0, -1);
+      await player.stop();
     } on Object {
       // nada
     }
     try {
-      await controller.dispose();
+      await player.dispose();
     } on Object {
       // nada
     }

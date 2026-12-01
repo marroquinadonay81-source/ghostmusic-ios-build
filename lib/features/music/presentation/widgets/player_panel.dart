@@ -1407,7 +1407,20 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
                               // y cuando la letra está abierta.
                               child: _GhostOverlayVisibility(
                                 hideWithLyrics: true,
-                                child: const GhostWatchModeToggle(),
+                                // PC: la velocidad va a la par de Música/Video.
+                                child: ghostSpeedDesktop
+                                    ? const Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          GhostSpeedButton(
+                                            color: Colors.white,
+                                            compact: true,
+                                          ),
+                                          SizedBox(width: 10),
+                                          GhostWatchModeToggle(),
+                                        ],
+                                      )
+                                    : const GhostWatchModeToggle(),
                               ),
                             ),
                           if (ghostVideoMode)
@@ -1453,18 +1466,15 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
                                 ),
                               ),
                           ],
-                          // PC: velocidad de la música en todos los
-                          // reproductores (0.5x – 2x).
-                          if (ghostSpeedDesktop)
+                          // PC en modo video: la velocidad queda arriba a la
+                          // derecha (fuera del video está junto a Música/Video).
+                          if (ghostSpeedDesktop && ghostVideoMode)
                             const Positioned(
-                              top: 12,
-                              left: 0,
-                              right: 0,
-                              child: Center(
-                                child: GhostSpeedButton(
-                                  color: Colors.white,
-                                  compact: true,
-                                ),
+                              top: 16,
+                              right: 16,
+                              child: GhostSpeedButton(
+                                color: Colors.white,
+                                compact: true,
                               ),
                             ),
                         ],
