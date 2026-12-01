@@ -3996,7 +3996,7 @@ class _HomeView extends ConsumerWidget {
       return GhostSignInRequiredView(
         title: 'Iniciá sesión para cargar tu música',
         subtitle:
-            'Conectá tu cuenta para ver recomendaciones en Inicio, escuchar música online, importar playlists y usar funciones Premium.',
+            'Entrá con tu cuenta de Google para ver recomendaciones en Inicio, escuchar música online e importar tus playlists.',
         bottomContentPadding: bottomContentPadding,
       );
     }
@@ -4047,6 +4047,8 @@ class _HomeView extends ConsumerWidget {
           ? const ScrollCacheExtent.pixels(600)
           : const ScrollCacheExtent.pixels(900),
       slivers: [
+        // Tu Resumen (solo del 25 de nov al 31 de dic y con música suficiente).
+        const SliverToBoxAdapter(child: GhostRecapHomeEntry()),
         // Botón de aleatorio: música al azar según tus gustos.
         SliverToBoxAdapter(
           child: _GhostShuffleMixCard(onOpenPlayer: onOpenPlayer),

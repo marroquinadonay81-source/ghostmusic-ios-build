@@ -184,16 +184,16 @@ class AppStrings {
   String get signInToSubscribe =>
       choose('Inicia sesión para suscribirte', 'Sign in to subscribe');
   String get youtubeMusicAccount =>
-      choose('Cuenta de YouTube Music', 'YouTube Music account');
+      choose('Cuenta de Google', 'Google account');
   String get youtubeMusic => choose('YouTube Music', 'YouTube Music');
   String get signInToYouTubeMusic =>
-      choose('Iniciar sesión en YouTube Music', 'Sign in to YouTube Music');
+      choose('Continuar con Google', 'Continue with Google');
   String get youtubeMusicUnofficialTitle =>
       choose('Integración no oficial', 'Unofficial integration');
   String get youtubeMusicUnofficialDisclosure => choose(
-    'La integración con YouTube Music utiliza interfaces no oficiales y no '
-        'está afiliada con Google. GhostMusic no guarda tu contraseña. YouTube '
-        'puede cambiar, bloquear o restringir esta función.',
+    'Vas a entrar con tu cuenta de Google en su página oficial. GhostMusic '
+        'no guarda tu contraseña. GhostMusic no está afiliada con Google y '
+        'usa conexiones no oficiales, que Google puede cambiar o bloquear.',
     'The YouTube Music integration uses unofficial interfaces and is not '
         'affiliated with Google. GhostMusic never stores your password. YouTube '
         'may change, block, or restrict this feature.',
@@ -1107,7 +1107,7 @@ class AppStrings {
   String get ghostAppLookGlass => 'GhostMusic';
   String get ghostAppLookSpotify => 'Ghost-fy';
   String get ghostAppLookAppleMusic => 'GhostMusic2';
-  String get playerStyleAppleMusic => 'Apple Music Style';
+  String get playerStyleAppleMusic => 'liquid-music';
   String get playerStyleClassicVinyl =>
       choose('Vinilo Clásico', 'Classic Vinyl');
   String get animatedArtwork =>
@@ -1463,8 +1463,8 @@ class AppStrings {
     PlayerStyle.ghostMusic => playerStyleGhostMusic,
     PlayerStyle.appleMusic => playerStyleAppleMusic,
     PlayerStyle.classicVinyl => playerStyleClassicVinyl,
-    PlayerStyle.prisma => 'Prisma',
-    PlayerStyle.lienzo => 'Lienzo',
+    PlayerStyle.prisma => 'Ghost',
+    PlayerStyle.lienzo => 'Ghost 2',
     PlayerStyle.aether => 'Constelación',
   };
   String playerFontLabel(PlayerFont font) => switch (font) {

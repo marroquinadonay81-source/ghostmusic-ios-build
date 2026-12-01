@@ -14,6 +14,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../services/player/player_service.dart';
@@ -159,6 +160,32 @@ final _recapPlaysProvider = FutureProvider.autoDispose<List<_Play>>((ref) async 
   return _parse(rows);
 });
 
+/// "Tu Resumen" solo existe del 25 de noviembre al 31 de diciembre. El 1 de
+/// enero desaparece y vuelve el 25 de noviembre del año siguiente.
+bool ghostRecapSeasonOpen([DateTime? now]) {
+  final date = now ?? DateTime.now();
+  return (date.month == 11 && date.day >= 25) || date.month == 12;
+}
+
+/// Mínimo para tener Resumen: 60 minutos y 10 canciones distintas en el año.
+bool _recapHasEnough(GhostRecapPeriod period) =>
+    period.totalMs >= 60 * 60000 && period.songCount >= 10;
+
+/// true si hoy se puede mostrar el Resumen de este año.
+final ghostRecapReadyProvider = FutureProvider.autoDispose<bool>((ref) async {
+  if (!ghostRecapSeasonOpen()) return false;
+  final rows = await ref.watch(databaseServiceProvider).ghostRecapRows();
+  final year = DateTime.now().year;
+  return _recapHasEnough(_summarize(_parse(rows).where((p) => p.at.year == year)));
+});
+
+/// Abre el Resumen del año actual (desde Inicio).
+Future<void> openGhostRecapNow(BuildContext context, WidgetRef ref) async {
+  final rows = await ref.read(databaseServiceProvider).ghostRecapRows();
+  if (!context.mounted) return;
+  await openGhostRecap(context, _parse(rows), DateTime.now().year);
+}
+
 String _hm(int ms) {
   final minutes = ms ~/ 60000;
   return '${minutes ~/ 60}h ${minutes % 60}m';
@@ -193,7 +220,10 @@ class _GhostStatsPageState extends ConsumerState<GhostStatsPage> {
           final period = _summarize(all.where(
             (p) => p.at.year == _year && (_month == 0 || p.at.month == _month),
           ));
-          final yearHasData = all.any((p) => p.at.year == _year);
+          final now = DateTime.now();
+          final yearHasData = ghostRecapSeasonOpen(now) &&
+              _year == now.year &&
+              _recapHasEnough(_summarize(all.where((p) => p.at.year == _year)));
           return ListView(
             padding: EdgeInsets.fromLTRB(16, padding.top + 8, 16, padding.bottom + 30),
             children: [
@@ -848,7 +878,7 @@ class _RecapStoriesState extends State<_RecapStories>
     }
   }
 
-  int _pageCount = 9;
+  int _pageCount = 10;
 
   Future<void> _share() async {
     if (_sharing) return;
@@ -936,6 +966,7 @@ class _RecapStoriesState extends State<_RecapStories>
       _HoursStory(byHour: p.byHour, bestHour: bestHour),
       _PersonalityStory(title: personality.title, body: personality.body),
       _SummaryCard(period: p, year: widget.year),
+      _FarewellStory(nextYear: widget.year + 1),
     ];
   }
 
@@ -946,6 +977,7 @@ class _RecapStoriesState extends State<_RecapStories>
     final padding = MediaQuery.paddingOf(context);
     final palette = _palettes[_page % _palettes.length];
     final last = _page == pages.length - 1;
+    final summaryPage = _page == pages.length - 2;
     return Scaffold(
       backgroundColor: Colors.black,
       body: GestureDetector(
@@ -1079,8 +1111,8 @@ class _RecapStoriesState extends State<_RecapStories>
                     backgroundColor: Colors.white,
                     foregroundColor: Colors.black,
                     padding: EdgeInsets.symmetric(
-                      horizontal: last ? 30 : 22,
-                      vertical: last ? 16 : 12,
+                      horizontal: summaryPage ? 30 : 22,
+                      vertical: summaryPage ? 16 : 12,
                     ),
                     shape: const StadiumBorder(),
                   ),
@@ -1093,7 +1125,7 @@ class _RecapStoriesState extends State<_RecapStories>
                         )
                       : const Icon(Icons.ios_share_rounded),
                   label: Text(
-                    last ? 'Compartir mi Resumen' : 'Compartir esta historia',
+                    summaryPage ? 'Compartir mi Resumen' : 'Compartir esta historia',
                     style: const TextStyle(fontWeight: FontWeight.w800),
                   ),
                 ),
@@ -1841,6 +1873,439 @@ class _Stat extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// La despedida: "Te esperamos en el 2027 para seguir escuchando música
+/// juntos", con el fantasmita y confeti cayendo.
+class _FarewellStory extends StatefulWidget {
+  const _FarewellStory({required this.nextYear});
+  final int nextYear;
+
+  @override
+  State<_FarewellStory> createState() => _FarewellStoryState();
+}
+
+class _FarewellStoryState extends State<_FarewellStory>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _confetti = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 6),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _confetti.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned.fill(
+          child: IgnorePointer(
+            child: AnimatedBuilder(
+              animation: _confetti,
+              builder: (context, _) =>
+                  CustomPaint(painter: _ConfettiPainter(_confetti.value)),
+            ),
+          ),
+        ),
+        Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _Reveal(
+                scale: 0.2,
+                from: Offset.zero,
+                duration: 1000,
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0, end: 1),
+                  duration: const Duration(seconds: 8),
+                  builder: (context, v, child) => Transform.translate(
+                    offset: Offset(0, -12 * math.sin(v * math.pi * 6)),
+                    child: Transform.rotate(
+                      angle: 0.1 * math.sin(v * math.pi * 5),
+                      child: child,
+                    ),
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(30),
+                    child: Image.asset(
+                      'assets/icons/ghost_icon.png',
+                      width: 120,
+                      height: 120,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 28),
+              const _Reveal(
+                delay: 500,
+                child: Text(
+                  'TE ESPERAMOS EN EL',
+                  textAlign: TextAlign.center,
+                  style: _kicker,
+                ),
+              ),
+              const SizedBox(height: 6),
+              _Reveal(
+                delay: 800,
+                scale: 0.3,
+                from: Offset.zero,
+                duration: 1100,
+                child: ShaderMask(
+                  blendMode: BlendMode.srcIn,
+                  shaderCallback: (b) => const LinearGradient(
+                    colors: [
+                      Color(0xFFFFF59D),
+                      Color(0xFFFFB300),
+                      Color(0xFFFF6F91),
+                    ],
+                  ).createShader(b),
+                  child: Text(
+                    '${widget.nextYear}',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 104,
+                      height: 1,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: -4,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              const _Reveal(
+                delay: 1500,
+                child: Text(
+                  'para seguir escuchando\nmúsica juntos 👻🎧',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 24,
+                    height: 1.25,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              const _Reveal(
+                delay: 2200,
+                child: Text(
+                  'Gracias por escuchar con GhostMusic.',
+                  textAlign: TextAlign.center,
+                  style: _body,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ConfettiPainter extends CustomPainter {
+  _ConfettiPainter(this.t);
+  final double t;
+
+  static const _colors = [
+    Color(0xFFFFD54F),
+    Color(0xFFFF6F91),
+    Color(0xFF64FFDA),
+    Color(0xFF8C9EFF),
+    Colors.white,
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint();
+    for (var i = 0; i < 46; i++) {
+      final seed = (i * 0.618034) % 1;
+      final speed = 0.6 + (i % 5) * 0.12;
+      final progress = (t * speed + seed) % 1;
+      final x = seed * size.width +
+          18 * math.sin((t * 2 * math.pi) + i);
+      final y = -20 + progress * (size.height + 60);
+      paint.color = _colors[i % _colors.length].withValues(alpha: 0.85);
+      canvas.save();
+      canvas.translate(x, y);
+      canvas.rotate(t * 6 * math.pi * (i.isEven ? 1 : -1) + i);
+      if (i % 3 == 0) {
+        canvas.drawCircle(Offset.zero, 3.5, paint);
+      } else {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            const Rect.fromLTWH(-4, -2, 8, 4),
+            const Radius.circular(1.5),
+          ),
+          paint,
+        );
+      }
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ConfettiPainter old) => old.t != t;
+}
+
+// ---------------------------------------------------------------------------
+// Tarjeta de "Tu Resumen" en Inicio (solo en temporada y con suficiente
+// música). La grande sale una sola vez por año; después queda una barrita.
+// ---------------------------------------------------------------------------
+
+class GhostRecapHomeEntry extends ConsumerStatefulWidget {
+  const GhostRecapHomeEntry({super.key});
+
+  @override
+  ConsumerState<GhostRecapHomeEntry> createState() =>
+      _GhostRecapHomeEntryState();
+}
+
+class _GhostRecapHomeEntryState extends ConsumerState<GhostRecapHomeEntry> {
+  bool? _bigSeen;
+
+  String get _seenKey => 'ghost_recap_big_seen_${DateTime.now().year}';
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(() async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        if (mounted) setState(() => _bigSeen = prefs.getBool(_seenKey) ?? false);
+      } on Object {
+        if (mounted) setState(() => _bigSeen = true);
+      }
+    }());
+  }
+
+  Future<void> _markSeen() async {
+    if (_bigSeen == true) return;
+    setState(() => _bigSeen = true);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_seenKey, true);
+    } on Object {
+      // nada
+    }
+  }
+
+  Future<void> _open() async {
+    unawaited(_markSeen());
+    await openGhostRecapNow(context, ref);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!ghostRecapSeasonOpen()) return const SizedBox.shrink();
+    final ready = ref.watch(ghostRecapReadyProvider).value ?? false;
+    final seen = _bigSeen;
+    if (!ready || seen == null) return const SizedBox.shrink();
+    final year = DateTime.now().year;
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 450),
+      child: seen
+          ? _RecapHomeBar(key: const ValueKey('bar'), year: year, onTap: _open)
+          : _RecapHomeBigCard(
+              key: const ValueKey('big'),
+              year: year,
+              onOpen: _open,
+              onClose: _markSeen,
+            ),
+    );
+  }
+}
+
+class _RecapHomeBigCard extends StatefulWidget {
+  const _RecapHomeBigCard({
+    required this.year,
+    required this.onOpen,
+    required this.onClose,
+    super.key,
+  });
+
+  final int year;
+  final VoidCallback onOpen;
+  final VoidCallback onClose;
+
+  @override
+  State<_RecapHomeBigCard> createState() => _RecapHomeBigCardState();
+}
+
+class _RecapHomeBigCardState extends State<_RecapHomeBigCard>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ambient = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 12),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _ambient.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(28),
+        child: SizedBox(
+          height: 300,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              AnimatedBuilder(
+                animation: _ambient,
+                builder: (context, _) => CustomPaint(
+                  painter: _AmbientPainter(
+                    palette: const [
+                      Color(0xFF14001A),
+                      Color(0xFF8E2DE2),
+                      Color(0xFFFFB300),
+                    ],
+                    t: _ambient.value,
+                    intro: 1,
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(22, 20, 22, 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: Image.asset(
+                            'assets/icons/ghost_icon.png',
+                            width: 34,
+                            height: 34,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        const Text(
+                          'GhostMusic',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w900,
+                            fontSize: 16,
+                          ),
+                        ),
+                        const Spacer(),
+                        IconButton(
+                          tooltip: 'Cerrar',
+                          onPressed: widget.onClose,
+                          icon: const Icon(
+                            Icons.close_rounded,
+                            color: Colors.white70,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const Spacer(),
+                    const Text('TU RESUMEN', style: _kicker),
+                    Text(
+                      '${widget.year}',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 82,
+                        height: 1,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -3,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Tu año en música ya está listo 🎁',
+                      style: TextStyle(color: Colors.white, fontSize: 16),
+                    ),
+                    const SizedBox(height: 14),
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: Colors.white,
+                        foregroundColor: Colors.black,
+                        shape: const StadiumBorder(),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 22,
+                          vertical: 13,
+                        ),
+                      ),
+                      onPressed: widget.onOpen,
+                      icon: const Icon(Icons.play_arrow_rounded),
+                      label: const Text(
+                        'Ver mi Resumen',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RecapHomeBar extends StatelessWidget {
+  const _RecapHomeBar({required this.year, required this.onTap, super.key});
+  final int year;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap,
+          child: Ink(
+            padding: const EdgeInsets.fromLTRB(10, 8, 14, 8),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(18),
+              gradient: const LinearGradient(
+                colors: [Color(0xFF8E2DE2), Color(0xFFFFB300)],
+              ),
+            ),
+            child: Row(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.asset(
+                    'assets/icons/ghost_icon.png',
+                    width: 30,
+                    height: 30,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    '🎁 Tu Resumen $year',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 15,
+                    ),
+                  ),
+                ),
+                const Icon(Icons.chevron_right_rounded, color: Colors.white),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

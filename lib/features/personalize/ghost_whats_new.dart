@@ -24,6 +24,24 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.19',
+    date: '1 dic 2026',
+    improvements: <String>[
+      'Reproducción automática (como Spotify): cuando se acaba la canción o '
+          'la lista, GhostMusic sigue con música parecida en vez de quedarse '
+          'pausada. Se puede apagar en Ajustes.',
+      'Tu Resumen termina con una despedida animada: "Te esperamos en el '
+          'próximo año para seguir escuchando música juntos".',
+      'Tu Resumen solo aparece del 25 de noviembre al 31 de diciembre. En '
+          'Inicio sale en grande una sola vez y después queda una barrita.',
+      'Los reproductores cambian de nombre: Cristal ahora es liquid-music, '
+          'Prisma es Ghost y Lienzo es Ghost 2.',
+      'Al entrar ahora dice "Continuar con Google".',
+      'Se quitó la etiqueta PREMIUM del perfil (tu nombre dorado se queda).',
+    ],
+    fixes: <String>[],
+  ),
+  GhostRelease(
     version: '1.6.18',
     date: '30 nov 2026',
     improvements: <String>[

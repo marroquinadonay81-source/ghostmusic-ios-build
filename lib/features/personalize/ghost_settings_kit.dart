@@ -495,6 +495,9 @@ class _GhostProfileStatusCard extends StatelessWidget {
                       runSpacing: 6,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
+                        // Ya no se muestra la etiqueta PREMIUM (todo es
+                        // gratis); el nombre dorado sí se queda.
+                        if (!isPremium)
                         InkWell(
                           borderRadius: BorderRadius.circular(999),
                           onTap: isEnforced

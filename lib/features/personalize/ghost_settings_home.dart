@@ -259,10 +259,7 @@ class GhostProfileHero extends ConsumerWidget {
                   ],
                 ),
               ),
-              if (isPremium) ...[
-                const SizedBox(height: 6),
-                const GhostPremiumBadge(),
-              ],
+              // Sin etiqueta PREMIUM: solo queda el nombre dorado.
               const SizedBox(height: 4),
               Text(
                 name.isEmpty ? 'Tocá para poner tu nombre' : 'GhostMusic',

@@ -25,10 +25,10 @@ class _StyleInfo {
 
 const _styles = <_StyleInfo>[
   _StyleInfo(PlayerStyle.ghostMusic, 'GhostMusic', 'Portada grande y fondo difuminado'),
-  _StyleInfo(PlayerStyle.appleMusic, 'Cristal', 'Vidrio con el color de la portada'),
+  _StyleInfo(PlayerStyle.appleMusic, 'liquid-music', 'Vidrio con el color de la portada'),
   _StyleInfo(PlayerStyle.classicVinyl, 'Vinilo', 'Disco con la portada completa que cambia al pasar de canción'),
-  _StyleInfo(PlayerStyle.prisma, 'Prisma', 'Vidrio esmerilado; la portada sube y aparece la letra'),
-  _StyleInfo(PlayerStyle.lienzo, 'Lienzo', 'Portada o video de borde a borde y letra karaoke'),
+  _StyleInfo(PlayerStyle.prisma, 'Ghost', 'Vidrio esmerilado; la portada sube y aparece la letra'),
+  _StyleInfo(PlayerStyle.lienzo, 'Ghost 2', 'Portada o video de borde a borde y letra karaoke'),
   _StyleInfo(PlayerStyle.aether, 'Constelación', 'Negro elegante, dial de reloj y letras de estrellas'),
 ];
 

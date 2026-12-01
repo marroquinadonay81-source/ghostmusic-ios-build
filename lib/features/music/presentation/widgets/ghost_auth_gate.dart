@@ -39,7 +39,7 @@ class GhostSignInRequiredView extends ConsumerStatefulWidget {
   const GhostSignInRequiredView({
     this.title = 'Iniciá sesión para continuar',
     this.subtitle =
-        'Conectá tu cuenta para cargar música en Inicio, buscar canciones online, importar playlists y activar funciones Premium.',
+        'Entrá con tu cuenta de Google para cargar música en Inicio, buscar canciones online e importar tus playlists.',
     this.bottomContentPadding = 0,
     super.key,
   });
@@ -182,11 +182,11 @@ class _GhostSignInRequiredViewState
                               dimension: 18,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
-                          : const Icon(Icons.login_rounded),
+                          : const _GoogleMark(),
                       label: Text(
                         isRestoring
                             ? 'Comprobando cuenta…'
-                            : 'Iniciar sesión',
+                            : 'Continuar con Google',
                         style: const TextStyle(
                           fontSize: 15.5,
                           fontWeight: FontWeight.w700,
@@ -197,6 +197,45 @@ class _GhostSignInRequiredViewState
                 ],
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// La "G" de Google en un circulito blanco.
+class _GoogleMark extends StatelessWidget {
+  const _GoogleMark();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 22,
+      height: 22,
+      alignment: Alignment.center,
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        shape: BoxShape.circle,
+      ),
+      child: ShaderMask(
+        blendMode: BlendMode.srcIn,
+        shaderCallback: (bounds) => const SweepGradient(
+          colors: [
+            Color(0xFF4285F4),
+            Color(0xFF34A853),
+            Color(0xFFFBBC05),
+            Color(0xFFEA4335),
+            Color(0xFF4285F4),
+          ],
+        ).createShader(bounds),
+        child: const Text(
+          'G',
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w900,
+            height: 1,
+            color: Colors.white,
           ),
         ),
       ),

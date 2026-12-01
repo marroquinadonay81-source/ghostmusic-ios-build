@@ -45,6 +45,7 @@ import '../../../sound/ghost_audio_lab.dart';
 import '../../../sound/ghost_audio_lab_page.dart';
 import '../../../sound/ghost_import_hub.dart';
 import '../../../sound/ghost_listen_together.dart';
+import '../../../sound/ghost_autoplay.dart';
 import '../../../sound/ghost_sleep_timer.dart';
 import '../../../sound/ghost_sound.dart' show GhostSoundSettings, GhostWatchMode;
 import '../../../personalize/ghost_personalize_page.dart';
@@ -2622,7 +2623,7 @@ class _PlayerStyleSelectorDialog extends StatelessWidget {
               key: const ValueKey('settings-player-style-option-prisma'),
               selected: style == PlayerStyle.prisma,
               icon: Icons.diamond_outlined,
-              label: 'Prisma',
+              label: 'Ghost',
               onTap: () => Navigator.of(context).pop(PlayerStyle.prisma),
             ),
             const SizedBox(height: 8),
@@ -2630,7 +2631,7 @@ class _PlayerStyleSelectorDialog extends StatelessWidget {
               key: const ValueKey('settings-player-style-option-lienzo'),
               selected: style == PlayerStyle.lienzo,
               icon: Icons.wallpaper_rounded,
-              label: 'Lienzo',
+              label: 'Ghost 2',
               onTap: () => Navigator.of(context).pop(PlayerStyle.lienzo),
             ),
             const SizedBox(height: 8),
@@ -4668,6 +4669,28 @@ class _CrossfadeSettings extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // Reproducción automática (como Spotify).
+              ValueListenableBuilder<bool>(
+                valueListenable: GhostAutoplay.enabled,
+                builder: (context, autoplay, _) {
+                  unawaited(GhostAutoplay.load());
+                  return SwitchListTile.adaptive(
+                  key: const ValueKey('settings-autoplay-switch'),
+                  value: autoplay,
+                  onChanged: (value) => GhostAutoplay.set(value),
+                  secondary: const Icon(Icons.all_inclusive_rounded),
+                  title: const Text(
+                    'Reproducción automática',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  subtitle: Text(
+                    'Cuando se acaba la canción o la lista, sigue con música parecida.',
+                    style: appListCardSubtitleStyle(context),
+                  ),
+                );
+                },
+              ),
+              const Divider(height: 1),
               SwitchListTile.adaptive(
                 key: const ValueKey('settings-crossfade-switch'),
                 value: enabled,

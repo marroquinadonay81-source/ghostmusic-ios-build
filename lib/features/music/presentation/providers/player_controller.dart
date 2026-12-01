@@ -4015,6 +4015,18 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
         automatic) {
       nextIndex = -1;
     }
+    // Reproducción automática: se acabó la lista y sigue con música parecida.
+    if (nextIndex < 0 &&
+        _repeatMode == PlaybackRepeatMode.off &&
+        !isLiveQueueActive) {
+      final grew = await _appendAutoplayTracks();
+      if (navigationGeneration != _queueNavigationGeneration) {
+        return;
+      }
+      if (grew) {
+        nextIndex = _nextQueueIndex(automatic: automatic);
+      }
+    }
     if (nextIndex < 0) {
       if (automatic) {
         _releasePlaybackIntent();
@@ -4051,6 +4063,70 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     _publishPlaybackQueue();
     unawaited(_maybeExtendRecommendationQueue());
     await _playQueueItem(_queue[index]);
+  }
+
+  /// Busca canciones parecidas a la que está sonando (radio de YouTube
+  /// Music, que ya toma en cuenta tus gustos) y las agrega al final de la
+  /// cola. Devuelve true si agregó algo.
+  Future<bool> _appendAutoplayTracks() async {
+    await GhostAutoplay.load();
+    if (!GhostAutoplay.enabled.value ||
+        _queueIndex < 0 ||
+        _queueIndex >= _queue.length) {
+      return false;
+    }
+    try {
+      final current = _queue[_queueIndex];
+      const codec = GhostTrackLinkCodec();
+      final remote = current.remote;
+      final local = current.local;
+      var seed = remote == null ? null : codec.tryFromTrack(remote)?.videoId;
+      seed ??= local == null
+          ? null
+          : codec.extractVideoId(local.sourceUrl ?? '') ??
+                codec.extractVideoId(local.sourceId ?? '');
+      final search = ref.read(youtubeMusicSearchProvider);
+      if (seed == null) {
+        final title = remote?.title ?? local?.title ?? '';
+        final artist = remote?.artist ?? local?.artist ?? '';
+        if (title.trim().isEmpty) return false;
+        final results = await search
+            .searchSongs('$title $artist'.trim(), limit: 3)
+            .timeout(const Duration(seconds: 10));
+        for (final result in results) {
+          seed = codec.extractVideoId(result.videoId);
+          if (seed != null) break;
+        }
+      }
+      if (seed == null || search is! YouTubeMusicRelated) return false;
+      final page = await (search as YouTubeMusicRelated)
+          .getNext(seed, radio: true, limit: 30)
+          .timeout(const Duration(seconds: 12));
+      final inQueue = <String>{
+        for (final item in _queue)
+          if (item.remote != null) item.remote!.id,
+        seed,
+      };
+      final tracks = <TrackInfo>[];
+      for (final song in page.songs) {
+        final track = trackInfoFromInnerTubeSong(song);
+        if (!inQueue.add(track.id)) continue;
+        if (GhostDislikes.instance.isDisliked(
+          id: track.id,
+          title: track.title,
+          artist: track.artist,
+        )) {
+          continue;
+        }
+        tracks.add(track);
+        if (tracks.length >= 25) break;
+      }
+      if (tracks.isEmpty || _disposed) return false;
+      return enqueueTracks(remote: tracks, playNext: false);
+    } on Object catch (error) {
+      debugPrint('[Autoplay] no se pudo seguir: $error');
+      return false;
+    }
   }
 
   bool _isQueueItemDisliked(_QueueItem item) {
