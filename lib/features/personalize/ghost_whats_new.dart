@@ -24,6 +24,19 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.17',
+    date: '30 nov 2026',
+    improvements: <String>[
+      'Tu Resumen renovado, estilo Wrapped: fondos de colores que se mueven, '
+          'números que cuentan solos, portadas que giran y entran animadas, '
+          'tu hora favorita y una tarjeta final con tu top.',
+      'Compartí tu Resumen: cada historia tiene "Compartir" y sale como '
+          'imagen con la marca GhostMusic, lista para WhatsApp, Instagram y '
+          'cualquier app.',
+    ],
+    fixes: <String>[],
+  ),
+  GhostRelease(
     version: '1.6.16',
     date: '30 nov 2026',
     improvements: <String>[
