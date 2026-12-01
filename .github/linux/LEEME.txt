@@ -1,0 +1,16 @@
+GhostMusic para Linux
+=====================
+
+Instalar (Ubuntu, Debian, Mint, Pop!_OS, Fedora, Arch, Manjaro...):
+  1. Abrí una terminal en esta carpeta.
+  2. Corré:   ./install.sh
+     Instala las librerías que hacen falta (gtk3, mpv, libsecret, jsoncpp,
+     sqlite, zenity) y deja GhostMusic en el menú de aplicaciones.
+  3. Abrilo desde el menú o escribiendo:   ghostmusic
+
+Quitarlo:
+  ./install.sh --desinstalar
+
+Solo probarlo sin instalar:
+  ./ghostmusic/ghostmusic
+  (necesitás tener instalado mpv / libmpv)

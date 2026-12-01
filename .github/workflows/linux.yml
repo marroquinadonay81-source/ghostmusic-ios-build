@@ -1,0 +1,128 @@
+name: GhostMusic Linux (Ubuntu, Debian, Arch...)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: linux-build
+  cancel-in-progress: true
+
+# Para publicar el release "linux-latest" con los archivos.
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    # Ubuntu 24.04 trae libmpv2 (libmpv.so.2), la misma que usa Arch.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Librerias para compilar
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang cmake ninja-build pkg-config git curl file \
+            libgtk-3-dev liblzma-dev libstdc++-12-dev \
+            libmpv-dev libsecret-1-dev libjsoncpp-dev libsqlite3-dev \
+            libayatana-appindicator3-dev libnotify-dev \
+            desktop-file-utils
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Versiones
+        run: flutter --version
+
+      - name: Crear la parte de Linux
+        run: |
+          flutter config --enable-linux-desktop
+          flutter create --platforms=linux --org com.ghostmusic --project-name ghost_music .
+          rm -f test/widget_test.dart || true
+          # Nombre del programa y de la ventana: GhostMusic.
+          sed -i 's/set(BINARY_NAME "ghost_music")/set(BINARY_NAME "ghostmusic")/' linux/CMakeLists.txt
+          sed -i 's/set(APPLICATION_ID "[^"]*")/set(APPLICATION_ID "com.ghostmusic.GhostMusic")/' linux/CMakeLists.txt
+          find linux -name 'my_application.cc' -exec sed -i 's/"ghost_music"/"GhostMusic"/g' {} +
+          grep -n "BINARY_NAME\|APPLICATION_ID" linux/CMakeLists.txt
+
+      - name: Dependencias
+        run: flutter pub get
+
+      - name: Compilar
+        run: |
+          set -o pipefail
+          flutter build linux --release --dart-define=GHOST_AI_KEY=${{ secrets.GHOST_AI_KEY }} -v 2>&1 | tee build.log | grep -E "error|Error|Built build" || true
+          test -x build/linux/x64/release/bundle/ghostmusic
+
+      - name: Errores de compilacion (si fallo)
+        if: failure()
+        run: |
+          {
+            echo '## Errores'
+            echo '```'
+            grep -E "error:|Error: |\.dart:[0-9]+:[0-9]+: Error" build.log | sort -u | head -80 || true
+            echo '```'
+            echo '## Final del log'
+            echo '```'
+            tail -60 build.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Empaquetar (tar.gz y AppImage)
+        run: |
+          set -e
+          B=build/linux/x64/release/bundle
+          mkdir -p dist/GhostMusic
+          cp -r "$B" dist/GhostMusic/ghostmusic
+          cp assets/icons/ghost_icon.png dist/GhostMusic/ghostmusic.png
+          cp .github/linux/install.sh dist/GhostMusic/install.sh
+          cp .github/linux/ghostmusic.desktop dist/GhostMusic/ghostmusic.desktop
+          cp .github/linux/LEEME.txt dist/GhostMusic/LEEME.txt
+          chmod +x dist/GhostMusic/install.sh dist/GhostMusic/ghostmusic/ghostmusic
+          tar -C dist -czf dist/GhostMusic-linux-x64.tar.gz GhostMusic
+
+          # AppImage: un solo archivo que se abre con doble clic.
+          A=dist/AppDir
+          mkdir -p "$A"
+          cp -r "$B" "$A/ghostmusic"
+          cp assets/icons/ghost_icon.png "$A/ghostmusic.png"
+          cp .github/linux/ghostmusic.desktop "$A/ghostmusic.desktop"
+          sed -i 's|^Exec=.*|Exec=ghostmusic %U|' "$A/ghostmusic.desktop"
+          printf '%s\n' '#!/bin/sh' \
+            'HERE="$(dirname "$(readlink -f "$0")")"' \
+            'exec "$HERE/ghostmusic/ghostmusic" "$@"' > "$A/AppRun"
+          chmod +x "$A/AppRun"
+          desktop-file-validate "$A/ghostmusic.desktop" || true
+          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          ARCH=x86_64 ./appimagetool --appimage-extract-and-run "$A" dist/GhostMusic-x86_64.AppImage
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: GhostMusic-Linux
+          path: |
+            dist/GhostMusic-linux-x64.tar.gz
+            dist/GhostMusic-x86_64.AppImage
+          retention-days: 3
+
+      - name: Publicar en Releases (linux-latest)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: linux-latest
+          name: GhostMusic para Linux
+          make_latest: false
+          body: |
+            GhostMusic para Linux (Ubuntu, Debian, Linux Mint, Pop!_OS, Fedora, Arch, Manjaro, EndeavourOS...).
+
+            Opción fácil: bajá GhostMusic-linux-x64.tar.gz, descomprimilo y corré ./install.sh (instala las librerías y deja GhostMusic en el menú).
+            AppImage: bajá GhostMusic-x86_64.AppImage, dale permiso de ejecución y abrilo (necesita mpv instalado).
+            Arch: usá el PKGBUILD (makepkg -si).
+          files: |
+            dist/GhostMusic-linux-x64.tar.gz
+            dist/GhostMusic-x86_64.AppImage

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=GhostMusic
+GenericName=Reproductor de música
+Comment=Escuchá tu música en alta calidad
+Exec=ghostmusic %U
+Icon=ghostmusic
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=music;musica;player;hifi;flac;
+StartupWMClass=com.ghostmusic.GhostMusic
+MimeType=x-scheme-handler/ghostmusic;
