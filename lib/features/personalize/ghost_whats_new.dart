@@ -24,6 +24,30 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.27',
+    date: '1 dic 2026',
+    improvements: <String>[
+      'Compartir como Spotify (iPhone): nuevo estilo "Video" con el video '
+          'musical moviéndose detrás de la tarjeta. "Compartir video con la '
+          'canción" arma un video de 15 segundos con la canción sonando, '
+          'listo para Estados de WhatsApp, Historias de Instagram, etc.',
+    ],
+    fixes: <String>[],
+  ),
+  GhostRelease(
+    version: '1.6.26',
+    date: '1 dic 2026',
+    improvements: <String>[
+      'Modo solo video, como Spotify: cuando la canción tiene video, a los '
+          'pocos segundos se esconden los controles y queda lo mínimo '
+          '(cerrar, menú, carátula, nombre, botón + y la barrita). Tocá la '
+          'pantalla para ver todo otra vez.',
+      'Tu Resumen: las canciones ahora se cruzan suave (crossfade), sin '
+          'silencio entre una y otra.',
+    ],
+    fixes: <String>[],
+  ),
+  GhostRelease(
     version: '1.6.25',
     date: '1 dic 2026',
     improvements: <String>[],

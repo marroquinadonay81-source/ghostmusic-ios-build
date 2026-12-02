@@ -765,6 +765,21 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
                               // pantalla esconde los controles y deja el video.
                               enabled: videoBehind &&
                                   !widget.style.isFlowLayout,
+                              isPlaying:
+                                  snapshot.status == PlayerStatus.playing,
+                              // Lo mínimo encima del video, como Spotify.
+                              overlay: _GhostVideoMiniChrome(
+                                snapshot: snapshot,
+                                artworkSource: artworkSource,
+                                artworkFallbackSource: artworkFallbackSource,
+                                isFavorite: isFavorite,
+                                savedTrackId: savedTrackId,
+                                onCollapse: widget.onCollapse,
+                                onOpenSearch: widget.onOpenSearch,
+                                onOpenArtist: onOpenArtist,
+                                onOpenAlbum: onOpenAlbum,
+                                strings: strings,
+                              ),
                               child: widget.style == PlayerStyle.aether &&
                             !mobileLandscape
                         ? GhostAetherPlayerLayout(
@@ -5595,6 +5610,31 @@ Future<void> _shareTrack({
                 snap?.duration ?? Duration.zero,
               ),
             );
+      },
+      // Como Spotify: el pedacito del video musical detrás de la tarjeta.
+      resolveCanvas: () async {
+        final snap = ref.read(playerControllerProvider).value;
+        final uri = await ref
+            .read(youtubeClipCanvasResolverProvider)
+            .resolve(
+              SpotifyCanvasTrack(
+                snap?.title ?? track.title,
+                snap?.artist ?? track.artist,
+                snap?.duration ?? Duration.zero,
+              ),
+            );
+        if (uri == null) return null;
+        final window = YouTubeClipCanvasResolver.clipWindow(uri);
+        if (window == null) return null;
+        final plain = uri.removeFragment();
+        return GhostShareCanvas(
+          uri: plain,
+          headers:
+              YouTubeClipCanvasResolver.headersByUrl[plain.toString()] ??
+              const <String, String>{},
+          start: window.$1,
+          length: window.$2,
+        );
       },
       onShareLink: () => _shareTrackLink(
         context: context,

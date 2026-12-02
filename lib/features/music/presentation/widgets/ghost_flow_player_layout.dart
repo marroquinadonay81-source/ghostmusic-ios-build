@@ -93,12 +93,28 @@ class _GhostFlowPlayerLayoutState extends ConsumerState<_GhostFlowPlayerLayout>
     curve: Curves.easeInOutCubic,
   );
 
+  /// Con video, a los pocos segundos sin tocar nada se esconden los
+  /// controles y queda solo el video (como Spotify).
+  Timer? _autoHide;
+
+  void _restartAutoHide() {
+    _autoHide?.cancel();
+    if (!_hasVideo) return;
+    _autoHide = Timer(const Duration(seconds: 5), () {
+      if (!mounted || !_hasVideo) return;
+      if (_lyrics.value > 0.05 || _immersive.value > 0.5) return;
+      if (widget.snapshot.status != PlayerStatus.playing) return;
+      _immersive.forward();
+    });
+  }
+
   @override
   void initState() {
     super.initState();
     unawaited(GhostPlayerControlsPrefs.load());
     _lyrics.addListener(_publishChrome);
     _immersive.addListener(_publishChrome);
+    _restartAutoHide();
   }
 
   /// Avisa a los botones de encima (velocidad, Música/Video) si deben
@@ -122,10 +138,17 @@ class _GhostFlowPlayerLayoutState extends ConsumerState<_GhostFlowPlayerLayout>
     if (!_hasVideo && _immersive.value > 0) {
       _immersive.reverse();
     }
+    if (_hasVideo != _hadVideo) {
+      _hadVideo = _hasVideo;
+      _restartAutoHide();
+    }
   }
+
+  late bool _hadVideo = _hasVideo;
 
   @override
   void dispose() {
+    _autoHide?.cancel();
     _lyrics.removeListener(_publishChrome);
     _immersive.removeListener(_publishChrome);
     _lyrics.dispose();
@@ -154,6 +177,7 @@ class _GhostFlowPlayerLayoutState extends ConsumerState<_GhostFlowPlayerLayout>
     if (!_hasVideo) return;
     if (_immersive.value > 0.5) {
       _immersive.reverse();
+      _restartAutoHide();
     } else {
       _immersive.forward();
     }
@@ -226,7 +250,15 @@ class _GhostFlowPlayerLayoutState extends ConsumerState<_GhostFlowPlayerLayout>
         final fullScreen = Offset.zero & Size(fullW, h);
         final bigTitleTop = bigArt.bottom + (_lienzo ? 6 : 18);
 
-        return GestureDetector(
+        return Listener(
+          behavior: HitTestBehavior.translucent,
+          // Cualquier toque reinicia la cuenta para esconder los controles.
+          // (mientras tenés el dedo encima no se esconde nada).
+          onPointerDown: (_) => _autoHide?.cancel(),
+          onPointerUp: (_) {
+            if (_immersive.value < 0.5) _restartAutoHide();
+          },
+          child: GestureDetector(
           behavior: HitTestBehavior.translucent,
           onTap: _hasVideo ? _toggleImmersive : null,
           child: AnimatedBuilder(
@@ -421,26 +453,30 @@ class _GhostFlowPlayerLayoutState extends ConsumerState<_GhostFlowPlayerLayout>
                       ),
                     ),
                   ),
-                  // Aviso pequeño en modo video.
-                  if (im > 0.6)
-                    Positioned(
-                      bottom: bottomInset + 18,
-                      left: 0,
-                      right: 0,
-                      child: IgnorePointer(
-                        child: Opacity(
-                          opacity: ((im - 0.6) / 0.4).clamp(0.0, 1.0) * 0.6,
-                          child: const Text(
-                            'Tocá para ver los controles',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: Colors.white, fontSize: 11),
-                          ),
+                  // Modo solo video: lo mínimo, como Spotify (arriba cerrar
+                  // y menú; abajo carátula, nombre, "+" y la barrita).
+                  if (im > 0.02)
+                    Positioned.fill(
+                      child: _fade(
+                        im,
+                        _GhostVideoMiniChrome(
+                          snapshot: snapshot,
+                          artworkSource: widget.artworkSource,
+                          artworkFallbackSource: widget.artworkFallbackSource,
+                          isFavorite: widget.isFavorite,
+                          savedTrackId: widget.savedTrackId,
+                          onCollapse: widget.onCollapse,
+                          onOpenSearch: widget.onOpenSearch,
+                          onOpenArtist: widget.onOpenArtist,
+                          onOpenAlbum: widget.onOpenAlbum,
+                          strings: widget.strings,
                         ),
                       ),
                     ),
                 ],
               );
             },
+          ),
           ),
         );
       },
@@ -1688,10 +1724,19 @@ class _FlowLyricPreview extends ConsumerWidget {
 /// toque en la pantalla esconde los controles y deja solo el video; otro
 /// toque los regresa.
 class _GhostImmersiveChrome extends StatefulWidget {
-  const _GhostImmersiveChrome({required this.enabled, required this.child});
+  const _GhostImmersiveChrome({
+    required this.enabled,
+    required this.child,
+    this.overlay,
+    this.isPlaying = true,
+  });
 
   final bool enabled;
   final Widget child;
+
+  /// Lo mínimo que queda encima del video cuando se esconden los controles.
+  final Widget? overlay;
+  final bool isPlaying;
 
   @override
   State<_GhostImmersiveChrome> createState() => _GhostImmersiveChromeState();
@@ -1699,6 +1744,29 @@ class _GhostImmersiveChrome extends StatefulWidget {
 
 class _GhostImmersiveChromeState extends State<_GhostImmersiveChrome> {
   bool _hidden = false;
+  Timer? _autoHide;
+
+  @override
+  void initState() {
+    super.initState();
+    _restartAutoHide();
+  }
+
+  void _setHidden(bool value) {
+    if (_hidden == value) return;
+    setState(() => _hidden = value);
+    ghostPlayerChromeHidden.value = value;
+  }
+
+  /// A los pocos segundos sin tocar nada se esconden los controles.
+  void _restartAutoHide() {
+    _autoHide?.cancel();
+    if (!widget.enabled || _hidden) return;
+    _autoHide = Timer(const Duration(seconds: 5), () {
+      if (!mounted || !widget.enabled || !widget.isPlaying) return;
+      _setHidden(true);
+    });
+  }
 
   @override
   void didUpdateWidget(covariant _GhostImmersiveChrome oldWidget) {
@@ -1707,10 +1775,12 @@ class _GhostImmersiveChromeState extends State<_GhostImmersiveChrome> {
       _hidden = false;
       ghostPlayerChromeHidden.value = false;
     }
+    if (widget.enabled != oldWidget.enabled) _restartAutoHide();
   }
 
   @override
   void dispose() {
+    _autoHide?.cancel();
     if (_hidden) ghostPlayerChromeHidden.value = false;
     super.dispose();
   }
@@ -1718,17 +1788,318 @@ class _GhostImmersiveChromeState extends State<_GhostImmersiveChrome> {
   @override
   Widget build(BuildContext context) {
     if (!widget.enabled) return widget.child;
-    return GestureDetector(
+    final overlay = widget.overlay;
+    return Listener(
       behavior: HitTestBehavior.translucent,
-      onTap: () {
-        setState(() => _hidden = !_hidden);
-        ghostPlayerChromeHidden.value = _hidden;
+      onPointerDown: (_) => _autoHide?.cancel(),
+      onPointerUp: (_) {
+        if (!_hidden) _restartAutoHide();
       },
-      child: AnimatedOpacity(
-        opacity: _hidden ? 0 : 1,
-        duration: const Duration(milliseconds: 320),
-        curve: Curves.easeInOutCubic,
-        child: IgnorePointer(ignoring: _hidden, child: widget.child),
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTap: () {
+          _setHidden(!_hidden);
+          _restartAutoHide();
+        },
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            AnimatedOpacity(
+              opacity: _hidden ? 0 : 1,
+              duration: const Duration(milliseconds: 320),
+              curve: Curves.easeInOutCubic,
+              child: IgnorePointer(ignoring: _hidden, child: widget.child),
+            ),
+            if (overlay != null)
+              AnimatedOpacity(
+                opacity: _hidden ? 1 : 0,
+                duration: const Duration(milliseconds: 320),
+                curve: Curves.easeInOutCubic,
+                child: IgnorePointer(ignoring: !_hidden, child: overlay),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Modo solo video (como Spotify): arriba cerrar, "Reproduciendo" y el
+/// menú; abajo la carátula chiquita, el nombre, el botón de favoritos y una
+/// barrita de progreso finita. Tocar cualquier otro lado regresa los
+/// controles completos.
+class _GhostVideoMiniChrome extends ConsumerWidget {
+  const _GhostVideoMiniChrome({
+    required this.snapshot,
+    required this.artworkSource,
+    required this.artworkFallbackSource,
+    required this.isFavorite,
+    required this.savedTrackId,
+    required this.onCollapse,
+    required this.onOpenSearch,
+    required this.onOpenArtist,
+    required this.onOpenAlbum,
+    required this.strings,
+  });
+
+  final PlayerSnapshot snapshot;
+  final String? artworkSource;
+  final String? artworkFallbackSource;
+  final bool isFavorite;
+  final String? savedTrackId;
+  final VoidCallback? onCollapse;
+  final VoidCallback? onOpenSearch;
+  final VoidCallback? onOpenArtist;
+  final VoidCallback? onOpenAlbum;
+  final AppStrings strings;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final media = MediaQuery.of(context);
+    final bottomInset = math.max(media.viewPadding.bottom, media.padding.bottom);
+    final album = (snapshot.album ?? '').trim();
+    const shadow = <Shadow>[Shadow(color: Color(0x99000000), blurRadius: 10)];
+    final durationMs = snapshot.duration?.inMilliseconds ?? 0;
+    final progress = durationMs <= 0
+        ? 0.0
+        : ref.watch(
+            playerControllerProvider.select((p) {
+              final pos = p.value?.position.inMilliseconds ?? 0;
+              // Redondeado para no redibujar a cada instante.
+              return ((pos / durationMs).clamp(0.0, 1.0) * 400).round() / 400;
+            }),
+          );
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // Sombras suaves arriba y abajo para que se lea sobre el video.
+        const IgnorePointer(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                stops: [0, 0.18, 0.62, 1],
+                colors: [
+                  Color(0x73000000),
+                  Color(0x00000000),
+                  Color(0x00000000),
+                  Color(0xA6000000),
+                ],
+              ),
+            ),
+          ),
+        ),
+        SafeArea(
+          bottom: false,
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+              child: Row(
+                children: [
+                  IconButton(
+                    tooltip: 'Cerrar',
+                    onPressed: onCollapse,
+                    icon: const Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      size: 32,
+                      color: Colors.white,
+                      shadows: shadow,
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      album.isNotEmpty ? album : 'Reproduciendo',
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        shadows: shadow,
+                      ),
+                    ),
+                  ),
+                  _PlayerMenu(
+                    snapshot: snapshot,
+                    isFavorite: isFavorite,
+                    savedTrackId: savedTrackId,
+                    onOpenSearch: onOpenSearch,
+                    onOpenArtist: onOpenArtist,
+                    onOpenAlbum: onOpenAlbum,
+                    strings: strings,
+                    appleStyle: true,
+                    compact: true,
+                    triggerIconColor: Colors.white,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: bottomInset + 18,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 22),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(6),
+                          child: SizedBox.square(
+                            dimension: 48,
+                            child: SourceImage(
+                              source: artworkSource,
+                              fallbackSource: artworkFallbackSource,
+                              fit: BoxFit.cover,
+                              cacheWidth: 160,
+                              fallback: const ColoredBox(color: Colors.black26),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: onOpenArtist,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  snapshot.title ?? strings.noTitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w800,
+                                    shadows: shadow,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  snapshot.artist ?? strings.unknownArtist,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.78),
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w500,
+                                    shadows: shadow,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        _GhostMiniAddButton(
+                          snapshot: snapshot,
+                          isFavorite: isFavorite,
+                          savedTrackId: savedTrackId,
+                          strings: strings,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(2),
+                      child: SizedBox(
+                        height: 3,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            ColoredBox(
+                              color: Colors.white.withValues(alpha: 0.28),
+                            ),
+                            FractionallySizedBox(
+                              alignment: Alignment.centerLeft,
+                              widthFactor: progress,
+                              child: const ColoredBox(color: Colors.white),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// El "+" de Spotify: agrega a favoritos (y se vuelve un check verde si ya
+/// está).
+class _GhostMiniAddButton extends ConsumerWidget {
+  const _GhostMiniAddButton({
+    required this.snapshot,
+    required this.isFavorite,
+    required this.savedTrackId,
+    required this.strings,
+  });
+
+  final PlayerSnapshot snapshot;
+  final bool isFavorite;
+  final String? savedTrackId;
+  final AppStrings strings;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final hasIdentity =
+        (snapshot.trackId?.trim().isNotEmpty ?? false) ||
+        (snapshot.sourceUrl?.trim().isNotEmpty ?? false);
+    return IconButton(
+      tooltip: isFavorite
+          ? strings.removeFromFavorites
+          : strings.addToFavorites,
+      onPressed: !snapshot.isExternal && hasIdentity
+          ? () {
+              unawaited(HapticFeedback.selectionClick());
+              unawaited(
+                _toggleFavoriteForSnapshot(
+                  context: context,
+                  ref: ref,
+                  snapshot: snapshot,
+                  isFavorite: isFavorite,
+                  savedTrackId: savedTrackId,
+                  strings: strings,
+                ),
+              );
+            }
+          : null,
+      icon: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 220),
+        child: isFavorite
+            ? const Icon(
+                Icons.check_circle_rounded,
+                key: ValueKey('mini-fav-on'),
+                size: 32,
+                color: Color(0xFF1ED760),
+              )
+            : const Icon(
+                Icons.add_circle_outline_rounded,
+                key: ValueKey('mini-fav-off'),
+                size: 32,
+                color: Colors.white,
+                shadows: <Shadow>[
+                  Shadow(color: Color(0x99000000), blurRadius: 10),
+                ],
+              ),
       ),
     );
   }

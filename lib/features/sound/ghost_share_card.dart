@@ -7,9 +7,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:video_player/video_player.dart';
 
 import '../../services/spotify_canvas/youtube_clip_canvas.dart';
 import 'ghost_share_video.dart';
+
+export 'ghost_share_video.dart' show GhostShareCanvas;
 
 /// Hoja "Compartir" estilo Spotify: tarjeta con carátula (para historias de
 /// Instagram, WhatsApp, etc.), tarjeta con letra o solo el enlace.
@@ -22,6 +25,7 @@ Future<void> showGhostShareSheet(
   required Future<void> Function() onShareLink,
   List<String> lyrics = const [],
   Future<GhostShareAudio?> Function()? resolveAudio,
+  Future<GhostShareCanvas?> Function()? resolveCanvas,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -35,11 +39,12 @@ Future<void> showGhostShareSheet(
       onShareLink: onShareLink,
       lyrics: lyrics,
       resolveAudio: resolveAudio,
+      resolveCanvas: resolveCanvas,
     ),
   );
 }
 
-enum _CardStyle { gradient, vinyl, poster }
+enum _CardStyle { video, gradient, vinyl, poster }
 
 enum _CardShape { story, square }
 
@@ -52,6 +57,7 @@ class _GhostShareSheet extends StatefulWidget {
     required this.onShareLink,
     required this.lyrics,
     this.resolveAudio,
+    this.resolveCanvas,
   });
 
   final String title;
@@ -61,6 +67,7 @@ class _GhostShareSheet extends StatefulWidget {
   final Future<void> Function() onShareLink;
   final List<String> lyrics;
   final Future<GhostShareAudio?> Function()? resolveAudio;
+  final Future<GhostShareCanvas?> Function()? resolveCanvas;
 
   @override
   State<_GhostShareSheet> createState() => _GhostShareSheetState();
@@ -76,6 +83,59 @@ class _GhostShareSheetState extends State<_GhostShareSheet> {
   Color _b = const Color(0xFF111118);
   bool _busy = false;
   String? _videoStatus;
+
+  /// El pedacito del video musical (estilo "Video", como Spotify).
+  GhostShareCanvas? _canvas;
+  VideoPlayerController? _preview;
+  bool _styleTouched = false;
+
+  /// Al compartir como imagen, la tarjeta "Video" lleva fondo (si no,
+  /// quedaría transparente).
+  bool _opaqueCard = false;
+
+  bool get _videoStyle => _style == _CardStyle.video && _canvas != null;
+
+  Future<void> _loadCanvas() async {
+    final resolve = widget.resolveCanvas;
+    if (resolve == null || !GhostShareVideo.supported) return;
+    try {
+      final canvas = await resolve().timeout(const Duration(seconds: 25));
+      if (canvas == null || !mounted) return;
+      final controller = VideoPlayerController.networkUrl(
+        canvas.uri,
+        httpHeaders: canvas.headers,
+        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+      );
+      await controller.initialize().timeout(const Duration(seconds: 20));
+      if (!mounted) {
+        await controller.dispose();
+        return;
+      }
+      await controller.setVolume(0);
+      await controller.seekTo(canvas.start);
+      controller.addListener(() {
+        final end = canvas.start + canvas.length;
+        if (controller.value.position >= end) {
+          unawaited(controller.seekTo(canvas.start));
+        }
+      });
+      await controller.play();
+      setState(() {
+        _canvas = canvas;
+        _preview = controller;
+        // Como Spotify: abre con el video, si todavía no escogiste otro.
+        if (!_styleTouched) _style = _CardStyle.video;
+      });
+    } on Object {
+      // Sin video: quedan los otros estilos.
+    }
+  }
+
+  @override
+  void dispose() {
+    unawaited(_preview?.dispose());
+    super.dispose();
+  }
 
   bool get _canShareVideo =>
       GhostShareVideo.supported && widget.resolveAudio != null;
@@ -96,14 +156,45 @@ class _GhostShareSheetState extends State<_GhostShareSheet> {
       if (audio == null) {
         throw StateError('No encontramos el audio de esta canción.');
       }
-      final file = await GhostShareVideo.make(
-        card: card,
-        audio: audio,
-        title: widget.title,
-        onStatus: (status) {
-          if (mounted) setState(() => _videoStatus = status);
-        },
-      );
+      final canvas = _videoStyle ? _canvas : null;
+      File file;
+      if (canvas != null) {
+        try {
+          file = await GhostShareVideo.makeWithCanvas(
+            overlay: card,
+            canvas: canvas,
+            audio: audio,
+            title: widget.title,
+            onStatus: (status) {
+              if (mounted) setState(() => _videoStatus = status);
+            },
+          );
+        } on Object {
+          // Si el video no se pudo armar, se manda la tarjeta quieta con la
+          // canción (con fondo, para que no salga transparente).
+          if (mounted) {
+            setState(() => _videoStatus = 'Probando sin el video…');
+          }
+          final still = await _renderCard(opaque: true);
+          file = await GhostShareVideo.make(
+            card: still,
+            audio: audio,
+            title: widget.title,
+            onStatus: (status) {
+              if (mounted) setState(() => _videoStatus = status);
+            },
+          );
+        }
+      } else {
+        file = await GhostShareVideo.make(
+          card: card,
+          audio: audio,
+          title: widget.title,
+          onStatus: (status) {
+            if (mounted) setState(() => _videoStatus = status);
+          },
+        );
+      }
       if (mounted) setState(() => _videoStatus = null);
       await SharePlus.instance.share(
         ShareParams(
@@ -141,6 +232,7 @@ class _GhostShareSheetState extends State<_GhostShareSheet> {
   void initState() {
     super.initState();
     unawaited(_loadColors());
+    unawaited(_loadCanvas());
     if (widget.lyrics.isNotEmpty) {
       for (var i = 0; i < math.min(3, widget.lyrics.length); i++) {
         _lines.add(i);
@@ -195,7 +287,19 @@ class _GhostShareSheetState extends State<_GhostShareSheet> {
     }
   }
 
-  Future<File> _renderCard() async {
+  Future<File> _renderCard({bool opaque = false}) async {
+    if (opaque && _style == _CardStyle.video) {
+      setState(() => _opaqueCard = true);
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    try {
+      return await _captureCard();
+    } finally {
+      if (_opaqueCard && mounted) setState(() => _opaqueCard = false);
+    }
+  }
+
+  Future<File> _captureCard() async {
     final boundary =
         _cardKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
     final logical = boundary.size;
@@ -214,7 +318,7 @@ class _GhostShareSheetState extends State<_GhostShareSheet> {
   Future<void> _shareCard() async {
     setState(() => _busy = true);
     try {
-      final file = await _renderCard();
+      final file = await _renderCard(opaque: true);
       await SharePlus.instance.share(
         ShareParams(
           files: [XFile(file.path, mimeType: 'image/png')],
@@ -279,9 +383,23 @@ class _GhostShareSheetState extends State<_GhostShareSheet> {
                   aspectRatio: aspect,
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(16),
-                    child: RepaintBoundary(
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (_style == _CardStyle.video && _preview != null)
+                          FittedBox(
+                            fit: BoxFit.cover,
+                            clipBehavior: Clip.hardEdge,
+                            child: SizedBox(
+                              width: _preview!.value.size.width,
+                              height: _preview!.value.size.height,
+                              child: VideoPlayer(_preview!),
+                            ),
+                          ),
+                        RepaintBoundary(
                       key: _cardKey,
                       child: _ShareCard(
+                        opaque: _opaqueCard,
                         style: _style,
                         shape: _shape,
                         title: widget.title,
@@ -297,6 +415,8 @@ class _GhostShareSheetState extends State<_GhostShareSheet> {
                             : const [],
                       ),
                     ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -308,6 +428,7 @@ class _GhostShareSheetState extends State<_GhostShareSheet> {
               alignment: WrapAlignment.center,
               children: [
                 for (final (style, label) in [
+                  if (_canvas != null) (_CardStyle.video, 'Video'),
                   (_CardStyle.gradient, 'Degradado'),
                   (_CardStyle.vinyl, 'Vinilo'),
                   (_CardStyle.poster, 'Póster'),
@@ -315,7 +436,10 @@ class _GhostShareSheetState extends State<_GhostShareSheet> {
                   ChoiceChip(
                     label: Text(label),
                     selected: _style == style,
-                    onSelected: (_) => setState(() => _style = style),
+                    onSelected: (_) => setState(() {
+                      _style = style;
+                      _styleTouched = true;
+                    }),
                   ),
                 const SizedBox(width: 8),
                 ChoiceChip(
@@ -383,7 +507,11 @@ class _GhostShareSheetState extends State<_GhostShareSheet> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.music_note_rounded),
-                label: const Text('Compartir con la canción'),
+                label: Text(
+                  _videoStyle
+                      ? 'Compartir video con la canción'
+                      : 'Compartir con la canción',
+                ),
               ),
               const SizedBox(height: 8),
             ],
@@ -418,8 +546,12 @@ class _ShareCard extends StatelessWidget {
     required this.colorA,
     required this.colorB,
     required this.lyrics,
+    this.opaque = false,
   });
 
+  /// Estilo "Video": con fondo (para la imagen) o transparente (para que se
+  /// vea el video detrás).
+  final bool opaque;
   final _CardStyle style;
   final _CardShape shape;
   final String title;
@@ -511,6 +643,72 @@ class _ShareCard extends StatelessWidget {
               );
 
         switch (style) {
+          case _CardStyle.video:
+            // Como Spotify: la tarjeta encima y el video moviéndose detrás.
+            final img = image;
+            final cardW = w * (story ? 0.74 : 0.56);
+            final card = Container(
+              width: cardW,
+              padding: EdgeInsets.all(cardW * 0.06),
+              decoration: BoxDecoration(
+                color: colorB.withValues(alpha: 0.9),
+                borderRadius: BorderRadius.circular(cardW * 0.06),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x66000000),
+                    blurRadius: 30,
+                    offset: Offset(0, 10),
+                  ),
+                ],
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _cover(cardW * 0.88, radius: cardW * 0.035),
+                  SizedBox(height: cardW * 0.06),
+                  Text(
+                    title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: titleStyle.copyWith(fontSize: cardW * 0.085),
+                  ),
+                  SizedBox(height: cardW * 0.015),
+                  Text(
+                    artist,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: artistStyle.copyWith(fontSize: cardW * 0.058),
+                  ),
+                  SizedBox(height: cardW * 0.05),
+                  brand,
+                ],
+              ),
+            );
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                if (opaque)
+                  if (img != null)
+                    Image(image: img, fit: BoxFit.cover)
+                  else
+                    ColoredBox(color: colorA),
+                if (opaque)
+                  ColoredBox(color: Colors.black.withValues(alpha: 0.35)),
+                Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      card,
+                      if (lyrics.isNotEmpty) ...[
+                        SizedBox(height: w * 0.04),
+                        SizedBox(width: cardW, child: lyricBlock),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            );
           case _CardStyle.gradient:
             return DecoratedBox(
               decoration: BoxDecoration(

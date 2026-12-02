@@ -19,6 +19,7 @@ import 'package:video_player/video_player.dart';
 
 import '../../services/player/player_service.dart';
 import '../../services/spotify_canvas/spotify_canvas_resolver.dart';
+import '../../services/spotify_canvas/youtube_clip_canvas.dart';
 import '../music/presentation/providers/spotify_canvas_provider.dart';
 
 import '../music/presentation/providers/music_providers.dart';
@@ -674,24 +675,47 @@ class _RecapSoundtrack {
     }
   }
 
+  /// Audios ya encontrados (así la siguiente canción entra sin esperar).
+  final Map<String, Future<GhostShareAudio?>> _audioCache =
+      <String, Future<GhostShareAudio?>>{};
+
+  static String _keyOf(GhostRecapItem song) => '${song.name}|${song.subtitle}';
+
+  Future<GhostShareAudio?> _audioFor(GhostRecapItem song) {
+    return _audioCache.putIfAbsent(_keyOf(song), () async {
+      try {
+        return await container
+            .read(youtubeClipCanvasResolverProvider)
+            .resolveShareAudio(
+              SpotifyCanvasTrack(song.name, song.subtitle, Duration.zero),
+            )
+            .timeout(const Duration(seconds: 15));
+      } on Object {
+        return null;
+      }
+    });
+  }
+
+  /// Busca de una vez el audio de las canciones de las siguientes historias.
+  void prefetch(Iterable<GhostRecapItem?> songs) {
+    for (final song in songs) {
+      if (song != null) unawaited(_audioFor(song));
+    }
+  }
+
   Future<void> play(GhostRecapItem? song) async {
     if (_ended || song == null) return;
-    final key = '${song.name}|${song.subtitle}';
+    final key = _keyOf(song);
     if (key == _currentKey) return;
     _currentKey = key;
     final generation = ++_generation;
-    final old = _current;
-    _current = null;
-    unawaited(_fadeOutAndDispose(old));
+    // La canción anterior sigue sonando mientras carga la nueva; cuando la
+    // nueva está lista se cruzan (crossfade) y así no queda silencio.
+    VideoPlayerController? controller;
     try {
-      final audio = await container
-          .read(youtubeClipCanvasResolverProvider)
-          .resolveShareAudio(
-            SpotifyCanvasTrack(song.name, song.subtitle, Duration.zero),
-          )
-          .timeout(const Duration(seconds: 15));
+      final audio = await _audioFor(song);
       if (audio == null || generation != _generation || _ended) return;
-      final controller = VideoPlayerController.networkUrl(
+      controller = VideoPlayerController.networkUrl(
         audio.uri,
         httpHeaders: audio.headers,
         videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
@@ -705,10 +729,15 @@ class _RecapSoundtrack {
       await controller.setVolume(0);
       await controller.seekTo(audio.start);
       await controller.play();
+      final previous = _current;
       _current = controller;
-      await _fade(controller, 0, muted ? 0 : 1, generation);
+      unawaited(_fadeOutAndDispose(previous, steps: 20));
+      await _fade(controller, 0, muted ? 0 : 1, generation, steps: 20);
     } on Object {
-      // Sin música para esta historia (sin internet o no se encontró).
+      // Sin música nueva: se queda sonando la anterior.
+      if (controller != null && !identical(controller, _current)) {
+        unawaited(controller.dispose());
+      }
     }
   }
 
@@ -716,9 +745,9 @@ class _RecapSoundtrack {
     VideoPlayerController controller,
     double from,
     double to,
-    int generation,
-  ) async {
-    const steps = 12;
+    int generation, {
+    int steps = 12,
+  }) async {
     for (var i = 1; i <= steps; i++) {
       if (generation != _generation && to > from) return;
       try {
@@ -730,10 +759,13 @@ class _RecapSoundtrack {
     }
   }
 
-  Future<void> _fadeOutAndDispose(VideoPlayerController? controller) async {
+  Future<void> _fadeOutAndDispose(
+    VideoPlayerController? controller, {
+    int steps = 12,
+  }) async {
     if (controller == null) return;
     try {
-      await _fade(controller, controller.value.volume, 0, -1);
+      await _fade(controller, controller.value.volume, 0, -1, steps: steps);
       await controller.pause();
     } on Object {
       // nada
@@ -843,6 +875,9 @@ class _RecapStoriesState extends State<_RecapStories>
     unawaited(_timer.forward());
     unawaited(() async {
       await _soundtrack.begin();
+      _soundtrack.prefetch([
+        for (var i = 0; i < _pageCount; i++) _songForPage(i),
+      ]);
       await _soundtrack.play(_songForPage(0));
     }());
   }

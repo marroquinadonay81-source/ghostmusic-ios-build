@@ -13,6 +13,22 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../services/spotify_canvas/youtube_clip_canvas.dart';
 
+/// El pedacito del video musical que va moviéndose detrás de la tarjeta
+/// (como el Canvas de Spotify al compartir).
+class GhostShareCanvas {
+  const GhostShareCanvas({
+    required this.uri,
+    required this.headers,
+    required this.start,
+    required this.length,
+  });
+
+  final Uri uri;
+  final Map<String, String> headers;
+  final Duration start;
+  final Duration length;
+}
+
 abstract final class GhostShareVideo {
   static const _channel = MethodChannel('ghost_music/lock_artwork');
   static const clipLength = Duration(seconds: 30);
@@ -48,6 +64,54 @@ abstract final class GhostShareVideo {
       });
       if (path == null) {
         throw StateError('El iPhone no pudo armar el archivo.');
+      }
+      return File(path);
+    } finally {
+      try {
+        if (await audioFile.exists()) await audioFile.delete();
+      } on Object {
+        // nada
+      }
+    }
+  }
+
+  /// Como Spotify: el video musical moviéndose detrás de la tarjeta
+  /// ([overlay] es la tarjeta en PNG con el fondo transparente) y la canción
+  /// sonando. Dura [videoClipLength].
+  static const videoClipLength = Duration(seconds: 15);
+
+  static Future<File> makeWithCanvas({
+    required File overlay,
+    required GhostShareCanvas canvas,
+    required GhostShareAudio audio,
+    required String title,
+    void Function(String status)? onStatus,
+  }) async {
+    final dir = await getTemporaryDirectory();
+    final stamp = DateTime.now().millisecondsSinceEpoch;
+    final audioFile = File('${dir.path}/ghost_share_audio_$stamp.m4a');
+    final safe = title.replaceAll(RegExp(r'[^\w\- ]'), '').trim();
+    final outPath =
+        '${dir.path}/GhostMusic_${safe.isEmpty ? 'cancion' : safe}_$stamp.mp4';
+
+    try {
+      onStatus?.call('Bajando la canción…');
+      await _download(audio.uri, audio.headers, audioFile);
+
+      onStatus?.call('Armando el video con la canción…');
+      final path = await _channel.invokeMethod<String>('makeShareCanvas', {
+        'overlay': overlay.path,
+        'video': canvas.uri.toString(),
+        'videoHeaders': canvas.headers,
+        'clipStartMs': canvas.start.inMilliseconds,
+        'clipLengthMs': canvas.length.inMilliseconds,
+        'audio': audioFile.path,
+        'audioStartMs': audio.start.inMilliseconds,
+        'durationMs': videoClipLength.inMilliseconds,
+        'out': outPath,
+      });
+      if (path == null) {
+        throw StateError('El iPhone no pudo armar el video.');
       }
       return File(path);
     } finally {

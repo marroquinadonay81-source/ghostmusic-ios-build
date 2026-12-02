@@ -150,6 +150,33 @@ public class GhostLockArtworkPlugin: NSObject, FlutterPlugin {
       ) { ok in
         DispatchQueue.main.async { result(ok ? outPath : nil) }
       }
+    case "makeShareCanvas":
+      guard let args = call.arguments as? [String: Any],
+            let overlayPath = args["overlay"] as? String,
+            let videoText = args["video"] as? String,
+            let videoURL = URL(string: videoText),
+            let audioPath = args["audio"] as? String,
+            let outPath = args["out"] as? String
+      else {
+        result(nil)
+        return
+      }
+      func ms(_ key: String, _ fallback: Int) -> Int {
+        (args[key] as? NSNumber)?.intValue ?? fallback
+      }
+      Self.makeShareCanvas(
+        overlayPath: overlayPath,
+        videoURL: videoURL,
+        videoHeaders: args["videoHeaders"] as? [String: String] ?? [:],
+        clipStartMs: ms("clipStartMs", 0),
+        clipLengthMs: ms("clipLengthMs", 10000),
+        audioPath: audioPath,
+        audioStartMs: ms("audioStartMs", 0),
+        durationMs: ms("durationMs", 15000),
+        outPath: outPath
+      ) { ok in
+        DispatchQueue.main.async { result(ok ? outPath : nil) }
+      }
     default:
       result(FlutterMethodNotImplemented)
     }
@@ -713,5 +740,195 @@ extension GhostLockArtworkPlugin {
     writer.finishWriting { done.signal() }
     done.wait()
     return writer.status == .completed
+  }
+}
+
+extension GhostLockArtworkPlugin {
+  /// Como el "compartir" de Spotify: el pedacito del video musical
+  /// repitiéndose detrás de la tarjeta (PNG con el fondo transparente) y la
+  /// canción sonando. Sale un .mp4 del tamaño de la tarjeta (1080×1920 o
+  /// 1080×1080).
+  static func makeShareCanvas(
+    overlayPath: String,
+    videoURL: URL,
+    videoHeaders: [String: String],
+    clipStartMs: Int,
+    clipLengthMs: Int,
+    audioPath: String,
+    audioStartMs: Int,
+    durationMs: Int,
+    outPath: String,
+    completion: @escaping (Bool) -> Void
+  ) {
+    DispatchQueue.global(qos: .userInitiated).async {
+      guard let overlay = UIImage(contentsOfFile: overlayPath)?.cgImage else {
+        NSLog("GhostShareCanvas: no se pudo leer la tarjeta")
+        completion(false)
+        return
+      }
+      let render = CGSize(
+        width: CGFloat(max(2, (overlay.width / 2) * 2)),
+        height: CGFloat(max(2, (overlay.height / 2) * 2))
+      )
+
+      // El video musical directo de internet (solo se baja el pedacito).
+      var options: [String: Any] = [:]
+      if !videoHeaders.isEmpty {
+        options["AVURLAssetHTTPHeaderFieldsKey"] = videoHeaders
+      }
+      let videoAsset = AVURLAsset(url: videoURL, options: options)
+      let loaded = DispatchSemaphore(value: 0)
+      videoAsset.loadValuesAsynchronously(forKeys: ["tracks", "duration"]) {
+        loaded.signal()
+      }
+      if loaded.wait(timeout: .now() + 30) == .timedOut {
+        NSLog("GhostShareCanvas: el video tardó demasiado")
+        completion(false)
+        return
+      }
+      var loadError: NSError?
+      guard videoAsset.statusOfValue(forKey: "tracks", error: &loadError) == .loaded,
+            let videoTrack = videoAsset.tracks(withMediaType: .video).first
+      else {
+        NSLog("GhostShareCanvas: el video no cargó: \(String(describing: loadError))")
+        completion(false)
+        return
+      }
+
+      let audioAsset = AVURLAsset(url: URL(fileURLWithPath: audioPath))
+      guard let audioTrack = audioAsset.tracks(withMediaType: .audio).first else {
+        NSLog("GhostShareCanvas: el audio no tiene pista")
+        completion(false)
+        return
+      }
+
+      // Tiempos.
+      let audioTotal = audioAsset.duration
+      var duration = CMTime(value: CMTimeValue(max(durationMs, 3000)), timescale: 1000)
+      if CMTimeCompare(duration, audioTotal) > 0 { duration = audioTotal }
+      var audioStart = CMTime(value: CMTimeValue(max(audioStartMs, 0)), timescale: 1000)
+      if CMTimeCompare(CMTimeAdd(audioStart, duration), audioTotal) > 0 {
+        audioStart = CMTimeMaximum(.zero, CMTimeSubtract(audioTotal, duration))
+      }
+      let videoTotal = videoAsset.duration
+      var clipLength = CMTime(value: CMTimeValue(max(clipLengthMs, 1000)), timescale: 1000)
+      if CMTimeCompare(clipLength, videoTotal) > 0 { clipLength = videoTotal }
+      var clipStart = CMTime(value: CMTimeValue(max(clipStartMs, 0)), timescale: 1000)
+      if CMTimeCompare(CMTimeAdd(clipStart, clipLength), videoTotal) > 0 {
+        clipStart = CMTimeMaximum(.zero, CMTimeSubtract(videoTotal, clipLength))
+      }
+      guard CMTimeGetSeconds(clipLength) > 0.5 else {
+        completion(false)
+        return
+      }
+
+      let composition = AVMutableComposition()
+      guard
+        let compVideo = composition.addMutableTrack(
+          withMediaType: .video,
+          preferredTrackID: kCMPersistentTrackID_Invalid
+        ),
+        let compAudio = composition.addMutableTrack(
+          withMediaType: .audio,
+          preferredTrackID: kCMPersistentTrackID_Invalid
+        )
+      else {
+        completion(false)
+        return
+      }
+      do {
+        // El pedacito se repite hasta llenar el tiempo.
+        var at = CMTime.zero
+        while CMTimeCompare(at, duration) < 0 {
+          let left = CMTimeSubtract(duration, at)
+          let piece = CMTimeMinimum(clipLength, left)
+          try compVideo.insertTimeRange(
+            CMTimeRange(start: clipStart, duration: piece),
+            of: videoTrack,
+            at: at
+          )
+          at = CMTimeAdd(at, piece)
+        }
+        try compAudio.insertTimeRange(
+          CMTimeRange(start: audioStart, duration: duration),
+          of: audioTrack,
+          at: .zero
+        )
+      } catch {
+        NSLog("GhostShareCanvas: no se pudo juntar: \(error)")
+        completion(false)
+        return
+      }
+
+      // Cada cuadro: el video llenando todo, un velo suave y la tarjeta encima.
+      let overlayImage = CIImage(cgImage: overlay)
+      let frame = CGRect(origin: .zero, size: render)
+      let veil = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0.18))
+        .cropped(to: frame)
+      let videoComposition = AVMutableVideoComposition(
+        asset: composition,
+        applyingCIFiltersWithHandler: { request in
+          let source = request.sourceImage
+          let e = source.extent
+          guard e.width > 0, e.height > 0 else {
+            request.finish(with: overlayImage, context: nil)
+            return
+          }
+          let scale = max(render.width / e.width, render.height / e.height)
+          let moved = source
+            .transformed(by: CGAffineTransform(translationX: -e.minX, y: -e.minY))
+            .transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+            .transformed(by: CGAffineTransform(
+              translationX: (render.width - e.width * scale) / 2,
+              y: (render.height - e.height * scale) / 2
+            ))
+            .cropped(to: frame)
+          let output = overlayImage.composited(over: veil.composited(over: moved))
+          request.finish(with: output, context: nil)
+        }
+      )
+      videoComposition.renderSize = render
+      videoComposition.frameDuration = CMTime(value: 1, timescale: 30)
+
+      guard let export = AVAssetExportSession(
+        asset: composition,
+        presetName: AVAssetExportPresetHighestQuality
+      ) else {
+        completion(false)
+        return
+      }
+      try? FileManager.default.removeItem(atPath: outPath)
+      export.outputURL = URL(fileURLWithPath: outPath)
+      export.outputFileType = .mp4
+      export.shouldOptimizeForNetworkUse = true
+      export.videoComposition = videoComposition
+      let params = AVMutableAudioMixInputParameters(track: compAudio)
+      let fade = CMTime(value: 900, timescale: 1000)
+      params.setVolumeRamp(
+        fromStartVolume: 0,
+        toEndVolume: 1,
+        timeRange: CMTimeRange(start: .zero, duration: fade)
+      )
+      params.setVolumeRamp(
+        fromStartVolume: 1,
+        toEndVolume: 0,
+        timeRange: CMTimeRange(start: CMTimeSubtract(duration, fade), duration: fade)
+      )
+      let mix = AVMutableAudioMix()
+      mix.inputParameters = [params]
+      export.audioMix = mix
+      let done = DispatchSemaphore(value: 0)
+      export.exportAsynchronously { done.signal() }
+      if done.wait(timeout: .now() + 120) == .timedOut {
+        export.cancelExport()
+        NSLog("GhostShareCanvas: la exportación tardó demasiado")
+        completion(false)
+        return
+      }
+      if export.status != .completed {
+        NSLog("GhostShareCanvas: falló la exportación: \(String(describing: export.error))")
+      }
+      completion(export.status == .completed)
+    }
   }
 }
