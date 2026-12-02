@@ -90,6 +90,7 @@ abstract final class GhostShareVideo {
     final dir = await getTemporaryDirectory();
     final stamp = DateTime.now().millisecondsSinceEpoch;
     final audioFile = File('${dir.path}/ghost_share_audio_$stamp.m4a');
+    final videoFile = File('${dir.path}/ghost_share_clip_$stamp.mp4');
     final safe = title.replaceAll(RegExp(r'[^\w\- ]'), '').trim();
     final outPath =
         '${dir.path}/GhostMusic_${safe.isEmpty ? 'cancion' : safe}_$stamp.mp4';
@@ -98,11 +99,17 @@ abstract final class GhostShareVideo {
       onStatus?.call('Bajando la canción…');
       await _download(audio.uri, audio.headers, audioFile);
 
+      // El iPhone no puede armar el video leyéndolo directo de YouTube
+      // (por eso salía solo la carátula): se baja primero al teléfono. Es el
+      // video en calidad baja, así que pesa poco.
+      onStatus?.call('Bajando el video…');
+      await _download(canvas.uri, canvas.headers, videoFile);
+
       onStatus?.call('Armando el video con la canción…');
       final path = await _channel.invokeMethod<String>('makeShareCanvas', {
         'overlay': overlay.path,
-        'video': canvas.uri.toString(),
-        'videoHeaders': canvas.headers,
+        'video': videoFile.path,
+        'videoHeaders': const <String, String>{},
         'clipStartMs': canvas.start.inMilliseconds,
         'clipLengthMs': canvas.length.inMilliseconds,
         'audio': audioFile.path,
@@ -114,11 +121,15 @@ abstract final class GhostShareVideo {
         throw StateError('El iPhone no pudo armar el video.');
       }
       return File(path);
+    } on PlatformException catch (error) {
+      throw StateError(error.message ?? 'El iPhone no pudo armar el video.');
     } finally {
-      try {
-        if (await audioFile.exists()) await audioFile.delete();
-      } on Object {
-        // nada
+      for (final file in [audioFile, videoFile]) {
+        try {
+          if (await file.exists()) await file.delete();
+        } on Object {
+          // nada
+        }
       }
     }
   }

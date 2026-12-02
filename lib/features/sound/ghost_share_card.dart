@@ -169,11 +169,19 @@ class _GhostShareSheetState extends State<_GhostShareSheet> {
               if (mounted) setState(() => _videoStatus = status);
             },
           );
-        } on Object {
+        } on Object catch (error) {
           // Si el video no se pudo armar, se manda la tarjeta quieta con la
-          // canción (con fondo, para que no salga transparente).
+          // canción (con fondo, para que no salga transparente) y se avisa.
+          final reason = error is StateError ? error.message : '$error';
+          debugPrint('[Compartir] sin video: $reason');
           if (mounted) {
             setState(() => _videoStatus = 'Probando sin el video…');
+            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+              SnackBar(
+                content: Text('No se pudo poner el video ($reason). '
+                    'Se manda con la carátula.'),
+              ),
+            );
           }
           final still = await _renderCard(opaque: true);
           file = await GhostShareVideo.make(

@@ -154,10 +154,19 @@ public class GhostLockArtworkPlugin: NSObject, FlutterPlugin {
       guard let args = call.arguments as? [String: Any],
             let overlayPath = args["overlay"] as? String,
             let videoText = args["video"] as? String,
-            let videoURL = URL(string: videoText),
             let audioPath = args["audio"] as? String,
             let outPath = args["out"] as? String
       else {
+        result(nil)
+        return
+      }
+      // El video llega ya bajado al teléfono (ruta) o, si no, como enlace.
+      let videoURL: URL
+      if videoText.hasPrefix("/") {
+        videoURL = URL(fileURLWithPath: videoText)
+      } else if let remote = URL(string: videoText) {
+        videoURL = remote
+      } else {
         result(nil)
         return
       }
