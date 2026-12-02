@@ -353,6 +353,36 @@ class PlayerPanel extends ConsumerStatefulWidget {
 }
 
 class _PlayerPanelState extends ConsumerState<PlayerPanel> {
+  String? _coverPrefetchKey;
+
+  void _prefetchUpcomingSquareCovers(String? key) {
+    if (key == null || key.isEmpty || key == _coverPrefetchKey) return;
+    _coverPrefetchKey = key;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final upcoming = ref
+          .read(playerControllerProvider.notifier)
+          .upcomingRemoteTracks();
+      for (final track in upcoming.take(3)) {
+        if (youtubeVideoIdFromThumbnailSource(track.thumbnailUrl) == null) {
+          continue;
+        }
+        final title = track.title.trim();
+        if (title.isEmpty) continue;
+        unawaited(
+          ref
+              .read(
+                _ghostSquareAlbumCoverProvider((
+                  title: title,
+                  artist: track.artist.trim(),
+                )).future,
+              )
+              .then<void>((_) {}, onError: (Object _) {}),
+        );
+      }
+    });
+  }
+
   static const _mobileArtworkExtentCeiling = 400.0;
   static const _mobileArtworkShadowCompressionRange = 100.0;
   static const _mobileArtworkShadowActivationRange = 0.2;
@@ -488,6 +518,10 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
               )
               .value
         : null;
+    // Carátula cuadrada de las siguientes canciones buscada de una vez: así
+    // al cambiar de canción sale bien desde el primer segundo (antes salía
+    // un momento la miniatura alargada de YouTube).
+    _prefetchUpcomingSquareCovers(snapshot.trackId ?? snapshot.sourceUrl);
     final artworkSource = squareAlbumCover ?? rawArtworkSource;
     final artworkFallbackSource =
         squareAlbumCover != null

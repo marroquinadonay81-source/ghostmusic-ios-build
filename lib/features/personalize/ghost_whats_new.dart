@@ -24,6 +24,16 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.29',
+    date: '1 dic 2026',
+    improvements: <String>[],
+    fixes: <String>[
+      'Al pasar a la siguiente canción, la carátula sale cuadrada desde el '
+          'primer segundo (antes salía un momento alargada, como miniatura '
+          'de YouTube).',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.28',
     date: '1 dic 2026',
     improvements: <String>[],

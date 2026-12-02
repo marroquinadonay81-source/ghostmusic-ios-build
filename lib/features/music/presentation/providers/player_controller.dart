@@ -4579,6 +4579,21 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     );
   }
 
+  /// Las próximas canciones de internet de la cola (para preparar su
+  /// carátula antes de que suenen).
+  List<TrackInfo> upcomingRemoteTracks() {
+    try {
+      return <TrackInfo>[
+        for (final entry
+            in _remotePrefetchPlan()?.upcoming ??
+                const <RemotePrefetchEntry>[])
+          entry.track,
+      ];
+    } on Object {
+      return const <TrackInfo>[];
+    }
+  }
+
   List<TrackInfo> _remoteCacheWindow() {
     return _remotePrefetchPlan()?.cacheWindow ?? const <TrackInfo>[];
   }
