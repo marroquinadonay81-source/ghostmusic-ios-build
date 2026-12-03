@@ -604,8 +604,11 @@ class GhostStationTile extends ConsumerWidget {
 
 /// Fila horizontal de emisoras (tus favoritas, recientes; también en Inicio).
 class GhostStationStrip extends ConsumerWidget {
-  const GhostStationStrip({required this.stations, super.key});
+  const GhostStationStrip({required this.stations, this.onMore, super.key});
   final List<GhostStation> stations;
+
+  /// Si viene, al final sale el círculo de "Ver más".
+  final VoidCallback? onMore;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -614,9 +617,12 @@ class GhostStationStrip extends ConsumerWidget {
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        itemCount: stations.length,
+        itemCount: stations.length + (onMore == null ? 0 : 1),
         separatorBuilder: (_, _) => const SizedBox(width: 12),
         itemBuilder: (context, index) {
+          if (index >= stations.length) {
+            return GhostSeeMoreTile(onTap: onMore!, size: 80);
+          }
           final station = stations[index];
           return SizedBox(
             width: 86,
@@ -641,6 +647,57 @@ class GhostStationStrip extends ConsumerWidget {
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+/// El círculo de "Ver más" al final de cada fila.
+class GhostSeeMoreTile extends StatelessWidget {
+  const GhostSeeMoreTile({
+    required this.onTap,
+    required this.size,
+    super.key,
+  });
+
+  final VoidCallback onTap;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return SizedBox(
+      width: size,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        child: Column(
+          children: [
+            Container(
+              width: size,
+              height: size,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(size * 0.24),
+                color: colors.primary.withValues(alpha: 0.12),
+                border: Border.all(
+                  color: colors.primary.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Icon(
+                Icons.arrow_forward_rounded,
+                color: colors.primary,
+                size: size * 0.36,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Ver más',
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

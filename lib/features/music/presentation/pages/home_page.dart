@@ -3783,198 +3783,546 @@ class _PersistentViewSlotState extends State<_PersistentViewSlot> {
 /// "Mezcla para vos": toca el botón de aleatorio y suena música al azar
 /// sacada de tus gustos (Me gusta, lo que más escuchás y tus
 /// recomendaciones). Después sigue sola con canciones parecidas.
-class _GhostShuffleMixCard extends ConsumerStatefulWidget {
-  const _GhostShuffleMixCard({required this.onOpenPlayer});
+/// Arma la mezcla al azar según tus gustos (lo que escuchás, tus "Me gusta"
+/// y tus recomendaciones), sin las canciones que marcaste "No me gusta".
+Future<List<TrackInfo>> _ghostShufflePicks(WidgetRef ref, BuildContext context) async {
+  final container = ProviderScope.containerOf(context, listen: false);
+  final pool = <TrackInfo>[
+    ...await GhostBlend.instance.tasteTracks(container),
+  ];
+  final sections =
+      ref.read(homeRecommendationsProvider).value ??
+      const <HomeRecommendationSection>[];
+  for (final section in sections) {
+    for (final item in section.items.whereType<HomeRecommendationTrackItem>()) {
+      pool.add(item.track);
+    }
+  }
+  final seen = <String>{};
+  final picks = <TrackInfo>[];
+  pool.shuffle(math.Random());
+  for (final track in pool) {
+    final key = track.id.isNotEmpty ? track.id : track.url;
+    if (key.isEmpty || !seen.add(key)) continue;
+    if (GhostDislikes.instance.isDisliked(
+      id: track.id,
+      title: track.title,
+      artist: track.artist,
+    )) {
+      continue;
+    }
+    picks.add(track);
+    if (picks.length >= 30) break;
+  }
+  return picks;
+}
+
+/// Pone la mezcla empezando por [first] y sigue con canciones parecidas.
+void _ghostPlayShuffle(
+  WidgetRef ref,
+  List<TrackInfo> picks,
+  TrackInfo first,
+  VoidCallback onOpenPlayer,
+) {
+  final ordered = <TrackInfo>[first, ...picks.where((t) => !identical(t, first))];
+  final queue = [
+    for (final track in ordered) RecommendationPlaybackItem(track: track),
+  ];
+  final player = ref.read(playerControllerProvider.notifier);
+  final service = ref.read(youtubeMusicSearchProvider);
+  final seed = const GhostTrackLinkCodec().tryFromTrack(first);
+  final playFuture = player.playRecommendation(
+    queue.first,
+    queue: queue,
+    queueSourceId: 'ghost-shuffle-mix:${DateTime.now().millisecondsSinceEpoch}',
+    queueExtender: service is YouTubeMusicRelated && seed != null
+        ? buildRelatedRadioQueueExtender(
+            related: service as YouTubeMusicRelated,
+            seedVideoId: seed.videoId,
+            initialQueue: queue,
+          )
+        : null,
+  );
+  onOpenPlayer();
+  unawaited(playFuture);
+}
+
+/// Ruedita de aleatorio abajo a la derecha de Inicio. Abre la ruleta.
+class _GhostShuffleFab extends ConsumerWidget {
+  const _GhostShuffleFab({required this.onOpenPlayer});
 
   final VoidCallback onOpenPlayer;
 
   @override
-  ConsumerState<_GhostShuffleMixCard> createState() =>
-      _GhostShuffleMixCardState();
-}
-
-class _GhostShuffleMixCardState extends ConsumerState<_GhostShuffleMixCard> {
-  bool _busy = false;
-
-  Future<void> _play() async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    final strings = ref.read(appStringsProvider);
-    try {
-      final container = ProviderScope.containerOf(context, listen: false);
-      final pool = <TrackInfo>[
-        ...await GhostBlend.instance.tasteTracks(container),
-      ];
-      final sections =
-          ref.read(homeRecommendationsProvider).value ??
-          const <HomeRecommendationSection>[];
-      for (final section in sections) {
-        for (final item
-            in section.items.whereType<HomeRecommendationTrackItem>()) {
-          pool.add(item.track);
-        }
-      }
-      final seen = <String>{};
-      final picks = <TrackInfo>[];
-      pool.shuffle(math.Random());
-      for (final track in pool) {
-        final key = track.id.isNotEmpty ? track.id : track.url;
-        if (key.isEmpty || !seen.add(key)) continue;
-        if (GhostDislikes.instance.isDisliked(
-          id: track.id,
-          title: track.title,
-          artist: track.artist,
-        )) {
-          continue;
-        }
-        picks.add(track);
-        if (picks.length >= 30) break;
-      }
-      if (picks.isEmpty) {
-        messenger?.showSnackBar(
-          SnackBar(
-            content: Text(
-              strings.choose(
-                'Escuchá o dale "Me gusta" a algunas canciones y la mezcla '
-                    'aprende tus gustos.',
-                'Play or like some songs so the mix learns your taste.',
-              ),
-            ),
-          ),
-        );
-        return;
-      }
-      final queue = [
-        for (final track in picks) RecommendationPlaybackItem(track: track),
-      ];
-      final player = ref.read(playerControllerProvider.notifier);
-      final service = ref.read(youtubeMusicSearchProvider);
-      final seed = const GhostTrackLinkCodec().tryFromTrack(picks.first);
-      final playFuture = player.playRecommendation(
-        queue.first,
-        queue: queue,
-        queueSourceId:
-            'ghost-shuffle-mix:${DateTime.now().millisecondsSinceEpoch}',
-        queueExtender: service is YouTubeMusicRelated && seed != null
-            ? buildRelatedRadioQueueExtender(
-                related: service as YouTubeMusicRelated,
-                seedVideoId: seed.videoId,
-                initialQueue: queue,
-              )
-            : null,
-      );
-      widget.onOpenPlayer();
-      unawaited(playFuture);
-    } on Object {
-      messenger?.showSnackBar(
-        SnackBar(
-          content: Text(
-            strings.choose(
-              'No se pudo armar la mezcla. Probá otra vez.',
-              'Could not build the mix. Try again.',
-            ),
-          ),
-        ),
-      );
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final strings = ref.watch(appStringsProvider);
+  Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+    final strings = ref.watch(appStringsProvider);
+    return Tooltip(
+      message: strings.choose('Música aleatoria', 'Random music'),
       child: Material(
         color: Colors.transparent,
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        elevation: 6,
+        shadowColor: scheme.primary.withValues(alpha: 0.5),
         child: InkWell(
           key: const ValueKey('home-shuffle-mix'),
-          borderRadius: BorderRadius.circular(22),
-          onTap: _busy ? null : () => unawaited(_play()),
+          customBorder: const CircleBorder(),
+          onTap: () => _GhostShuffleSpinDialog.show(context, onOpenPlayer),
           child: Ink(
-            padding: const EdgeInsets.fromLTRB(12, 10, 16, 10),
+            width: 50,
+            height: 50,
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(22),
+              shape: BoxShape.circle,
               gradient: LinearGradient(
-                colors: [
-                  scheme.primary.withValues(alpha: 0.30),
-                  scheme.tertiary.withValues(alpha: 0.18),
-                ],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [scheme.primary, scheme.tertiary],
               ),
-              border: Border.all(color: scheme.primary.withValues(alpha: 0.35)),
             ),
-            child: Row(
-              children: [
-                Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: LinearGradient(
-                      colors: [scheme.primary, scheme.tertiary],
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: scheme.primary.withValues(alpha: 0.45),
-                        blurRadius: 14,
-                      ),
-                    ],
-                  ),
-                  child: _busy
-                      ? const Padding(
-                          padding: EdgeInsets.all(13),
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.4,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Icon(
-                          Icons.shuffle_rounded,
-                          color: Colors.white,
-                          size: 26,
-                        ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        strings.choose('Mezcla para vos', 'Mix for you'),
-                        style: const TextStyle(
-                          fontSize: 16.5,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      Text(
-                        strings.choose(
-                          'Música al azar según tus gustos',
-                          'Random music based on your taste',
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: scheme.onSurface.withValues(alpha: 0.65),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Icon(
-                  Icons.play_circle_fill_rounded,
-                  color: scheme.primary,
-                  size: 30,
-                ),
-              ],
+            child: const Icon(
+              Icons.shuffle_rounded,
+              color: Colors.white,
+              size: 24,
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// El cuadro de cristal (liquid glass) con la ruleta de carátulas: al darle
+/// "Girar", las carátulas dan vueltas y la que queda arriba es la que suena.
+class _GhostShuffleSpinDialog extends ConsumerStatefulWidget {
+  const _GhostShuffleSpinDialog({required this.onOpenPlayer});
+
+  final VoidCallback onOpenPlayer;
+
+  static Future<void> show(BuildContext context, VoidCallback onOpenPlayer) {
+    return showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Cerrar',
+      barrierColor: Colors.black.withValues(alpha: 0.35),
+      transitionDuration: const Duration(milliseconds: 280),
+      pageBuilder: (_, _, _) =>
+          _GhostShuffleSpinDialog(onOpenPlayer: onOpenPlayer),
+      transitionBuilder: (context, animation, _, child) {
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutBack,
+          reverseCurve: Curves.easeInCubic,
+        );
+        return FadeTransition(
+          opacity: animation,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.86, end: 1).animate(curved),
+            child: child,
+          ),
+        );
+      },
+    );
+  }
+
+  @override
+  ConsumerState<_GhostShuffleSpinDialog> createState() =>
+      _GhostShuffleSpinDialogState();
+}
+
+class _GhostShuffleSpinDialogState
+    extends ConsumerState<_GhostShuffleSpinDialog>
+    with SingleTickerProviderStateMixin {
+  static const _wheelCount = 10;
+  late final AnimationController _spin = AnimationController(vsync: this);
+  List<TrackInfo> _picks = const <TrackInfo>[];
+  List<TrackInfo> _wheel = const <TrackInfo>[];
+  bool _loading = true;
+  bool _spinning = false;
+  int _lastTick = 0;
+  double _from = 0;
+  double _to = 0;
+  TrackInfo? _winner;
+
+  double get _angle => _from + (_to - _from) * _spin.value;
+
+  @override
+  void initState() {
+    super.initState();
+    _spin.addListener(_onTick);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  @override
+  void dispose() {
+    _spin.removeListener(_onTick);
+    _spin.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final picks = await _ghostShufflePicks(ref, context);
+      if (!mounted) return;
+      setState(() {
+        _picks = picks;
+        _wheel = picks.take(_wheelCount).toList(growable: false);
+        _loading = false;
+      });
+    } on Object {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  /// Un "clic" suave cada vez que pasa una carátula por arriba.
+  void _onTick() {
+    if (_wheel.isEmpty) return;
+    final step = 2 * math.pi / _wheel.length;
+    final tick = (_angle / step).floor();
+    if (tick != _lastTick) {
+      _lastTick = tick;
+      unawaited(HapticFeedback.selectionClick());
+    }
+    setState(() {});
+  }
+
+  Future<void> _go() async {
+    if (_spinning || _wheel.isEmpty) return;
+    final random = math.Random();
+    final index = random.nextInt(_wheel.length);
+    final step = 2 * math.pi / _wheel.length;
+    // La carátula [index] está en el ángulo index*step; para que quede
+    // arriba, la ruleta gira hasta -index*step (más varias vueltas).
+    final current = _angle % (2 * math.pi);
+    final target = -index * step;
+    var delta = (target - current) % (2 * math.pi);
+    if (delta > 0) delta -= 2 * math.pi;
+    setState(() {
+      _spinning = true;
+      _winner = null;
+      _from = current;
+      _to = current + delta - 2 * math.pi * (5 + random.nextInt(2));
+    });
+    _spin
+      ..duration = Duration(milliseconds: 3600 + random.nextInt(900))
+      ..value = 0;
+    await _spin.animateTo(1, curve: Curves.easeOutQuart);
+    if (!mounted) return;
+    final winner = _wheel[index];
+    unawaited(HapticFeedback.mediumImpact());
+    setState(() {
+      _spinning = false;
+      _winner = winner;
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 1100));
+    if (!mounted) return;
+    Navigator.of(context).pop();
+    _ghostPlayShuffle(ref, _picks, winner, widget.onOpenPlayer);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final strings = ref.watch(appStringsProvider);
+    final size = MediaQuery.sizeOf(context);
+    final cardWidth = math.min(size.width - 40, 380.0);
+    final wheelSize = cardWidth - 56;
+    final winner = _winner;
+    return Center(
+      child: Material(
+        type: MaterialType.transparency,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(34),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
+            child: Container(
+              width: cardWidth,
+              padding: const EdgeInsets.fromLTRB(24, 22, 24, 22),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(34),
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    Colors.white.withValues(alpha: 0.22),
+                    Colors.white.withValues(alpha: 0.06),
+                  ],
+                ),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.32),
+                  width: 1.2,
+                ),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.shuffle_rounded, color: Colors.white),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          strings.choose(
+                            'Escuchá música aleatoria',
+                            'Listen to random music',
+                          ),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.4,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: _spinning
+                            ? null
+                            : () => Navigator.of(context).pop(),
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          color: Colors.white70,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    strings.choose(
+                      'Girá la ruleta y dejá que tus gustos escojan.',
+                      'Spin the wheel and let your taste choose.',
+                    ),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.75),
+                      fontSize: 13,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  SizedBox.square(
+                    dimension: wheelSize,
+                    child: _loading
+                        ? const Center(
+                            child: CircularProgressIndicator(
+                              color: Colors.white,
+                            ),
+                          )
+                        : _wheel.isEmpty
+                        ? Center(
+                            child: Text(
+                              strings.choose(
+                                'Escuchá o dale "Me gusta" a algunas canciones '
+                                    'y la ruleta aprende tus gustos.',
+                                'Play or like some songs so the wheel learns '
+                                    'your taste.',
+                              ),
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(color: Colors.white),
+                            ),
+                          )
+                        : _buildWheel(wheelSize, scheme),
+                  ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    height: 44,
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 250),
+                      child: winner == null
+                          ? const SizedBox.shrink()
+                          : Column(
+                              key: ValueKey(winner.id),
+                              children: [
+                                Text(
+                                  winner.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 16,
+                                  ),
+                                ),
+                                Text(
+                                  winner.artist,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.75),
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ],
+                            ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 54,
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: scheme.primary,
+                        foregroundColor: scheme.onPrimary,
+                        shape: const StadiumBorder(),
+                      ),
+                      onPressed: _loading || _spinning || _wheel.isEmpty
+                          ? null
+                          : () => unawaited(_go()),
+                      icon: Icon(
+                        _spinning
+                            ? Icons.autorenew_rounded
+                            : Icons.play_arrow_rounded,
+                        size: 28,
+                      ),
+                      label: Text(
+                        _spinning
+                            ? strings.choose('Girando…', 'Spinning…')
+                            : strings.choose('Girar', 'Spin'),
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWheel(double wheelSize, ColorScheme scheme) {
+    final count = _wheel.length;
+    final step = 2 * math.pi / count;
+    final cover = math.min(wheelSize * 0.27, 96.0);
+    final radius = wheelSize / 2 - cover / 2 - 4;
+    final center = wheelSize / 2;
+    final angle = _angle;
+    final winner = _winner;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        // El aro de la ruleta.
+        Positioned.fill(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.18),
+                width: 2,
+              ),
+              gradient: RadialGradient(
+                colors: [
+                  scheme.primary.withValues(alpha: 0.28),
+                  Colors.transparent,
+                ],
+              ),
+            ),
+          ),
+        ),
+        for (var i = 0; i < count; i++)
+          () {
+            // Ángulo de esta carátula (0 = arriba).
+            final a = i * step + angle;
+            final dx = center + radius * math.sin(a) - cover / 2;
+            final dy = center - radius * math.cos(a) - cover / 2;
+            // Más grande mientras más cerca está de arriba.
+            final closeness = (math.cos(a) + 1) / 2;
+            final isWinner = winner != null && identical(_wheel[i], winner);
+            final scale = isWinner ? 1.35 : 0.78 + 0.32 * closeness;
+            final track = _wheel[i];
+            return Positioned(
+              left: dx,
+              top: dy,
+              child: Transform.scale(
+                scale: scale,
+                child: Opacity(
+                  opacity: winner != null && !isWinner
+                      ? 0.35
+                      : 0.55 + 0.45 * closeness,
+                  child: Container(
+                    width: cover,
+                    height: cover,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(cover * 0.18),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.35),
+                          blurRadius: 12,
+                          offset: const Offset(0, 5),
+                        ),
+                      ],
+                      border: isWinner
+                          ? Border.all(color: Colors.white, width: 2.5)
+                          : null,
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(cover * 0.18),
+                      child: track.thumbnailUrl == null
+                          ? ColoredBox(
+                              color: scheme.primary.withValues(alpha: 0.4),
+                              child: const Icon(
+                                Icons.music_note_rounded,
+                                color: Colors.white,
+                              ),
+                            )
+                          : Image.network(
+                              track.thumbnailUrl!,
+                              fit: BoxFit.cover,
+                              cacheWidth: (cover * 3).round(),
+                              errorBuilder: (_, _, _) => ColoredBox(
+                                color: scheme.primary.withValues(alpha: 0.4),
+                              ),
+                            ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }(),
+        // El indicador de arriba (dónde para la ruleta).
+        Positioned(
+          top: -14,
+          left: center - 12,
+          child: const Icon(
+            Icons.arrow_drop_down_rounded,
+            color: Colors.white,
+            size: 34,
+            shadows: [Shadow(color: Color(0x88000000), blurRadius: 8)],
+          ),
+        ),
+        // Centro con el botón de aleatorio.
+        Positioned(
+          left: center - 30,
+          top: center - 30,
+          child: Container(
+            width: 60,
+            height: 60,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: LinearGradient(
+                colors: [scheme.primary, scheme.tertiary],
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: scheme.primary.withValues(alpha: 0.5),
+                  blurRadius: 18,
+                ),
+              ],
+            ),
+            child: Transform.rotate(
+              angle: angle,
+              child: const Icon(
+                Icons.shuffle_rounded,
+                color: Colors.white,
+                size: 28,
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -4022,7 +4370,7 @@ class _HomeView extends ConsumerWidget {
       }),
     );
 
-    return ScrolledUnderTabFrame(
+    final frame = ScrolledUnderTabFrame(
       surfaceKey: const ValueKey('home-tab-header-surface'),
       header: spotifyLook
           ? _SpotifyHomeHeader(
@@ -4049,11 +4397,6 @@ class _HomeView extends ConsumerWidget {
         if (showSignInHint)
           const SliverToBoxAdapter(child: GhostSignInHint()),
         const SliverToBoxAdapter(child: GhostRecapHomeEntry()),
-        const SliverToBoxAdapter(child: GhostRadioHomeShelf()),
-        // Botón de aleatorio: música al azar según tus gustos.
-        SliverToBoxAdapter(
-          child: _GhostShuffleMixCard(onOpenPlayer: onOpenPlayer),
-        ),
         // (La barra HiFi / Opus ahora vive en Ajustes; Inicio queda limpio.)
         // Arriba: carátulas grandes de lo escuchado recientemente, con la
         // calidad de audio de cada una.
@@ -4129,11 +4472,24 @@ class _HomeView extends ConsumerWidget {
               ),
             ),
         ],
+        // Radio y Podcasts, abajo de todo.
+        const SliverToBoxAdapter(child: GhostRadioHomeShelf()),
         SliverToBoxAdapter(
           child: SizedBox(
             key: const ValueKey('home-scroll-bottom-reserve'),
             height: math.max(96, bottomContentPadding + 20),
           ),
+        ),
+      ],
+    );
+    // Ruedita de aleatorio abajo a la derecha, encima del mini reproductor.
+    return Stack(
+      children: [
+        Positioned.fill(child: frame),
+        Positioned(
+          right: 16,
+          bottom: bottomContentPadding + 14,
+          child: _GhostShuffleFab(onOpenPlayer: onOpenPlayer),
         ),
       ],
     );

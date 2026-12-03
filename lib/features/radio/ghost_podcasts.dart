@@ -11,6 +11,7 @@ import '../../services/player/player_service.dart';
 import '../music/domain/entities/track_info.dart';
 import '../music/presentation/providers/music_providers.dart';
 import 'ghost_live.dart';
+import 'ghost_radio.dart' show GhostSeeMoreTile;
 
 /// Un podcast (del buscador de Apple Podcasts, que es libre).
 class GhostPodcast {
@@ -751,8 +752,11 @@ class _PodcastListSliver extends StatelessWidget {
 
 /// Fila horizontal de podcasts (tus suscripciones; también en Inicio).
 class GhostPodcastStrip extends StatelessWidget {
-  const GhostPodcastStrip({required this.podcasts, super.key});
+  const GhostPodcastStrip({required this.podcasts, this.onMore, super.key});
   final List<GhostPodcast> podcasts;
+
+  /// Si viene, al final sale el círculo de "Ver más".
+  final VoidCallback? onMore;
 
   @override
   Widget build(BuildContext context) {
@@ -761,9 +765,12 @@ class GhostPodcastStrip extends StatelessWidget {
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        itemCount: podcasts.length,
+        itemCount: podcasts.length + (onMore == null ? 0 : 1),
         separatorBuilder: (_, _) => const SizedBox(width: 12),
         itemBuilder: (context, index) {
+          if (index >= podcasts.length) {
+            return GhostSeeMoreTile(onTap: onMore!, size: 104);
+          }
           final podcast = podcasts[index];
           return SizedBox(
             width: 104,

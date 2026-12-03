@@ -179,7 +179,8 @@ class GhostLiveBadge extends StatelessWidget {
   }
 }
 
-/// La sección de Radio y Podcasts en Inicio.
+/// Radio y Podcasts en Inicio (abajo): las primeras 7 emisoras y los
+/// primeros 7 podcasts, cada uno con su "Ver más".
 class GhostRadioHomeShelf extends StatefulWidget {
   const GhostRadioHomeShelf({super.key});
 
@@ -188,85 +189,90 @@ class GhostRadioHomeShelf extends StatefulWidget {
 }
 
 class _GhostRadioHomeShelfState extends State<GhostRadioHomeShelf> {
+  // Se piden una sola vez por sesión (Inicio se reconstruye seguido).
+  static Future<List<GhostStation>>? _stations;
+  static Future<List<GhostPodcast>>? _podcasts;
+
   @override
   void initState() {
     super.initState();
     unawaited(GhostRadioStore.instance.load());
     unawaited(GhostPodcastStore.instance.load());
+    _stations ??= GhostRadioApi.search(countryCode: 'SV', limit: 14)
+        .catchError((Object _) => const <GhostStation>[]);
+    _podcasts ??= GhostPodcastApi.top()
+        .catchError((Object _) => const <GhostPodcast>[]);
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(18, 18, 8, 8),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Radio y Podcasts',
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.4,
-                  ),
-                ),
-              ),
-              TextButton(
-                onPressed: () => ghostOpenRadioHub(context),
-                child: const Text('Ver todo'),
-              ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
-            children: [
-              Expanded(
-                child: _HubCard(
-                  icon: Icons.radio_rounded,
-                  title: 'Radio en vivo',
-                  subtitle: 'Emisoras de aquí y del mundo',
-                  colors: const [Color(0xFFE53935), Color(0xFF8E24AA)],
-                  onTap: () => ghostOpenRadioHub(context),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _HubCard(
-                  icon: Icons.podcasts_rounded,
-                  title: 'Podcasts',
-                  subtitle: 'Seguí donde te quedaste',
-                  colors: const [Color(0xFF1E88E5), Color(0xFF00897B)],
-                  onTap: () => ghostOpenRadioHub(context, tab: 1),
-                ),
-              ),
-            ],
-          ),
+        _ShelfHeader(
+          icon: Icons.radio_rounded,
+          title: 'Radio en vivo',
+          onMore: () => ghostOpenRadioHub(context),
         ),
         ValueListenableBuilder<List<GhostStation>>(
           valueListenable: GhostRadioStore.instance.favorites,
           builder: (context, favorites, _) {
-            if (favorites.isEmpty) return const SizedBox.shrink();
-            return Padding(
-              padding: const EdgeInsets.only(top: 14),
-              child: GhostStationStrip(stations: favorites),
+            return FutureBuilder<List<GhostStation>>(
+              future: _stations,
+              builder: (context, snapshot) {
+                final seen = <String>{};
+                final stations = <GhostStation>[
+                  for (final station in [
+                    ...favorites,
+                    ...?snapshot.data,
+                  ])
+                    if (seen.add(station.id)) station,
+                ].take(7).toList();
+                if (stations.isEmpty) {
+                  return snapshot.connectionState == ConnectionState.done
+                      ? const SizedBox.shrink()
+                      : const SizedBox(
+                          height: 124,
+                          child: Center(child: CircularProgressIndicator()),
+                        );
+                }
+                return GhostStationStrip(
+                  stations: stations,
+                  onMore: () => ghostOpenRadioHub(context),
+                );
+              },
             );
           },
         ),
-        ValueListenableBuilder<List<GhostEpisode>>(
-          valueListenable: GhostPodcastStore.instance.continueListening,
-          builder: (context, episodes, _) {
-            if (episodes.isEmpty) return const SizedBox.shrink();
-            return Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: GhostEpisodeTile(
-                episode: episodes.first,
-                showPodcast: true,
-              ),
+        _ShelfHeader(
+          icon: Icons.podcasts_rounded,
+          title: 'Podcasts',
+          onMore: () => ghostOpenRadioHub(context, tab: 1),
+        ),
+        ValueListenableBuilder<List<GhostPodcast>>(
+          valueListenable: GhostPodcastStore.instance.subscriptions,
+          builder: (context, subs, _) {
+            return FutureBuilder<List<GhostPodcast>>(
+              future: _podcasts,
+              builder: (context, snapshot) {
+                final seen = <String>{};
+                final podcasts = <GhostPodcast>[
+                  for (final podcast in [...subs, ...?snapshot.data])
+                    if (seen.add(podcast.feedUrl)) podcast,
+                ].take(7).toList();
+                if (podcasts.isEmpty) {
+                  return snapshot.connectionState == ConnectionState.done
+                      ? const SizedBox.shrink()
+                      : const SizedBox(
+                          height: 150,
+                          child: Center(child: CircularProgressIndicator()),
+                        );
+                }
+                return GhostPodcastStrip(
+                  podcasts: podcasts,
+                  onMore: () => ghostOpenRadioHub(context, tab: 1),
+                );
+              },
             );
           },
         ),
@@ -275,65 +281,37 @@ class _GhostRadioHomeShelfState extends State<GhostRadioHomeShelf> {
   }
 }
 
-class _HubCard extends StatelessWidget {
-  const _HubCard({
+class _ShelfHeader extends StatelessWidget {
+  const _ShelfHeader({
     required this.icon,
     required this.title,
-    required this.subtitle,
-    required this.colors,
-    required this.onTap,
+    required this.onMore,
   });
 
   final IconData icon;
   final String title;
-  final String subtitle;
-  final List<Color> colors;
-  final VoidCallback onTap;
+  final VoidCallback onMore;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      borderRadius: BorderRadius.circular(20),
-      clipBehavior: Clip.antiAlias,
-      child: Ink(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: colors,
-          ),
-        ),
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(icon, color: Colors.white, size: 28),
-                const SizedBox(height: 18),
-                Text(
-                  title,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.85),
-                    fontSize: 12,
-                  ),
-                ),
-              ],
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 20, 8, 8),
+      child: Row(
+        children: [
+          Icon(icon, size: 22, color: theme.colorScheme.primary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              title,
+              style: theme.textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.4,
+              ),
             ),
           ),
-        ),
+          TextButton(onPressed: onMore, child: const Text('Ver más')),
+        ],
       ),
     );
   }

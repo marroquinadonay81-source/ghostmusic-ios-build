@@ -24,6 +24,26 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.33',
+    date: '2 dic 2026',
+    improvements: <String>[
+      'Ruleta de música aleatoria: la ruedita de aleatorio ahora va abajo a '
+          'la derecha. Al tocarla se abre un cuadro de cristal; dale "Girar", '
+          'las carátulas dan vueltas y la que queda arriba es la que suena.',
+    ],
+    fixes: <String>[],
+  ),
+  GhostRelease(
+    version: '1.6.32',
+    date: '2 dic 2026',
+    improvements: <String>[
+      'Inicio: Radio y Podcasts ahora va abajo, con las primeras 7 emisoras y '
+          '7 podcasts, y su botón "Ver más".',
+      'El botón de mezcla aleatoria ahora es una ruedita pequeña.',
+    ],
+    fixes: <String>[],
+  ),
+  GhostRelease(
     version: '1.6.31',
     date: '2 dic 2026',
     improvements: <String>[
