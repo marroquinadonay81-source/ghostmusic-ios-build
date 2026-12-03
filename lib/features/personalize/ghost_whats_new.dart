@@ -24,6 +24,29 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.31',
+    date: '2 dic 2026',
+    improvements: <String>[
+      'Nuevo: Radio y Podcasts. En Inicio, la sección "Radio y Podcasts" te '
+          'lleva a miles de emisoras en vivo (El Salvador primero, por género '
+          'o buscando) y a podcasts: buscalos, suscribite y seguí donde te '
+          'quedaste.',
+      'Guardá tus emisoras favoritas con el corazón; salen en Inicio para '
+          'ponerlas con un toque.',
+    ],
+    fixes: <String>[],
+  ),
+  GhostRelease(
+    version: '1.6.30',
+    date: '2 dic 2026',
+    improvements: <String>[
+      'Ya no hace falta cuenta: Inicio, Buscar y tu Biblioteca funcionan sin '
+          'iniciar sesión. Entrar con Google ahora es opcional, para ver tus '
+          'recomendaciones y traer tus playlists.',
+    ],
+    fixes: <String>[],
+  ),
+  GhostRelease(
     version: '1.6.29',
     date: '1 dic 2026',
     improvements: <String>[],

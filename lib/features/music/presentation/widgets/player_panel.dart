@@ -71,6 +71,7 @@ import 'queue_actions.dart';
 import 'track_change_transition.dart';
 import 'uniform_playback_slider_track_shape.dart';
 import 'wavy_playback_seek_bar.dart';
+import '../../../radio/ghost_live.dart';
 
 part 'classic_vinyl_player_layout.dart';
 part 'spotify_player_layout.dart';
@@ -537,7 +538,9 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
         snapshot.status != PlayerStatus.idle &&
         snapshot.status != PlayerStatus.failed &&
         AppPlatform.current != AppPlatformType.linux &&
-        AppPlatform.current != AppPlatformType.unsupported;
+        AppPlatform.current != AppPlatformType.unsupported &&
+        // Radio y podcasts: sin videos ni portadas animadas buscadas.
+        !ghostIsDirectAudio(snapshot);
     ref.watch(ghostSoundTickProvider);
     final ghostVideoMode =
         GhostSoundSettings.instance.watchMode == GhostWatchMode.video;

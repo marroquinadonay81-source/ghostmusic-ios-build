@@ -24,6 +24,7 @@ import '../music/presentation/providers/spotify_canvas_provider.dart';
 
 import '../music/presentation/providers/music_providers.dart';
 import '../music/presentation/widgets/source_image.dart';
+import '../radio/ghost_live.dart';
 
 const _months = [
   'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
@@ -99,6 +100,10 @@ List<_Play> _parse(List<Map<String, Object?>> rows) {
   for (final row in rows) {
     final ms = (row['listened_ms'] as num?)?.toInt() ?? 0;
     if (ms <= 0) continue;
+    // La radio y los podcasts no cuentan para Tu Resumen.
+    if (row.values.any((v) => v is String && ghostIsDirectAudioKey(v))) {
+      continue;
+    }
     final at = DateTime.tryParse(row['played_at']?.toString() ?? '') ??
         DateTime.tryParse(row['started_at']?.toString() ?? '');
     if (at == null) continue;

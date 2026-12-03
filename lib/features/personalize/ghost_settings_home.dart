@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../music/domain/entities/local_track.dart';
 import '../music/presentation/providers/music_providers.dart';
 import '../music/presentation/widgets/source_image.dart';
+import '../radio/ghost_live.dart';
 import '../sound/ghost_license.dart';
 import 'ghost_home_hero.dart';
 import 'ghost_personalize_page.dart';
@@ -49,6 +50,10 @@ final ghostListeningStatsProvider =
       for (final row in rows) {
         final ms = (row['listened_ms'] as num?)?.toInt() ?? 0;
         if (ms <= 0) continue;
+        // La radio y los podcasts no cuentan como canciones.
+        if (row.values.any((v) => v is String && ghostIsDirectAudioKey(v))) {
+          continue;
+        }
         total += ms;
         var artist = '';
         try {

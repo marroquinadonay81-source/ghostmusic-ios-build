@@ -182,6 +182,10 @@ class RemoteTrackResolver {
     AudioResolverFailureCallback? onResolverFailure,
     AudioResolverContinuationCallback? shouldContinue,
   }) async {
+    // Radio en vivo y podcasts: ya traen su dirección, se tocan tal cual.
+    if (ghostIsDirectTrack(track)) {
+      return track;
+    }
     final key = _cacheKey(track);
     if (key.isEmpty) {
       return track;

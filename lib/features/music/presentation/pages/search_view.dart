@@ -21,7 +21,6 @@ import '../providers/music_providers.dart';
 import '../providers/track_selection_controller.dart';
 import '../providers/player/related_radio_queue_extender.dart';
 import '../providers/youtube_music_auth_controller.dart';
-import '../widgets/ghost_auth_gate.dart';
 import '../widgets/search_input.dart';
 import '../widgets/scrolled_under_tab_frame.dart';
 import '../widgets/now_playing_equalizer.dart';
@@ -265,15 +264,7 @@ class _SearchViewState extends ConsumerState<SearchView> {
 
   @override
   Widget build(BuildContext context) {
-    final auth = ref.watch(youtubeMusicAuthControllerProvider);
-    if (!auth.isAuthenticated) {
-      return GhostSignInRequiredView(
-        title: 'Iniciá sesión para buscar música',
-        subtitle:
-            'Conectá tu cuenta para buscar canciones, álbumes y artistas online.',
-        bottomContentPadding: widget.bottomContentPadding,
-      );
-    }
+    // Buscar no necesita cuenta.
     final results = ref.watch(searchControllerProvider);
     final searchState = results.value ?? SearchState();
     final selection = ref.watch(

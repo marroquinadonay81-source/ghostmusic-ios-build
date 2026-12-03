@@ -34,7 +34,6 @@ import '../providers/subscribed_artists_controller.dart';
 import '../providers/youtube_music_auth_controller.dart';
 import '../pages/artist_profile_page.dart';
 import 'favorite_star_badge.dart';
-import 'ghost_auth_gate.dart';
 import 'artwork_gradient_header_background.dart';
 import 'gradient_progress_bar.dart';
 import 'glass_popup_menu_button.dart';
@@ -231,15 +230,7 @@ class _LibraryPanelState extends ConsumerState<LibraryPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final auth = ref.watch(youtubeMusicAuthControllerProvider);
-    if (!auth.isAuthenticated) {
-      return GhostSignInRequiredView(
-        title: 'Iniciá sesión para tu biblioteca',
-        subtitle:
-            'Conectá tu cuenta para ver tus playlists, favoritos y descargas online. Tu música local sigue disponible en la pestaña Local.',
-        bottomContentPadding: widget.bottomContentPadding,
-      );
-    }
+    // La biblioteca (playlists, favoritos, descargas) funciona sin cuenta.
     final tracks = ref.watch(libraryTracksProvider);
     final playlists = ref.watch(playlistsControllerProvider);
     final catalogPlaylists = ref.watch(catalogPlaylistsProvider);

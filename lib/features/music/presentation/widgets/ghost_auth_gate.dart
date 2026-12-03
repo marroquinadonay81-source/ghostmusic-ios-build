@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../providers/app_strings.dart';
 import '../providers/music_providers.dart';
@@ -198,6 +199,109 @@ class _GhostSignInRequiredViewState
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Tarjeta pequeña en Inicio cuando no hay cuenta: la cuenta de Google es
+/// opcional. Se puede cerrar y no vuelve a salir.
+class GhostSignInHint extends ConsumerStatefulWidget {
+  const GhostSignInHint({super.key});
+
+  @override
+  ConsumerState<GhostSignInHint> createState() => _GhostSignInHintState();
+}
+
+class _GhostSignInHintState extends ConsumerState<GhostSignInHint> {
+  static const _prefKey = 'ghost_signin_hint_hidden_v1';
+  bool _hidden = true;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    SharedPreferences.getInstance().then((prefs) {
+      if (mounted) {
+        setState(() => _hidden = prefs.getBool(_prefKey) ?? false);
+      }
+    });
+  }
+
+  Future<void> _dismiss() async {
+    setState(() => _hidden = true);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_prefKey, true);
+  }
+
+  Future<void> _signIn() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await openGhostYouTubeSignIn(context, ref.read(appStringsProvider));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_hidden) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(20),
+          color: colors.primary.withValues(alpha: 0.10),
+          border: Border.all(color: colors.primary.withValues(alpha: 0.25)),
+        ),
+        child: Row(
+          children: [
+            const _GoogleMark(),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Tu música, más tuya',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Opcional: entrá con Google para ver tus recomendaciones '
+                    'y traer tus playlists.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurface.withValues(alpha: 0.72),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 6),
+            TextButton(
+              onPressed: _busy ? null : _signIn,
+              child: _busy
+                  ? const SizedBox.square(
+                      dimension: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Entrar'),
+            ),
+            IconButton(
+              tooltip: 'Cerrar',
+              visualDensity: VisualDensity.compact,
+              onPressed: _dismiss,
+              icon: const Icon(Icons.close_rounded, size: 18),
+            ),
+          ],
         ),
       ),
     );

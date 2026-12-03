@@ -48,6 +48,7 @@ import '../providers/player/related_radio_queue_extender.dart';
 import '../providers/youtube_music_auth_controller.dart';
 import '../widgets/app_update_dialog.dart';
 import '../widgets/ghost_auth_gate.dart';
+import '../../../radio/ghost_radio_hub.dart';
 import '../widgets/ghost_logo.dart';
 import '../widgets/favorite_star_badge.dart';
 import '../widgets/library_panel.dart';
@@ -3991,15 +3992,12 @@ class _HomeView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // La cuenta de Google es opcional: sin cuenta se puede buscar y
+    // escuchar igual; con cuenta se suman tus recomendaciones y playlists.
     final auth = ref.watch(youtubeMusicAuthControllerProvider);
-    if (!auth.isAuthenticated) {
-      return GhostSignInRequiredView(
-        title: 'Iniciá sesión para cargar tu música',
-        subtitle:
-            'Entrá con tu cuenta de Google para ver recomendaciones en Inicio, escuchar música online e importar tus playlists.',
-        bottomContentPadding: bottomContentPadding,
-      );
-    }
+    final showSignInHint =
+        !auth.isAuthenticated &&
+        auth.phase != YouTubeMusicAuthPhase.restoring;
     final compactViewport = MediaQuery.sizeOf(context).width < 700;
     final strings = ref.watch(appStringsProvider);
     final history = ref.watch(historyProvider);
@@ -4048,7 +4046,10 @@ class _HomeView extends ConsumerWidget {
           : const ScrollCacheExtent.pixels(900),
       slivers: [
         // Tu Resumen (solo del 25 de nov al 31 de dic y con música suficiente).
+        if (showSignInHint)
+          const SliverToBoxAdapter(child: GhostSignInHint()),
         const SliverToBoxAdapter(child: GhostRecapHomeEntry()),
+        const SliverToBoxAdapter(child: GhostRadioHomeShelf()),
         // Botón de aleatorio: música al azar según tus gustos.
         SliverToBoxAdapter(
           child: _GhostShuffleMixCard(onOpenPlayer: onOpenPlayer),

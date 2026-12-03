@@ -4077,6 +4077,11 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     }
     try {
       final current = _queue[_queueIndex];
+      // Después de una radio o un podcast no se agregan canciones solas.
+      final currentRemote = current.remote;
+      if (currentRemote != null && ghostIsDirectTrack(currentRemote)) {
+        return false;
+      }
       const codec = GhostTrackLinkCodec();
       final remote = current.remote;
       final local = current.local;
