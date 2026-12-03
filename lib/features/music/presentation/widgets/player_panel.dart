@@ -1653,7 +1653,10 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
             ),
           // Ghost / Ghost 2 con video detrás: el velo oscuro también va
           // detrás de la hora, así no queda una franja de otro color arriba.
-          if (videoBehind && statusBarInset > 0 && widget.style.isFlowLayout)
+          // También en el modo solo video: ahí la sombra de arriba (la del
+          // botón de cerrar) empieza oscura, así que detrás de la hora va
+          // el mismo tono.
+          if (videoBehind && statusBarInset > 0)
             Positioned(
               top: 0,
               left: 0,
@@ -1662,10 +1665,13 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
               child: IgnorePointer(
                 child: ValueListenableBuilder<bool>(
                   valueListenable: ghostPlayerChromeHidden,
-                  builder: (context, hidden, _) => AnimatedOpacity(
-                    opacity: hidden ? 0 : 1,
+                  builder: (context, hidden, _) => AnimatedContainer(
                     duration: const Duration(milliseconds: 320),
-                    child: const ColoredBox(color: Color(0x52000000)),
+                    color: hidden
+                        ? const Color(0x73000000)
+                        : widget.style.isFlowLayout
+                        ? const Color(0x52000000)
+                        : const Color(0x00000000),
                   ),
                 ),
               ),
