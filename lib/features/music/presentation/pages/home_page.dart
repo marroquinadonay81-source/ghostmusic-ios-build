@@ -4532,7 +4532,22 @@ class _HomeView extends ConsumerWidget {
                 onAddRemoteTracksToPlaylist: onAddRemoteTracksToPlaylist,
               ),
             ),
+          // Lanzamientos nuevos de los artistas que más escuchas.
+          if (index == 0)
+            SliverToBoxAdapter(
+              child: _GhostNewReleasesShelf(
+                onOpenPlayer: onOpenPlayer,
+                onAddRemoteTracksToPlaylist: onAddRemoteTracksToPlaylist,
+              ),
+            ),
         ],
+        if (recommendations.isEmpty)
+          SliverToBoxAdapter(
+            child: _GhostNewReleasesShelf(
+              onOpenPlayer: onOpenPlayer,
+              onAddRemoteTracksToPlaylist: onAddRemoteTracksToPlaylist,
+            ),
+          ),
         // Radio y Podcasts, abajo de todo.
         const SliverToBoxAdapter(child: GhostRadioHomeShelf()),
         SliverToBoxAdapter(
@@ -4921,6 +4936,159 @@ class _HomeRecentSection extends StatelessWidget {
         },
         loading: () => const _HomeLoadingShelf(),
         error: (error, _) => _HomeEmptyText(error.toString()),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Lanzamientos: lo nuevo de tus artistas
+// ---------------------------------------------------------------------------
+
+/// Busca los artistas que más escuchas (por tu historial) y junta sus
+/// álbumes y sencillos de este año y el anterior. No necesita cuenta.
+final _ghostNewReleasesProvider =
+    FutureProvider.autoDispose<List<HomeRecommendationCollection>>((ref) async {
+      final link = ref.keepAlive();
+      final timer = Timer(const Duration(minutes: 30), link.close);
+      ref.onDispose(timer.cancel);
+
+      final history = await ref.watch(historyProvider.future);
+      final counts = <String, int>{};
+      final names = <String, String>{};
+      for (final track in history.take(500)) {
+        for (var i = 0; i < track.artistBrowseIds.length; i++) {
+          final id = track.artistBrowseIds[i]?.trim();
+          if (id == null || id.isEmpty) continue;
+          counts[id] = (counts[id] ?? 0) + 1;
+          final name = i < track.artists.length
+              ? track.artists[i].trim()
+              : track.artist.trim();
+          if (name.isNotEmpty) names.putIfAbsent(id, () => name);
+        }
+      }
+      if (counts.isEmpty) return const [];
+      final ranked = counts.entries.toList()
+        ..sort((a, b) => b.value.compareTo(a.value));
+      final topArtists = ranked
+          .take(8)
+          .map((e) => e.key)
+          .toList(growable: false);
+
+      final profiles = await Future.wait(
+        topArtists.map((id) async {
+          try {
+            return await ref
+                .read(
+                  artistProfileProvider((
+                    artistBrowseId: id,
+                    artistName: names[id] ?? 'Artista',
+                    artistThumbnailUrl: null,
+                  )).future,
+                )
+                .timeout(const Duration(seconds: 12));
+          } catch (_) {
+            return null;
+          }
+        }),
+      );
+
+      final thisYear = DateTime.now().year;
+      final candidates =
+          <({HomeRecommendationCollection item, int year, int rank, int pos})>[];
+      final seen = <String>{};
+      for (final (rank, profile) in profiles.indexed) {
+        if (profile == null) continue;
+        final artistName = profile.artist.name.trim().isEmpty
+            ? (names[topArtists[rank]] ?? '')
+            : profile.artist.name.trim();
+        var perArtist = 0;
+        final releases = [...profile.singles, ...profile.albums];
+        for (final (pos, release) in releases.indexed) {
+          if (perArtist >= 3) break;
+          final year = int.tryParse(
+            RegExp(r'(19|20)\d{2}').firstMatch(release.year ?? '')?.group(0) ??
+                '',
+          );
+          if (year == null || year < thisYear - 1) continue;
+          if (release.browseId.trim().isEmpty || !seen.add(release.browseId)) {
+            continue;
+          }
+          perArtist++;
+          final type = release.type?.trim();
+          candidates.add((
+            item: HomeRecommendationCollection(
+              title: release.title,
+              browseId: release.browseId,
+              kind: HomeRecommendationCollectionKind.album,
+              subtitle: [
+                if (type != null && type.isNotEmpty) type,
+                if (artistName.isNotEmpty) artistName,
+                '$year',
+              ].join(' · '),
+              thumbnailUrl: release.thumbnailUrl,
+              playlistId: release.playlistId,
+            ),
+            year: year,
+            rank: rank,
+            pos: pos,
+          ));
+        }
+      }
+      candidates.sort((a, b) {
+        final byYear = b.year.compareTo(a.year);
+        if (byYear != 0) return byYear;
+        final byRank = a.rank.compareTo(b.rank);
+        if (byRank != 0) return byRank;
+        return a.pos.compareTo(b.pos);
+      });
+      return [for (final c in candidates.take(14)) c.item];
+    });
+
+class _GhostNewReleasesShelf extends ConsumerWidget {
+  const _GhostNewReleasesShelf({
+    required this.onOpenPlayer,
+    required this.onAddRemoteTracksToPlaylist,
+  });
+
+  final VoidCallback onOpenPlayer;
+  final AddRemoteTracksToPlaylist onAddRemoteTracksToPlaylist;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final releases = ref.watch(_ghostNewReleasesProvider).value;
+    if (releases == null || releases.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final strings = ref.watch(appStringsProvider);
+    final expandedCards = MediaQuery.sizeOf(context).width >= 700;
+    final cardWidth = expandedCards ? 180.0 : 150.0;
+    final title = strings.choose('Lanzamientos de tus artistas', 'New from your artists');
+    return _HomeSection(
+      key: const ValueKey('home-new-releases-section'),
+      title: title,
+      child: SizedBox(
+        key: const ValueKey('home-new-releases-shelf'),
+        height: _homeShelfHeight(
+          context,
+          cardWidth: cardWidth,
+          minimumHeight: expandedCards ? 244 : 218,
+        ),
+        child: HorizontalShelfScroll(
+          child: ListView.separated(
+            padding: const EdgeInsets.symmetric(horizontal: _bitGutter),
+            scrollDirection: Axis.horizontal,
+            itemCount: releases.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 14),
+            itemBuilder: (context, index) => _RecommendedCollectionCard(
+              collection: releases[index],
+              strings: strings,
+              width: cardWidth,
+              onOpenPlayer: onOpenPlayer,
+              onAddRemoteTracksToPlaylist: onAddRemoteTracksToPlaylist,
+            ),
+          ),
+        ),
       ),
     );
   }

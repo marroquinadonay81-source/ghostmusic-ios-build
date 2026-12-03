@@ -24,6 +24,26 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.36',
+    date: '2 dic 2026',
+    improvements: <String>[
+      'Ecualizador en iPhone: el Laboratorio de audio ya cambia el sonido de '
+          'verdad (10 bandas, graves, volumen y sonido 3D).',
+      'Ecualizador en PC y Linux: el Laboratorio de audio ahora funciona '
+          'también en la computadora.',
+      'Karaoke en iPhone: quita la voz de la canción.',
+      'Letras: botón nuevo para traducir la letra con un toque; la '
+          'traducción sale debajo de cada línea.',
+      'Inicio: sección nueva "Lanzamientos de tus artistas" con lo más '
+          'nuevo de los artistas que más escuchas.',
+      'Ajustes completos aunque no hayas entrado con tu cuenta de Google.',
+    ],
+    fixes: <String>[
+      'Traducción de letras: si una línea no se puede traducir se queda en '
+          'su idioma y ya no falla toda la letra.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.35',
     date: '2 dic 2026',
     improvements: <String>[],

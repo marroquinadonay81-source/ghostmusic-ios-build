@@ -257,6 +257,22 @@ class LyricsTranslationService {
     final translations = <String, String>{};
     var batch = <String>[];
     var byteCount = 0;
+    // Una línea que falle se queda en su idioma original (no se rompe todo).
+    Future<void> translateAlone(String line) async {
+      request._checkActive();
+      try {
+        final response = await session.request(line, targetLanguage);
+        request._checkActive();
+        translations[line] = _translatedText(
+          response,
+        ).replaceAll('\n', ' ').trim();
+      } on LyricsTranslationCancelled {
+        rethrow;
+      } catch (_) {
+        translations[line] = line;
+      }
+    }
+
     Future<void> flush() async {
       if (batch.isEmpty) return;
       request._checkActive();
@@ -272,12 +288,7 @@ class LyricsTranslationService {
         // Never shift a translation onto another timestamp if the service
         // merges or inserts line breaks. Fall back serially, not in a burst.
         for (final line in batch) {
-          request._checkActive();
-          final response = await session.request(line, targetLanguage);
-          request._checkActive();
-          translations[line] = _translatedText(
-            response,
-          ).replaceAll('\n', ' ').trim();
+          await translateAlone(line);
         }
       }
       batch = [];
@@ -287,7 +298,9 @@ class LyricsTranslationService {
     for (final text in texts) {
       final length = utf8.encode(text).length;
       if (length > maximumBatchBytes) {
-        throw const LyricsTranslationException();
+        await flush();
+        await translateAlone(text);
+        continue;
       }
       if (byteCount + length + 1 > maximumBatchBytes) await flush();
       batch.add(text);
@@ -297,7 +310,7 @@ class LyricsTranslationService {
     return TranslatedLyricsView(
       syncedLines: List.unmodifiable([
         for (final line in sourceLines)
-          line.trim().isEmpty ? '' : translations[line.trim()]!,
+          line.trim().isEmpty ? '' : (translations[line.trim()] ?? line.trim()),
       ]),
       plainLyrics: null,
       sourceLanguage: sourceLanguage,
@@ -312,10 +325,10 @@ class LyricsTranslationService {
     }
     final buffer = StringBuffer();
     for (final sentence in sentences) {
-      if (sentence is! Map || sentence['trans'] is! String) {
-        throw const LyricsTranslationException();
+      // Google a veces agrega entradas sin "trans" (transliteración): se saltan.
+      if (sentence is Map && sentence['trans'] is String) {
+        buffer.write(sentence['trans']);
       }
-      buffer.write(sentence['trans']);
     }
     final text = buffer.toString().replaceAll('\r\n', '\n').trim();
     if (text.isEmpty) throw const LyricsTranslationException();

@@ -684,10 +684,34 @@ class _LyricsPageState extends ConsumerState<LyricsPage>
 
   Widget _buildLyricsToolbar({required bool mobileLayout}) {
     final strings = ref.watch(appStringsProvider);
+    final translateOn =
+        ref.watch(settingsControllerProvider).value?.lyricsTranslationEnabled ==
+        true;
+    final translation = translateOn
+        ? ref.watch(currentLyricsTranslationProvider)
+        : null;
+    final translateBusy = translation?.isLoading == true;
+    final lyricsDoc = ref.watch(currentLyricsDocumentProvider);
+    final canTranslate =
+        lyricsDoc != null && lyricsDoc.hasContent && !lyricsDoc.instrumental;
     return Row(
       key: const ValueKey('lyrics-overlay-toolbar'),
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (canTranslate || translateOn) ...[
+          // Traducir la letra con un toque (debajo de cada línea).
+          _LyricsRoundButton(
+            buttonKey: const ValueKey('lyrics-translate-button'),
+            icon: translateOn ? Icons.g_translate : Icons.translate_rounded,
+            tooltip: translateOn
+                ? strings.choose('Ver letra original', 'Show original lyrics')
+                : strings.choose('Traducir letra', 'Translate lyrics'),
+            busy: translateBusy,
+            active: translateOn,
+            onPressed: () => unawaited(_toggleLyricsTranslation(!translateOn)),
+          ),
+          const SizedBox(width: 8),
+        ],
         _LyricsRoundButton(
           buttonKey: const ValueKey('lyrics-settings-button'),
           icon: Icons.tune_rounded,
@@ -705,6 +729,34 @@ class _LyricsPageState extends ConsumerState<LyricsPage>
         ],
       ],
     );
+  }
+
+  Future<void> _toggleLyricsTranslation(bool enabled) async {
+    final strings = ref.read(appStringsProvider);
+    await ref
+        .read(settingsControllerProvider.notifier)
+        .setLyricsTranslationEnabled(enabled);
+    if (!enabled || !mounted) return;
+    try {
+      final result = await ref.read(currentLyricsTranslationProvider.future);
+      if (!mounted) return;
+      if (result?.alreadyInTargetLanguage == true) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text(strings.lyricsAlreadyInAppLanguage)),
+        );
+      }
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(strings.lyricsTranslationError),
+          action: SnackBarAction(
+            label: strings.retry,
+            onPressed: () => ref.invalidate(currentLyricsTranslationProvider),
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _showLyricsSettings() async {
@@ -1425,12 +1477,16 @@ class _LyricsRoundButton extends StatelessWidget {
     required this.onPressed,
     required this.icon,
     required this.buttonKey,
+    this.busy = false,
+    this.active = false,
   });
 
   final String tooltip;
   final VoidCallback onPressed;
   final IconData icon;
   final Key buttonKey;
+  final bool busy;
+  final bool active;
 
   @override
   Widget build(BuildContext context) {
@@ -1440,7 +1496,7 @@ class _LyricsRoundButton extends StatelessWidget {
       context,
     ).withValues(alpha: isDark ? 0.62 : 0.72);
     final border = AppColors.menuBorderFor(context);
-    return SizedBox.square(
+    final button = SizedBox.square(
       dimension: 48,
       child: DecoratedBox(
         decoration: BoxDecoration(
@@ -1449,8 +1505,14 @@ class _LyricsRoundButton extends StatelessWidget {
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: [
-              Color.alphaBlend(accent.withValues(alpha: .55), surface),
-              Color.alphaBlend(accent.withValues(alpha: .22), surface),
+              Color.alphaBlend(
+                accent.withValues(alpha: active ? .85 : .55),
+                surface,
+              ),
+              Color.alphaBlend(
+                accent.withValues(alpha: active ? .48 : .22),
+                surface,
+              ),
             ],
           ),
           border: Border.all(
@@ -1482,6 +1544,22 @@ class _LyricsRoundButton extends StatelessWidget {
           onPressed: onPressed,
         ),
       ),
+    );
+    if (!busy) return button;
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        button,
+        const IgnorePointer(
+          child: SizedBox.square(
+            dimension: 46,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: Colors.white,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

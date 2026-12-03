@@ -16,7 +16,8 @@ import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart' show AudioPlayer;
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'ghost_sound.dart' show ghostEqPresets, ghostEqBands, GhostEqPreset;
+import 'ghost_sound.dart'
+    show ghostEqPresets, ghostEqBands, GhostEqPreset, GhostSoundSettings;
 
 /// Escenarios: combinaciones listas de ecualizador + efectos.
 class GhostStagePreset {
@@ -62,8 +63,18 @@ class GhostAudioLab extends ChangeNotifier {
   static const _channel = MethodChannel('ghost_music/audio_lab');
   static const _key = 'ghost_audio_lab_v1';
 
-  /// Solo Android por ahora.
-  static bool get available => !kIsWeb && Platform.isAndroid;
+  /// En todos lados: Android con su motor completo; iPhone y PC con el
+  /// ecualizador de GhostMusic (10 bandas, bajos, volumen extra).
+  static bool get available => !kIsWeb;
+
+  /// Motor completo (normalizar, velocidad y tono): solo Android.
+  static bool get fullEngine => !kIsWeb && Platform.isAndroid;
+
+  /// Sonido 3D: Android y iPhone.
+  static bool get supportsSpatial =>
+      !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+
+  static const _iosChannel = MethodChannel('ghost_music/lock_artwork');
 
   bool enabled = true;
   bool eqEnabled = false;
@@ -119,7 +130,7 @@ class GhostAudioLab extends ChangeNotifier {
         pitch = ((d['pitch'] as num?)?.toDouble() ?? 1).clamp(0.5, 2.0).toDouble();
       }
     } catch (_) {}
-    if (available) {
+    if (fullEngine) {
       try {
         final info = await _channel.invokeMapMethod<String, Object?>('info');
         tenBands = info?['tenBands'] as bool? ?? true;
@@ -154,7 +165,12 @@ class GhostAudioLab extends ChangeNotifier {
 
   /// Lo llama el servicio del reproductor por cada AudioPlayer que crea.
   void trackPlayer(AudioPlayer player) {
-    if (!available || _players.containsKey(player)) return;
+    if (!fullEngine) {
+      // iPhone: el ecualizador va por el reproductor nativo, no por sesión.
+      unawaited(load());
+      return;
+    }
+    if (_players.containsKey(player)) return;
     unawaited(load());
     _players[player] = player.androidAudioSessionIdStream.listen((session) {
       final previous = _sessions[player];
@@ -184,7 +200,7 @@ class GhostAudioLab extends ChangeNotifier {
   }
 
   Future<Object?> _invoke(String method, [Object? args]) async {
-    if (!available) return null;
+    if (!fullEngine) return null;
     try {
       return await _channel.invokeMethod<Object?>(method, args);
     } catch (error) {
@@ -221,6 +237,10 @@ class GhostAudioLab extends ChangeNotifier {
   void _push() {
     _pushDebounce?.cancel();
     _pushDebounce = Timer(const Duration(milliseconds: 60), () {
+      if (!fullEngine) {
+        _pushLite();
+        return;
+      }
       unawaited(_invoke('setParams', _params()));
       for (final player in _players.keys) {
         _applyRate(player);
@@ -334,4 +354,48 @@ class GhostAudioLab extends ChangeNotifier {
   }
 
   static List<int> get bands => ghostEqBands;
+
+  // Bajos: estante que sube 32-250 Hz (al 100% = +8 dB en lo más grave).
+  static const _bassCurve = <double>[8, 7, 5, 2.5, 0.5, 0, 0, 0, 0, 0];
+  // Volumen extra: "loudness", un poco más en graves y agudos.
+  static const _loudCurve = <double>[0.4, 0.3, 0.15, 0, 0, 0, 0, 0.1, 0.25, 0.35];
+
+  /// Ganancias de las 10 bandas para iPhone y PC (ecualizador + bajos +
+  /// volumen extra juntos).
+  List<double> get liteGains {
+    final gains = List<double>.filled(10, 0);
+    if (!enabled) return gains;
+    for (var i = 0; i < 10; i++) {
+      var g = 0.0;
+      if (eqEnabled && i < eqGains.length) g += eqGains[i];
+      g += bass * _bassCurve[i];
+      g += loudnessDb * _loudCurve[i];
+      gains[i] = g.clamp(-12.0, 12.0).toDouble();
+    }
+    return gains;
+  }
+
+  /// Volumen general en dB (preamp + volumen extra).
+  double get litePreamp => enabled ? preamp + loudnessDb * 0.6 : 0;
+
+  void _pushLite() {
+    if (kIsWeb) return;
+    final gains = liteGains;
+    final pre = litePreamp;
+    if (Platform.isIOS) {
+      unawaited(
+        _iosChannel
+            .invokeMethod<void>('setEq', {
+              'enabled': enabled,
+              'gains': gains,
+              'preamp': pre,
+              'spatial': enabled ? spatial : 0.0,
+            })
+            .catchError((Object _) {}),
+      );
+      return;
+    }
+    // PC / Linux / Mac: lo aplica mpv.
+    GhostSoundSettings.instance.setLabOverride(gains, pre);
+  }
 }

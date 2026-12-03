@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../services/player/just_audio_player_service.dart'
     show JustAudioPlayerService;
 import '../../services/spotify_canvas/clip_debug_log.dart';
+import 'ghost_audio_lab.dart' show GhostAudioLab;
 
 /// Calidad de audio preferida para lo que viene de YouTube Music / HiFi.
 enum GhostAudioQuality {
@@ -309,12 +310,25 @@ class GhostSoundSettings extends ChangeNotifier {
     return filters.join(',');
   }
 
+  /// En PC el ecualizador lo maneja el Audio Lab (si está, manda él).
+  List<double>? labGains;
+  double labPreamp = 0;
+
+  void setLabOverride(List<double> gains, double preamp) {
+    labGains = List<double>.of(gains);
+    labPreamp = preamp;
+    GhostAudioFx.instance.applyGainsAll();
+  }
+
   /// Ganancias efectivas (suma el ecualizador y la Claridad HiFi si están activos).
   List<double> get effectiveGains {
     final result = List<double>.filled(ghostEqBands.length, 0);
+    final lab = labGains;
     for (var i = 0; i < ghostEqBands.length; i++) {
       var gain = 0.0;
-      if (eqEnabled && i < eqGains.length) {
+      if (lab != null) {
+        if (i < lab.length) gain += lab[i];
+      } else if (eqEnabled && i < eqGains.length) {
         gain += eqGains[i];
       }
       if (hifiEnhance && i < _hifiEnhanceCurve.length) {
@@ -328,7 +342,7 @@ class GhostSoundSettings extends ChangeNotifier {
   /// Baja el volumen general lo que más sube una banda (evita distorsión).
   double get preampDb {
     final maxBoost = effectiveGains.fold<double>(0, (a, b) => b > a ? b : a);
-    return -maxBoost;
+    return (labGains != null ? labPreamp : 0) - maxBoost;
   }
 }
 
@@ -353,6 +367,8 @@ class GhostAudioFx {
 
   void attach(Player player) {
     _players.add(player);
+    // Carga el Audio Lab para que su ecualizador se aplique desde el inicio.
+    unawaited(GhostAudioLab.instance.load());
     player.stream.error.listen((error) {
       final text = error.toLowerCase();
       // La salida elegida (DAC/audífonos) no está conectada o está ocupada:

@@ -81,11 +81,11 @@ class GhostAudioLabPage extends ConsumerWidget {
               ),
               const SizedBox(height: 18),
               _LabHeader(
-                subtitle: GhostAudioLab.available
-                    ? (lab.tenBands
+                subtitle: !GhostAudioLab.fullEngine
+                    ? 'Ecualizador de 10 bandas de GhostMusic'
+                    : (lab.tenBands
                           ? 'Motor de 10 bandas reales'
-                          : 'Ecualizador del sistema')
-                    : 'Por ahora solo en Android',
+                          : 'Ecualizador del sistema'),
               ),
               const SizedBox(height: 18),
               _MasterSwitch(
@@ -122,6 +122,7 @@ class GhostAudioLabPage extends ConsumerWidget {
                 art: const _StageArt(),
                 onTap: () => _showStages(context),
               ),
+              if (GhostAudioLab.fullEngine)
               _LabCard(
                 title: 'Velocidad y tono',
                 icon: Icons.speed_rounded,
@@ -199,6 +200,7 @@ class GhostAudioLabPage extends ConsumerWidget {
               display: '${(lab.bass * 100).round()}%',
               onChanged: lab.setBass,
             ),
+            if (GhostAudioLab.supportsSpatial)
             _SliderRow(
               icon: Icons.surround_sound_rounded,
               label: 'Sonido 3D',
@@ -213,6 +215,7 @@ class GhostAudioLabPage extends ConsumerWidget {
               display: '+${lab.loudnessDb.toStringAsFixed(1)} dB',
               onChanged: (v) => lab.setLoudness(v * 10),
             ),
+            if (GhostAudioLab.fullEngine)
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               value: lab.normalize,

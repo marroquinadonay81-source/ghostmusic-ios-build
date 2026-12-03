@@ -1,6 +1,7 @@
 import AVFoundation
 import Flutter
 import MediaPlayer
+import MediaToolbox
 import ObjectiveC
 import UIKit
 
@@ -26,6 +27,7 @@ public class GhostLockArtworkPlugin: NSObject, FlutterPlugin {
     let instance = GhostLockArtworkPlugin()
     registrar.addMethodCallDelegate(instance, channel: channel)
     swizzleNowPlayingSetter()
+    GhostEq.installSwizzles()
   }
 
   public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -150,6 +152,22 @@ public class GhostLockArtworkPlugin: NSObject, FlutterPlugin {
       ) { ok in
         DispatchQueue.main.async { result(ok ? outPath : nil) }
       }
+    case "setEq":
+      // Ecualizador de GhostMusic para iPhone (10 bandas + preamp + 3D).
+      let args = call.arguments as? [String: Any] ?? [:]
+      let gains = (args["gains"] as? [NSNumber])?.map { $0.floatValue } ?? []
+      GhostEq.update(
+        enabled: (args["enabled"] as? Bool) ?? false,
+        gains: gains,
+        preampDb: (args["preamp"] as? NSNumber)?.floatValue ?? 0,
+        spatial: (args["spatial"] as? NSNumber)?.floatValue ?? 0
+      )
+      result(nil)
+    case "setKaraoke":
+      // Karaoke en iPhone: quita la voz del centro de la canción.
+      let args = call.arguments as? [String: Any] ?? [:]
+      GhostEq.setKaraoke((args["enabled"] as? Bool) ?? false)
+      result(nil)
     case "makeShareCanvas":
       guard let args = call.arguments as? [String: Any],
             let overlayPath = args["overlay"] as? String,
@@ -941,3 +959,317 @@ extension GhostLockArtworkPlugin {
     }
   }
 }
+
+// MARK: - Ecualizador de GhostMusic (iPhone)
+//
+// just_audio en iPhone usa AVQueuePlayer, que no trae ecualizador. A cada
+// canción que entra al reproductor se le pone un "tap" de audio
+// (MTAudioProcessingTap) que pasa el sonido por 10 filtros (uno por banda),
+// el volumen general y, si se pide, ensancha el estéreo (sonido 3D).
+
+private let ghostEqFrequencies: [Float] = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
+
+enum GhostEq {
+  /// Ajustes actuales (los lee el hilo de audio; se escriben de a uno).
+  static let gains: UnsafeMutablePointer<Float> = {
+    let pointer = UnsafeMutablePointer<Float>.allocate(capacity: 10)
+    pointer.initialize(repeating: 0, count: 10)
+    return pointer
+  }()
+  static var preampDb: Float = 0
+  static var spatial: Float = 0
+  static var enabled = false
+  static var karaoke = false
+  static var version = 0
+  private static var swizzled = false
+
+  static func update(enabled: Bool, gains newGains: [Float], preampDb: Float, spatial: Float) {
+    for i in 0..<10 {
+      gains[i] = i < newGains.count ? max(-12, min(12, newGains[i])) : 0
+    }
+    self.preampDb = max(-24, min(12, preampDb))
+    self.spatial = max(0, min(1, spatial))
+    self.enabled = enabled
+    version &+= 1
+  }
+
+  static func setKaraoke(_ value: Bool) {
+    karaoke = value
+    version &+= 1
+  }
+
+  static func installSwizzles() {
+    guard !swizzled else { return }
+    swizzled = true
+    swap(
+      AVPlayer.self,
+      #selector(AVPlayer.replaceCurrentItem(with:)),
+      #selector(AVPlayer.ghost_replaceCurrentItem(with:))
+    )
+    swap(
+      AVQueuePlayer.self,
+      #selector(AVQueuePlayer.insert(_:after:)),
+      #selector(AVQueuePlayer.ghost_insert(_:after:))
+    )
+  }
+
+  private static func swap(_ cls: AnyClass, _ original: Selector, _ replacement: Selector) {
+    guard
+      let originalMethod = class_getInstanceMethod(cls, original),
+      let replacementMethod = class_getInstanceMethod(cls, replacement)
+    else { return }
+    if class_addMethod(
+      cls,
+      original,
+      method_getImplementation(replacementMethod),
+      method_getTypeEncoding(replacementMethod)
+    ) {
+      class_replaceMethod(
+        cls,
+        replacement,
+        method_getImplementation(originalMethod),
+        method_getTypeEncoding(originalMethod)
+      )
+    } else {
+      method_exchangeImplementations(originalMethod, replacementMethod)
+    }
+  }
+
+  /// Le pone el ecualizador a una canción (no a los videos del Canvas).
+  static func attach(to item: AVPlayerItem) {
+    if item.audioMix != nil { return }
+    let asset = item.asset
+    asset.loadValuesAsynchronously(forKeys: ["tracks"]) {
+      var error: NSError?
+      guard asset.statusOfValue(forKey: "tracks", error: &error) == .loaded else { return }
+      if !asset.tracks(withMediaType: .video).isEmpty { return }
+      guard let track = asset.tracks(withMediaType: .audio).first else { return }
+      DispatchQueue.main.async {
+        guard item.audioMix == nil else { return }
+        let context = GhostTapContext()
+        let info = Unmanaged.passRetained(context).toOpaque()
+        var callbacks = MTAudioProcessingTapCallbacks(
+          version: kMTAudioProcessingTapCallbacksVersion_0,
+          clientInfo: info,
+          init: ghostTapInit,
+          finalize: ghostTapFinalize,
+          prepare: ghostTapPrepare,
+          unprepare: ghostTapUnprepare,
+          process: ghostTapProcess
+        )
+        var tap: MTAudioProcessingTap?
+        let status = MTAudioProcessingTapCreate(
+          kCFAllocatorDefault,
+          &callbacks,
+          kMTAudioProcessingTapCreationFlag_PostEffects,
+          &tap
+        )
+        guard status == noErr, let tap = tap else {
+          Unmanaged<GhostTapContext>.fromOpaque(info).release()
+          return
+        }
+        let params = AVMutableAudioMixInputParameters(track: track)
+        params.audioTapProcessor = tap
+        let mix = AVMutableAudioMix()
+        mix.inputParameters = [params]
+        item.audioMix = mix
+      }
+    }
+  }
+}
+
+extension AVPlayer {
+  @objc dynamic func ghost_replaceCurrentItem(with item: AVPlayerItem?) {
+    // Después del intercambio, esto llama al método original.
+    ghost_replaceCurrentItem(with: item)
+    if let item = item { GhostEq.attach(to: item) }
+  }
+}
+
+extension AVQueuePlayer {
+  @objc dynamic func ghost_insert(_ item: AVPlayerItem, after afterItem: AVPlayerItem?) {
+    ghost_insert(item, after: afterItem)
+    GhostEq.attach(to: item)
+  }
+}
+
+/// Estado de los filtros de una canción (cada tap tiene el suyo).
+final class GhostTapContext {
+  private static let maxChannels = 8
+  var sampleRate: Float = 44100
+  var supported = false
+  var interleaved = false
+  var channels = 2
+  private var version = -1
+  private var on = false
+  private var karaoke = false
+  private var gain: Float = 1
+  private var spatial: Float = 0
+  // 10 bandas × (b0, b1, b2, a1, a2)
+  private let coefs = UnsafeMutablePointer<Float>.allocate(capacity: 50)
+  private let active = UnsafeMutablePointer<Bool>.allocate(capacity: 10)
+  // canal × banda × (x1, x2, y1, y2)
+  private let memory = UnsafeMutablePointer<Float>.allocate(capacity: 8 * 10 * 4)
+
+  init() {
+    coefs.initialize(repeating: 0, count: 50)
+    active.initialize(repeating: false, count: 10)
+    memory.initialize(repeating: 0, count: 8 * 10 * 4)
+  }
+
+  deinit {
+    coefs.deallocate()
+    active.deallocate()
+    memory.deallocate()
+  }
+
+  func prepare(_ format: AudioStreamBasicDescription) {
+    sampleRate = Float(format.mSampleRate > 0 ? format.mSampleRate : 44100)
+    channels = max(1, min(GhostTapContext.maxChannels, Int(format.mChannelsPerFrame)))
+    let isFloat = (format.mFormatFlags & kAudioFormatFlagIsFloat) != 0
+    supported = isFloat && format.mBitsPerChannel == 32
+    interleaved = (format.mFormatFlags & kAudioFormatFlagIsNonInterleaved) == 0 && channels > 1
+    for i in 0..<(8 * 10 * 4) { memory[i] = 0 }
+    version = -1
+  }
+
+  private func refresh() {
+    let current = GhostEq.version
+    if current == version { return }
+    version = current
+    on = GhostEq.enabled
+    karaoke = GhostEq.karaoke
+    gain = powf(10, GhostEq.preampDb / 20)
+    spatial = GhostEq.spatial
+    let q: Float = 1.41
+    for band in 0..<10 {
+      let g = GhostEq.gains[band]
+      let f = ghostEqFrequencies[band]
+      if abs(g) < 0.05 || f >= sampleRate * 0.45 {
+        active[band] = false
+        continue
+      }
+      let a = powf(10, g / 40)
+      let w0 = 2 * Float.pi * f / sampleRate
+      let alpha = sinf(w0) / (2 * q)
+      let cosw = cosf(w0)
+      let a0 = 1 + alpha / a
+      coefs[band * 5 + 0] = (1 + alpha * a) / a0
+      coefs[band * 5 + 1] = (-2 * cosw) / a0
+      coefs[band * 5 + 2] = (1 - alpha * a) / a0
+      coefs[band * 5 + 3] = (-2 * cosw) / a0
+      coefs[band * 5 + 4] = (1 - alpha / a) / a0
+      active[band] = true
+    }
+  }
+
+  @inline(__always)
+  private func filter(_ sample: Float, channel: Int) -> Float {
+    var x = sample
+    for band in 0..<10 where active[band] {
+      let c = band * 5
+      let m = (channel * 10 + band) * 4
+      let y = coefs[c] * x + coefs[c + 1] * memory[m] + coefs[c + 2] * memory[m + 1]
+        - coefs[c + 3] * memory[m + 2] - coefs[c + 4] * memory[m + 3]
+      memory[m + 1] = memory[m]
+      memory[m] = x
+      memory[m + 3] = memory[m + 2]
+      memory[m + 2] = y
+      x = y
+    }
+    x *= gain
+    // Limitador suave: evita que suene "reventado" al subir mucho.
+    let magnitude = abs(x)
+    if magnitude > 0.98 {
+      let soft = 0.98 + 0.02 * tanhf((magnitude - 0.98) / 0.02)
+      x = x < 0 ? -soft : soft
+    }
+    return x
+  }
+
+  func process(_ list: UnsafeMutablePointer<AudioBufferList>, frames: Int) {
+    refresh()
+    guard on || karaoke, supported, frames > 0 else { return }
+    let buffers = UnsafeMutableAudioBufferListPointer(list)
+    if interleaved {
+      guard let data = buffers.first?.mData?.assumingMemoryBound(to: Float.self) else { return }
+      let ch = channels
+      for i in 0..<frames {
+        if ch == 2 && karaoke {
+          let voiceless = (data[i * 2] - data[i * 2 + 1]) * 0.7
+          data[i * 2] = voiceless
+          data[i * 2 + 1] = voiceless
+        }
+        if !on { continue }
+        if ch == 2 && spatial > 0.01 {
+          let l = data[i * 2], r = data[i * 2 + 1]
+          let mid = (l + r) * 0.5
+          let side = (l - r) * 0.5 * (1 + spatial * 1.2)
+          data[i * 2] = mid + side
+          data[i * 2 + 1] = mid - side
+        }
+        for c in 0..<ch {
+          data[i * ch + c] = filter(data[i * ch + c], channel: c)
+        }
+      }
+      return
+    }
+    // Un búfer por canal (lo normal en el iPhone).
+    if buffers.count == 2 && karaoke,
+       let left = buffers[0].mData?.assumingMemoryBound(to: Float.self),
+       let right = buffers[1].mData?.assumingMemoryBound(to: Float.self) {
+      for i in 0..<frames {
+        let voiceless = (left[i] - right[i]) * 0.7
+        left[i] = voiceless
+        right[i] = voiceless
+      }
+    }
+    if !on { return }
+    if buffers.count == 2 && spatial > 0.01,
+       let left = buffers[0].mData?.assumingMemoryBound(to: Float.self),
+       let right = buffers[1].mData?.assumingMemoryBound(to: Float.self) {
+      for i in 0..<frames {
+        let mid = (left[i] + right[i]) * 0.5
+        let side = (left[i] - right[i]) * 0.5 * (1 + spatial * 1.2)
+        left[i] = mid + side
+        right[i] = mid - side
+      }
+    }
+    for (index, buffer) in buffers.enumerated() where index < GhostTapContext.maxChannels {
+      guard let data = buffer.mData?.assumingMemoryBound(to: Float.self) else { continue }
+      let count = min(frames, Int(buffer.mDataByteSize) / MemoryLayout<Float>.size)
+      for i in 0..<count {
+        data[i] = filter(data[i], channel: index)
+      }
+    }
+  }
+}
+
+private func ghostContext(_ tap: MTAudioProcessingTap) -> GhostTapContext {
+  Unmanaged<GhostTapContext>.fromOpaque(MTAudioProcessingTapGetStorage(tap))
+    .takeUnretainedValue()
+}
+
+private let ghostTapInit: MTAudioProcessingTapInitCallback = { _, clientInfo, tapStorageOut in
+  tapStorageOut.pointee = clientInfo
+}
+
+private let ghostTapFinalize: MTAudioProcessingTapFinalizeCallback = { tap in
+  Unmanaged<GhostTapContext>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).release()
+}
+
+private let ghostTapPrepare: MTAudioProcessingTapPrepareCallback = { tap, _, format in
+  ghostContext(tap).prepare(format.pointee)
+}
+
+private let ghostTapUnprepare: MTAudioProcessingTapUnprepareCallback = { _ in }
+
+private let ghostTapProcess: MTAudioProcessingTapProcessCallback = {
+  tap, numberFrames, _, bufferList, numberFramesOut, flagsOut in
+  let status = MTAudioProcessingTapGetSourceAudio(
+    tap, numberFrames, bufferList, flagsOut, nil, numberFramesOut
+  )
+  guard status == noErr else { return }
+  ghostContext(tap).process(bufferList, frames: Int(numberFramesOut.pointee))
+}
+

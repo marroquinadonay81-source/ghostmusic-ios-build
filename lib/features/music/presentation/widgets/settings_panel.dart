@@ -970,35 +970,13 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
     required bool supportsTikTokLive,
     required AppStrings strings,
   }) {
-    final isSignedIn = ref.watch(youtubeMusicAuthControllerProvider).isAuthenticated;
     final sound = GhostSoundSettings.instance;
     final hasLab = GhostAudioLab.available;
     final spotify = GhostSpotifyAccount.instance;
     // Sin sesión iniciada, solo se habilita Reproductor (para cambiar el estilo)
     // y Cuenta (para iniciar sesión). Al iniciar sesión se desbloquea todo.
-    final categories = !isSignedIn
-        ? <GhostSettingsCategory>[
-            GhostSettingsCategory(
-              icon: Icons.album_rounded,
-              colors: (const Color(0xFFFF6B8B), const Color(0xFFC2185B)),
-              doodle: GhostSetDoodle.play,
-              title: 'Reproductor',
-              subtitle:
-                  '${strings.playerStyleLabel(state.playerStyle)} · Estilo y botones',
-              keywords: 'estilo reproductor vinilo prisma lienzo botones',
-              onTap: () => _openRoute(_SettingsRoute.player),
-            ),
-            GhostSettingsCategory(
-              icon: Icons.login_rounded,
-              colors: (const Color(0xFF1ED760), const Color(0xFF0B8F3E)),
-              doodle: GhostSetDoodle.link,
-              title: 'Iniciar sesión',
-              subtitle: 'Conectá tu cuenta para desbloquear todo',
-              keywords: 'cuenta login iniciar sesion youtube google',
-              onTap: () => _openRoute(_SettingsRoute.account),
-            ),
-          ]
-        : <GhostSettingsCategory>[
+    // La cuenta es opcional: Ajustes se ve completo con o sin sesión.
+    final categories = <GhostSettingsCategory>[
       if (hasLab)
         GhostSettingsCategory(
           icon: Icons.science_rounded,
@@ -1139,9 +1117,7 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         onTap: () => _openRoute(_SettingsRoute.about),
       ),
     ];
-    final recommended = !isSignedIn
-        ? const <GhostSettingsCategory>[]
-        : <GhostSettingsCategory>[
+    final recommended = <GhostSettingsCategory>[
       if (!spotify.isLoggedIn)
         GhostSettingsCategory(
           icon: Icons.playlist_add_rounded,
