@@ -3933,10 +3933,10 @@ class _GhostShuffleSpinDialog extends ConsumerStatefulWidget {
 class _GhostShuffleSpinDialogState
     extends ConsumerState<_GhostShuffleSpinDialog>
     with SingleTickerProviderStateMixin {
-  static const _wheelCount = 10;
+  static const _reelCount = 12;
   late final AnimationController _spin = AnimationController(vsync: this);
   List<TrackInfo> _picks = const <TrackInfo>[];
-  List<TrackInfo> _wheel = const <TrackInfo>[];
+  List<TrackInfo> _reel = const <TrackInfo>[];
   bool _loading = true;
   bool _spinning = false;
   int _lastTick = 0;
@@ -3944,7 +3944,14 @@ class _GhostShuffleSpinDialogState
   double _to = 0;
   TrackInfo? _winner;
 
-  double get _angle => _from + (_to - _from) * _spin.value;
+  /// Posición de la tira de carátulas (en carátulas; 2.0 = la tercera).
+  double get _offset => _from + (_to - _from) * _spin.value;
+
+  TrackInfo? get _current {
+    if (_reel.isEmpty) return null;
+    final index = _offset.round() % _reel.length;
+    return _reel[index < 0 ? index + _reel.length : index];
+  }
 
   @override
   void initState() {
@@ -3966,7 +3973,7 @@ class _GhostShuffleSpinDialogState
       if (!mounted) return;
       setState(() {
         _picks = picks;
-        _wheel = picks.take(_wheelCount).toList(growable: false);
+        _reel = picks.take(_reelCount).toList(growable: false);
         _loading = false;
       });
     } on Object {
@@ -3974,11 +3981,9 @@ class _GhostShuffleSpinDialogState
     }
   }
 
-  /// Un "clic" suave cada vez que pasa una carátula por arriba.
+  /// Un "clic" suave cada vez que pasa una carátula.
   void _onTick() {
-    if (_wheel.isEmpty) return;
-    final step = 2 * math.pi / _wheel.length;
-    final tick = (_angle / step).floor();
+    final tick = _offset.round();
     if (tick != _lastTick) {
       _lastTick = tick;
       unawaited(HapticFeedback.selectionClick());
@@ -3987,37 +3992,71 @@ class _GhostShuffleSpinDialogState
   }
 
   Future<void> _go() async {
-    if (_spinning || _wheel.isEmpty) return;
+    if (_spinning || _reel.isEmpty) return;
     final random = math.Random();
-    final index = random.nextInt(_wheel.length);
-    final step = 2 * math.pi / _wheel.length;
-    // La carátula [index] está en el ángulo index*step; para que quede
-    // arriba, la ruleta gira hasta -index*step (más varias vueltas).
-    final current = _angle % (2 * math.pi);
-    final target = -index * step;
-    var delta = (target - current) % (2 * math.pi);
-    if (delta > 0) delta -= 2 * math.pi;
+    final count = _reel.length;
+    final winnerIndex = random.nextInt(count);
+    final start = _offset;
+    // Unas cuantas vueltas completas y para justo en la ganadora.
+    var target = (start.floor() + count * (4 + random.nextInt(2))).toDouble();
+    while (target.round() % count != winnerIndex) {
+      target += 1;
+    }
     setState(() {
       _spinning = true;
       _winner = null;
-      _from = current;
-      _to = current + delta - 2 * math.pi * (5 + random.nextInt(2));
+      _from = start;
+      _to = target;
     });
     _spin
-      ..duration = Duration(milliseconds: 3600 + random.nextInt(900))
+      ..duration = Duration(milliseconds: 3400 + random.nextInt(900))
       ..value = 0;
-    await _spin.animateTo(1, curve: Curves.easeOutQuart);
+    await _spin.animateTo(1, curve: Curves.easeOutCubic);
     if (!mounted) return;
-    final winner = _wheel[index];
+    final winner = _reel[winnerIndex];
     unawaited(HapticFeedback.mediumImpact());
     setState(() {
       _spinning = false;
       _winner = winner;
     });
-    await Future<void>.delayed(const Duration(milliseconds: 1100));
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
     if (!mounted) return;
     Navigator.of(context).pop();
     _ghostPlayShuffle(ref, _picks, winner, widget.onOpenPlayer);
+  }
+
+  Widget _cover(TrackInfo track, double size, ColorScheme scheme) {
+    final url = track.thumbnailUrl;
+    final placeholder = ColoredBox(
+      color: scheme.primary.withValues(alpha: 0.4),
+      child: const Icon(Icons.music_note_rounded, color: Colors.white),
+    );
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(size * 0.12),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x66000000),
+            blurRadius: 18,
+            offset: Offset(0, 8),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(size * 0.12),
+        child: url == null
+            ? placeholder
+            : Image.network(
+                url,
+                fit: BoxFit.cover,
+                cacheWidth: (size * 3).round(),
+                gaplessPlayback: true,
+                errorBuilder: (_, _, _) => placeholder,
+              ),
+      ),
+    );
   }
 
   @override
@@ -4025,9 +4064,11 @@ class _GhostShuffleSpinDialogState
     final scheme = Theme.of(context).colorScheme;
     final strings = ref.watch(appStringsProvider);
     final size = MediaQuery.sizeOf(context);
-    final cardWidth = math.min(size.width - 40, 380.0);
-    final wheelSize = cardWidth - 56;
+    final cardWidth = math.min(size.width - 32, 400.0);
+    final stageHeight = cardWidth * 0.78;
+    final current = _current;
     final winner = _winner;
+    final canSpin = !_loading && !_spinning && _reel.isNotEmpty;
     return Center(
       child: Material(
         type: MaterialType.transparency,
@@ -4037,151 +4078,259 @@ class _GhostShuffleSpinDialogState
             filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
             child: Container(
               width: cardWidth,
-              padding: const EdgeInsets.fromLTRB(24, 22, 24, 22),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(34),
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    Colors.white.withValues(alpha: 0.22),
-                    Colors.white.withValues(alpha: 0.06),
-                  ],
-                ),
                 border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.32),
+                  color: Colors.white.withValues(alpha: 0.30),
                   width: 1.2,
                 ),
               ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
+              child: Stack(
                 children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.shuffle_rounded, color: Colors.white),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          strings.choose(
-                            'Escuchá música aleatoria',
-                            'Listen to random music',
-                          ),
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 20,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.4,
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: _spinning
-                            ? null
-                            : () => Navigator.of(context).pop(),
-                        icon: const Icon(
-                          Icons.close_rounded,
-                          color: Colors.white70,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    strings.choose(
-                      'Girá la ruleta y dejá que tus gustos escojan.',
-                      'Spin the wheel and let your taste choose.',
-                    ),
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.75),
-                      fontSize: 13,
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  SizedBox.square(
-                    dimension: wheelSize,
-                    child: _loading
-                        ? const Center(
-                            child: CircularProgressIndicator(
-                              color: Colors.white,
-                            ),
-                          )
-                        : _wheel.isEmpty
-                        ? Center(
-                            child: Text(
-                              strings.choose(
-                                'Escuchá o dale "Me gusta" a algunas canciones '
-                                    'y la ruleta aprende tus gustos.',
-                                'Play or like some songs so the wheel learns '
-                                    'your taste.',
-                              ),
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(color: Colors.white),
-                            ),
-                          )
-                        : _buildWheel(wheelSize, scheme),
-                  ),
-                  const SizedBox(height: 14),
-                  SizedBox(
-                    height: 44,
+                  // El color del fondo cambia con la carátula que pasa
+                  // (como en Mochy).
+                  Positioned.fill(
                     child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 250),
-                      child: winner == null
-                          ? const SizedBox.shrink()
-                          : Column(
-                              key: ValueKey(winner.id),
-                              children: [
-                                Text(
-                                  winner.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 16,
-                                  ),
+                      duration: const Duration(milliseconds: 260),
+                      child: current?.thumbnailUrl == null
+                          ? DecoratedBox(
+                              key: const ValueKey('shuffle-bg-none'),
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [
+                                    Colors.white.withValues(alpha: 0.20),
+                                    Colors.white.withValues(alpha: 0.06),
+                                  ],
                                 ),
-                                Text(
-                                  winner.artist,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: Colors.white.withValues(alpha: 0.75),
-                                    fontSize: 13,
-                                  ),
+                              ),
+                            )
+                          : ImageFiltered(
+                              key: ValueKey(current!.thumbnailUrl),
+                              imageFilter: ImageFilter.blur(
+                                sigmaX: 40,
+                                sigmaY: 40,
+                              ),
+                              child: Opacity(
+                                opacity: 0.7,
+                                child: Image.network(
+                                  current.thumbnailUrl!,
+                                  fit: BoxFit.cover,
+                                  cacheWidth: 64,
+                                  gaplessPlayback: true,
+                                  errorBuilder: (_, _, _) =>
+                                      const SizedBox.shrink(),
                                 ),
-                              ],
+                              ),
                             ),
                     ),
                   ),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 54,
-                    child: FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: scheme.primary,
-                        foregroundColor: scheme.onPrimary,
-                        shape: const StadiumBorder(),
-                      ),
-                      onPressed: _loading || _spinning || _wheel.isEmpty
-                          ? null
-                          : () => unawaited(_go()),
-                      icon: Icon(
-                        _spinning
-                            ? Icons.autorenew_rounded
-                            : Icons.play_arrow_rounded,
-                        size: 28,
-                      ),
-                      label: Text(
-                        _spinning
-                            ? strings.choose('Girando…', 'Spinning…')
-                            : strings.choose('Girar', 'Spin'),
-                        style: const TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
+                  Positioned.fill(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.white.withValues(alpha: 0.10),
+                            Colors.black.withValues(alpha: 0.35),
+                          ],
                         ),
                       ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(22, 14, 10, 22),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                strings.choose(
+                                  'Escuchá música aleatoria',
+                                  'Listen to random music',
+                                ),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 19,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.4,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              onPressed: _spinning
+                                  ? null
+                                  : () => Navigator.of(context).pop(),
+                              icon: const Icon(
+                                Icons.close_rounded,
+                                color: Colors.white70,
+                              ),
+                            ),
+                          ],
+                        ),
+                        SizedBox(
+                          height: stageHeight,
+                          child: _loading
+                              ? const Center(
+                                  child: CircularProgressIndicator(
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : _reel.isEmpty
+                              ? Center(
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(right: 12),
+                                    child: Text(
+                                      strings.choose(
+                                        'Escuchá o dale "Me gusta" a algunas '
+                                            'canciones y aprendo tus gustos.',
+                                        'Play or like some songs so I learn '
+                                            'your taste.',
+                                      ),
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              : Row(
+                                  children: [
+                                    // El botón grande de play (a la izquierda).
+                                    Expanded(
+                                      flex: 9,
+                                      child: Center(
+                                        child: GestureDetector(
+                                          onTap: canSpin
+                                              ? () => unawaited(_go())
+                                              : null,
+                                          child: AnimatedScale(
+                                            scale: _spinning ? 0.9 : 1,
+                                            duration: const Duration(
+                                              milliseconds: 200,
+                                            ),
+                                            child: Icon(
+                                              Icons.play_arrow_rounded,
+                                              size: cardWidth * 0.30,
+                                              color: Colors.white.withValues(
+                                                alpha: _spinning ? 0.55 : 0.92,
+                                              ),
+                                              shadows: const [
+                                                Shadow(
+                                                  color: Color(0x66000000),
+                                                  blurRadius: 24,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    // La tira de carátulas que gira.
+                                    Expanded(
+                                      flex: 11,
+                                      child: ClipRect(
+                                        child: LayoutBuilder(
+                                          builder: (context, box) =>
+                                              _buildReel(box, scheme),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                        ),
+                        const SizedBox(height: 10),
+                        AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 250),
+                          child: Column(
+                            key: ValueKey(winner?.id ?? 'shuffle-idle'),
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                winner == null
+                                    ? strings.choose(
+                                        '¡Dale aquí!',
+                                        'Tap here!',
+                                      )
+                                    : strings.choose(
+                                        'En reproducción',
+                                        'Now playing',
+                                      ),
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.75),
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                winner == null
+                                    ? strings.choose(
+                                        'Reproducciones aleatorias',
+                                        'Random plays',
+                                      )
+                                    : '${winner.title} - ${winner.artist}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.3,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        // La pastilla "Girar".
+                        Material(
+                          color: Colors.white.withValues(alpha: 0.22),
+                          shape: StadiumBorder(
+                            side: BorderSide(
+                              color: Colors.white.withValues(alpha: 0.35),
+                            ),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: canSpin ? () => unawaited(_go()) : null,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 18,
+                                vertical: 9,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    _spinning
+                                        ? Icons.autorenew_rounded
+                                        : Icons.shuffle_rounded,
+                                    color: Colors.white,
+                                    size: 18,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    _spinning
+                                        ? strings.choose(
+                                            'Girando…',
+                                            'Spinning…',
+                                          )
+                                        : strings.choose('¡Girar!', 'Spin!'),
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 15,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
@@ -4193,135 +4342,47 @@ class _GhostShuffleSpinDialogState
     );
   }
 
-  Widget _buildWheel(double wheelSize, ColorScheme scheme) {
-    final count = _wheel.length;
-    final step = 2 * math.pi / count;
-    final cover = math.min(wheelSize * 0.27, 96.0);
-    final radius = wheelSize / 2 - cover / 2 - 4;
-    final center = wheelSize / 2;
-    final angle = _angle;
+  /// Carátulas inclinadas, una encima de otra, que pasan hacia arriba.
+  Widget _buildReel(BoxConstraints box, ColorScheme scheme) {
+    final count = _reel.length;
+    final cover = math.min(box.maxWidth * 0.86, box.maxHeight * 0.62);
+    final spacing = cover * 0.62;
+    final centerY = box.maxHeight / 2;
+    final centerX = box.maxWidth / 2;
+    final offset = _offset;
+    final base = offset.floor();
     final winner = _winner;
+    final items = <({int k, double d})>[
+      for (var k = base - 2; k <= base + 3; k++) (k: k, d: k - offset),
+    ]..sort((a, b) => b.d.abs().compareTo(a.d.abs()));
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        // El aro de la ruleta.
-        Positioned.fill(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.18),
-                width: 2,
-              ),
-              gradient: RadialGradient(
-                colors: [
-                  scheme.primary.withValues(alpha: 0.28),
-                  Colors.transparent,
-                ],
-              ),
-            ),
-          ),
-        ),
-        for (var i = 0; i < count; i++)
+        for (final item in items)
           () {
-            // Ángulo de esta carátula (0 = arriba).
-            final a = i * step + angle;
-            final dx = center + radius * math.sin(a) - cover / 2;
-            final dy = center - radius * math.cos(a) - cover / 2;
-            // Más grande mientras más cerca está de arriba.
-            final closeness = (math.cos(a) + 1) / 2;
-            final isWinner = winner != null && identical(_wheel[i], winner);
-            final scale = isWinner ? 1.35 : 0.78 + 0.32 * closeness;
-            final track = _wheel[i];
+            final d = item.d;
+            final index = ((item.k % count) + count) % count;
+            final track = _reel[index];
+            final isWinner = winner != null && identical(track, winner);
+            final scale = isWinner ? 1.06 : (1 - 0.16 * d.abs()).clamp(0.5, 1.0);
+            final opacity = winner != null && !isWinner
+                ? 0.25
+                : (1 - 0.38 * d.abs()).clamp(0.0, 1.0);
             return Positioned(
-              left: dx,
-              top: dy,
-              child: Transform.scale(
-                scale: scale,
-                child: Opacity(
-                  opacity: winner != null && !isWinner
-                      ? 0.35
-                      : 0.55 + 0.45 * closeness,
-                  child: Container(
-                    width: cover,
-                    height: cover,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(cover * 0.18),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.35),
-                          blurRadius: 12,
-                          offset: const Offset(0, 5),
-                        ),
-                      ],
-                      border: isWinner
-                          ? Border.all(color: Colors.white, width: 2.5)
-                          : null,
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(cover * 0.18),
-                      child: track.thumbnailUrl == null
-                          ? ColoredBox(
-                              color: scheme.primary.withValues(alpha: 0.4),
-                              child: const Icon(
-                                Icons.music_note_rounded,
-                                color: Colors.white,
-                              ),
-                            )
-                          : Image.network(
-                              track.thumbnailUrl!,
-                              fit: BoxFit.cover,
-                              cacheWidth: (cover * 3).round(),
-                              errorBuilder: (_, _, _) => ColoredBox(
-                                color: scheme.primary.withValues(alpha: 0.4),
-                              ),
-                            ),
-                    ),
+              left: centerX - cover / 2 + d * 10,
+              top: centerY - cover / 2 + d * spacing,
+              child: Opacity(
+                opacity: opacity.toDouble(),
+                child: Transform.rotate(
+                  angle: isWinner ? 0 : -0.10 + d * 0.05,
+                  child: Transform.scale(
+                    scale: scale.toDouble(),
+                    child: _cover(track, cover, scheme),
                   ),
                 ),
               ),
             );
           }(),
-        // El indicador de arriba (dónde para la ruleta).
-        Positioned(
-          top: -14,
-          left: center - 12,
-          child: const Icon(
-            Icons.arrow_drop_down_rounded,
-            color: Colors.white,
-            size: 34,
-            shadows: [Shadow(color: Color(0x88000000), blurRadius: 8)],
-          ),
-        ),
-        // Centro con el botón de aleatorio.
-        Positioned(
-          left: center - 30,
-          top: center - 30,
-          child: Container(
-            width: 60,
-            height: 60,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: LinearGradient(
-                colors: [scheme.primary, scheme.tertiary],
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: scheme.primary.withValues(alpha: 0.5),
-                  blurRadius: 18,
-                ),
-              ],
-            ),
-            child: Transform.rotate(
-              angle: angle,
-              child: const Icon(
-                Icons.shuffle_rounded,
-                color: Colors.white,
-                size: 28,
-              ),
-            ),
-          ),
-        ),
       ],
     );
   }
