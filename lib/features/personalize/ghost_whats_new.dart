@@ -24,6 +24,25 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.38',
+    date: '4 dic 2026',
+    improvements: <String>[
+      'Apoyá GhostMusic: botoncito de Ko-fi en Ajustes, debajo de tu nombre.',
+      'Descargas en segundo plano: en Android siguen aunque salgas de la app, '
+          'con su barra de progreso en las notificaciones.',
+      'En iPhone: aviso en notificaciones de cómo van las descargas y '
+          'cuando terminan.',
+      'Android: las actualizaciones nuevas se bajan e instalan desde la '
+          'misma app.',
+    ],
+    fixes: <String>[
+      'PC: la fila "Salida" muestra el nombre de tus parlantes o audífonos '
+          '(ya no un código raro) y no se sale del cuadro.',
+      'PC: "Directo" solo aparece si el modo exclusivo está activado.',
+      'Tarjeta de calidad: la frecuencia ya sale también en los Hi-Res.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.37',
     date: '4 dic 2026',
     improvements: <String>[

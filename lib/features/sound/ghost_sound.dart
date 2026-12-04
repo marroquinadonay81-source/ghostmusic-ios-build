@@ -97,6 +97,8 @@ class GhostSoundSettings extends ChangeNotifier {
   /// Quitar silencios (PC). Lo controla Ajustes › Saltar silencios.
   bool skipSilence = false;
   String outputDevice = 'auto';
+  /// Nombre de la salida como lo muestra Windows (ej. "Altavoces (Realtek)").
+  String outputDeviceName = '';
   bool exclusive = false;
 
   /// Velocidad de la música (PC): 0.5x a 2x, sin cambiar el tono.
@@ -135,6 +137,7 @@ class GhostSoundSettings extends ChangeNotifier {
       hifiMultiSource = data['hifiMultiSource'] as bool? ?? true;
       flacEndpoint = data['flacEndpoint'] as String? ?? '';
       outputDevice = data['outputDevice'] as String? ?? 'auto';
+      outputDeviceName = data['outputDeviceName'] as String? ?? '';
       exclusive = data['exclusive'] == true;
       final rate = (data['playbackRate'] as num?)?.toDouble() ?? 1.0;
       playbackRate = rate.clamp(0.5, 2.0).toDouble();
@@ -168,6 +171,7 @@ class GhostSoundSettings extends ChangeNotifier {
           'hifiMultiSource': hifiMultiSource,
           'flacEndpoint': flacEndpoint,
           'outputDevice': outputDevice,
+          'outputDeviceName': outputDeviceName,
           'exclusive': exclusive,
           'playbackRate': playbackRate,
           'discordEnabled': discordEnabled,
@@ -269,9 +273,17 @@ class GhostSoundSettings extends ChangeNotifier {
     );
   }
 
-  void setOutputDevice(String value) {
+  void setOutputDevice(String value, {String? name}) {
     outputDevice = value;
+    outputDeviceName = value == 'auto' ? '' : (name ?? '');
     _changed(structural: true);
+  }
+
+  /// Guarda el nombre bonito de la salida sin reiniciar el audio.
+  void rememberOutputDeviceName(String name) {
+    if (name == outputDeviceName) return;
+    outputDeviceName = name;
+    _changed();
   }
 
   void setExclusive(bool value) {

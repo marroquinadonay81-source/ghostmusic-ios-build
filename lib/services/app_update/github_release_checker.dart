@@ -13,12 +13,17 @@ class AppReleaseCheckResult {
     required this.latestVersion,
     required this.releaseTag,
     this.releaseNotes = '',
+    this.apkUrl,
   });
 
   final String currentVersion;
   final String latestVersion;
   final String releaseTag;
   final String releaseNotes;
+
+  /// Link directo del APK del Release (para actualizar desde la app en
+  /// Android). Null si el Release no trae APK.
+  final String? apkUrl;
 
   bool get updateAvailable =>
       compareAppVersions(latestVersion, currentVersion) > 0;
@@ -37,8 +42,9 @@ class GitHubReleaseChecker {
       Uri.https('api.github.com', '/repos/$repository/releases/latest');
 
   Future<AppReleaseCheckResult> check({required String currentVersion}) async {
-    // Sin repositorio configurado no hay nada que revisar.
-    if (repository.trim().isEmpty) {
+    // Sin repositorio configurado no hay nada que revisar. El repo público
+    // solo trae el APK de Android: en iPhone y PC no se avisa.
+    if (repository.trim().isEmpty || !Platform.isAndroid) {
       return AppReleaseCheckResult(
         currentVersion: currentVersion,
         latestVersion: currentVersion,
@@ -62,7 +68,23 @@ class GitHubReleaseChecker {
       releaseNotes: payload['body'] is String
           ? (payload['body']! as String).replaceAll('\u0000', '').trim()
           : '',
+      apkUrl: _apkUrl(payload['assets']),
     );
+  }
+
+  static String? _apkUrl(Object? assets) {
+    if (assets is! List) return null;
+    String? any;
+    for (final asset in assets) {
+      if (asset is! Map) continue;
+      final name = asset['name'];
+      final url = asset['browser_download_url'];
+      if (name is! String || url is! String) continue;
+      if (!name.toLowerCase().endsWith('.apk')) continue;
+      if (name == 'GhostMusic-arm64.apk') return url;
+      any ??= url;
+    }
+    return any;
   }
 
   static Future<Map<String, Object?>> _fetchFromGitHub(Uri endpoint) async {

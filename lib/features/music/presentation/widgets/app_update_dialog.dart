@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_dialog.dart';
+import '../../../../services/app_update/ghost_apk_updater.dart';
 import '../../../../services/app_update/github_release_checker.dart';
 import '../../../../services/app_update/release_notes_service.dart';
 import '../providers/app_strings.dart';
@@ -183,10 +185,30 @@ class _AppUpdateAvailableDialogState extends State<_AppUpdateAvailableDialog> {
         FilledButton(
           key: const ValueKey('settings-update-available-download'),
           onPressed: () {
+            final apkUrl = release.apkUrl;
+            final rootContext = Navigator.of(
+              context,
+              rootNavigator: true,
+            ).context;
             Navigator.of(context).pop();
+            // En Android se baja y se instala desde la misma app.
+            if (Platform.isAndroid && apkUrl != null) {
+              unawaited(
+                showGhostApkUpdate(
+                  rootContext,
+                  url: apkUrl,
+                  version: release.latestVersion,
+                ),
+              );
+              return;
+            }
             unawaited(widget.onDownload());
           },
-          child: Text(strings.download),
+          child: Text(
+            Platform.isAndroid && release.apkUrl != null
+                ? 'Actualizar ahora'
+                : strings.download,
+          ),
         ),
       ],
     );

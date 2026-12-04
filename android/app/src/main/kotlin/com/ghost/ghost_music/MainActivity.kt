@@ -76,6 +76,8 @@ class MainActivity : AudioServiceActivity() {
         super.configureFlutterEngine(flutterEngine)
         GhostNetPlugin.register(flutterEngine, this)
         GhostShortcutPlugin.register(flutterEngine, this)
+        GhostDownloadsPlugin.register(flutterEngine, this)
+        GhostUpdaterPlugin.register(flutterEngine, this)
         IncomingCsvFileBridge.attach(flutterEngine.dartExecutor.binaryMessenger)
 
         audioOutputPlugin?.dispose()

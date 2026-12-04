@@ -29,6 +29,13 @@ class _GhostDownloadsIndicatorState
     extends ConsumerState<GhostDownloadsIndicator>
     with SingleTickerProviderStateMixin {
   static const _window = MethodChannel('ghost/desktop_window');
+  // Notificación de descargas del celular (Android: servicio con barra de
+  // progreso; iPhone: aviso y tiempo extra en segundo plano).
+  static const _androidDownloads = MethodChannel('ghost_music/downloads');
+  static const _iosBridge = MethodChannel('ghost_music/lock_artwork');
+  bool _systemActive = false;
+  DateTime _lastSystemUpdate = DateTime.fromMillisecondsSinceEpoch(0);
+  String _lastSystemText = '';
 
   late final AnimationController _arrow = AnimationController(
     vsync: this,
@@ -42,6 +49,75 @@ class _GhostDownloadsIndicatorState
   String _lastTaskbar = '';
   Timer? _hideTimer;
   bool _showFinished = false;
+
+  Future<void> _systemUpdate(
+    Map<String, DownloadTaskState> tasks, {
+    required bool busy,
+  }) async {
+    if (!AppPlatform.isAndroid && !AppPlatform.isIOS) return;
+    final summary = _summary(tasks);
+    try {
+      if (busy) {
+        String? current;
+        for (final task in tasks.values) {
+          if (task.status == DownloadProgressStatus.running) {
+            current = task.title;
+            break;
+          }
+        }
+        final percent = (summary.progress * 100).round();
+        final text = current == null || current.isEmpty
+            ? '${summary.finished} de ${summary.total} · $percent%'
+            : '${summary.finished} de ${summary.total} · $current';
+        final now = DateTime.now();
+        // No más de una vez por segundo (salvo que cambie el conteo).
+        if (_systemActive &&
+            text == _lastSystemText &&
+            now.difference(_lastSystemUpdate).inMilliseconds < 1000) {
+          return;
+        }
+        if (_systemActive &&
+            now.difference(_lastSystemUpdate).inMilliseconds < 1000 &&
+            text.split(' · ').first == _lastSystemText.split(' · ').first) {
+          return;
+        }
+        _systemActive = true;
+        _lastSystemUpdate = now;
+        _lastSystemText = text;
+        final args = {
+          'title': 'Descargando música · $percent%',
+          'text': text,
+          'percent': summary.running == 0 && summary.finished == 0 ? -1 : percent,
+        };
+        if (AppPlatform.isAndroid) {
+          await _androidDownloads.invokeMethod<void>('update', args);
+        } else {
+          await _iosBridge.invokeMethod<void>('downloadsUpdate', args);
+        }
+      } else if (_systemActive) {
+        _systemActive = false;
+        _lastSystemText = '';
+        final ok = _done.length;
+        final failed = _failed.length;
+        final title = ok == 0 && failed == 0
+            ? null
+            : failed == 0
+            ? 'Descargas listas'
+            : 'Descargas terminadas';
+        final text = failed == 0
+            ? '$ok ${ok == 1 ? 'canción descargada' : 'canciones descargadas'}'
+            : '$ok listas · $failed no se pudieron bajar';
+        final args = {'title': title, 'text': text};
+        if (AppPlatform.isAndroid) {
+          await _androidDownloads.invokeMethod<void>('finish', args);
+        } else {
+          await _iosBridge.invokeMethod<void>('downloadsFinish', args);
+        }
+      }
+    } on Object {
+      // Versión nativa sin esta función: no pasa nada.
+    }
+  }
 
   @override
   void dispose() {
@@ -82,6 +158,7 @@ class _GhostDownloadsIndicatorState
       }
     }
     final busy = next.values.any((task) => task.isCancellable);
+    unawaited(_systemUpdate(next, busy: busy));
     if (busy) {
       _hideTimer?.cancel();
       _showFinished = false;

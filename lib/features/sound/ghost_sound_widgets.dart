@@ -1015,7 +1015,9 @@ class GhostSoundSettingsSection extends StatelessWidget {
                   ? null
                   : Text(device.name, maxLines: 1, overflow: TextOverflow.ellipsis),
               onChanged: (value) {
-                if (value != null) settings.setOutputDevice(value);
+                if (value != null) {
+                  settings.setOutputDevice(value, name: device.description);
+                }
                 Navigator.of(context).pop();
               },
             ),
@@ -1439,7 +1441,9 @@ class _QualityInfoCard extends StatelessWidget {
     final codec = RegExp(r'(flac|alac|opus|aac|mp4a|vorbis|mp3|pcm|wav)')
         .firstMatch(lower)
         ?.group(1);
-    final khz = RegExp(r'(\d+(?:\.\d+)?)\s*khz').firstMatch(lower)?.group(1);
+    final khz = RegExp(r'(\d+(?:\.\d+)?)\s*khz')
+        .firstMatch('$lower ${spec.toLowerCase()}')
+        ?.group(1);
     final kbps = RegExp(r'(\d+)\s*kbps').firstMatch(lower)?.group(1);
     final bits = RegExp(r'(\d+)\s*-?\s*bit').firstMatch('$lower $spec'.toLowerCase())?.group(1);
     out.add(('Formato', (codec ?? tier).toUpperCase().replaceAll('MP4A', 'AAC')));
@@ -1569,13 +1573,18 @@ class _QualityInfoCard extends StatelessWidget {
                             fontSize: 13,
                           ),
                         ),
-                        const Spacer(),
-                        Text(
-                          details[i].$2,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 13,
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            details[i].$2,
+                            textAlign: TextAlign.right,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                            ),
                           ),
                         ),
                       ],

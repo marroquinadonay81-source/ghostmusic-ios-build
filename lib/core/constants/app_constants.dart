@@ -2,7 +2,7 @@ class AppConstants {
   const AppConstants._();
 
   static const appName = 'GhostMusic';
-  static const appVersion = '1.6.37';
+  static const appVersion = '1.6.38';
   static const databaseName = 'ghost_music.db';
   /// Nombre del archivo de la biblioteca en versiones anteriores (para no
   /// perder las canciones al actualizar).
@@ -19,7 +19,7 @@ class AppConstants {
   /// Repositorio de GitHub donde se publica GhostMusic, como
   /// 'usuario/repositorio'. Mientras esté vacío la app no busca
   /// actualizaciones. Cuando lo tengás, es cambiar solo esta línea.
-  static const githubRepository = '';
+  static const githubRepository = 'GhostMusicApp/GhostMusic';
   static const githubRepositoryUrl = githubRepository == ''
       ? ''
       : 'https://github.com/$githubRepository';
@@ -29,6 +29,11 @@ class AppConstants {
       ? ''
       : 'https://github.com/$githubRepository/releases/latest';
 
-  /// Enlace de donación (Ko-fi u otro). Vacío por ahora.
-  static const supportDevelopmentUrl = '';
+  /// Enlace de donación (Ko-fi).
+  static const supportDevelopmentUrl = 'https://ko-fi.com/ghostmusic';
+
+  /// Versión para la App Store (se compila con
+  /// --dart-define=GHOST_APP_STORE=true). Apple no deja botones de donación
+  /// hacia afuera, así que ahí se esconde.
+  static const appStoreEdition = bool.fromEnvironment('GHOST_APP_STORE');
 }

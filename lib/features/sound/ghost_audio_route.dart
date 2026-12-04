@@ -40,7 +40,7 @@ class GhostAudioRouteInfo {
 
   String get displayText {
     final name = deviceName.trim();
-    final parts = <String>[kindLabel];
+    final parts = <String>[if (kindLabel.trim().isNotEmpty) kindLabel];
     if (name.isNotEmpty &&
         name.toLowerCase() != kindLabel.toLowerCase() &&
         name.toLowerCase() != 'headphones' &&
@@ -81,13 +81,43 @@ class GhostAudioRouteMonitor extends ChangeNotifier {
     }
   }
 
+  bool _lookingUpName = false;
+
+  /// Busca el nombre que Windows le da a la salida (mpv solo guarda un
+  /// código como "wasapi/{14d2df4f-…}").
+  Future<void> _lookupDesktopName(String dev) async {
+    if (_lookingUpName) return;
+    _lookingUpName = true;
+    try {
+      final devices = await GhostAudioFx.instance.devices();
+      for (final device in devices) {
+        if (device.name == dev && device.description.trim().isNotEmpty) {
+          GhostSoundSettings.instance.rememberOutputDeviceName(
+            device.description.trim(),
+          );
+          break;
+        }
+      }
+    } catch (_) {
+    } finally {
+      _lookingUpName = false;
+    }
+  }
+
   void _refreshDesktop() {
-    final dev = GhostSoundSettings.instance.outputDevice.trim();
+    final settings = GhostSoundSettings.instance;
+    final dev = settings.outputDevice.trim();
     if (dev.isEmpty || dev.toLowerCase() == 'auto') {
       _set(GhostAudioRouteInfo.internal);
       return;
     }
-    final lower = dev.toLowerCase();
+    var name = settings.outputDeviceName.trim();
+    if (name.isEmpty) {
+      unawaited(_lookupDesktopName(dev));
+      // Mientras tanto, nada de códigos raros: solo "Salida elegida".
+      name = dev.contains('{') ? 'Salida elegida' : dev.replaceFirst(RegExp(r'^\w+/'), '');
+    }
+    final lower = '$dev $name'.toLowerCase();
     final isBt = lower.contains('bluetooth') ||
         lower.contains('airpods') ||
         lower.contains('hands-free') ||
@@ -96,9 +126,11 @@ class GhostAudioRouteMonitor extends ChangeNotifier {
       GhostAudioRouteInfo(
         isExternal: true,
         isBluetooth: isBt,
-        kindLabel: isBt ? 'Bluetooth' : 'Salida',
-        deviceName: dev,
-        deliveryNote: isBt ? 'BT Audio' : 'Directo',
+        kindLabel: isBt ? 'Bluetooth' : '',
+        deviceName: name,
+        // "Directo" solo si el modo exclusivo está activo (Windows no mezcla
+        // el audio); si no, Windows lo pasa por su mezclador normal.
+        deliveryNote: settings.exclusive ? 'Directo' : '',
         icon: isBt ? Icons.bluetooth_audio_rounded : Icons.headphones_rounded,
         accent: isBt ? const Color(0xFF7DD3FC) : const Color(0xFF00E5A3),
       ),

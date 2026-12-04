@@ -5,6 +5,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../core/constants/app_constants.dart';
 
 import '../sound/ghost_license.dart';
 import 'ghost_personalize_page.dart';
@@ -64,6 +67,84 @@ class GhostSettingsCategory {
 }
 
 /// Pantalla principal de Ajustes: Perfil + Premium/Gratis y tarjetas 2×2.
+/// Botoncito discreto para apoyar GhostMusic en Ko-fi (debajo del perfil).
+class _GhostSupportPill extends StatelessWidget {
+  const _GhostSupportPill();
+
+  Future<void> _open(BuildContext context) async {
+    var opened = false;
+    try {
+      opened = await launchUrl(
+        Uri.parse(AppConstants.supportDevelopmentUrl),
+        mode: LaunchMode.externalApplication,
+      );
+    } catch (_) {}
+    if (!opened && context.mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('No se pudo abrir ko-fi.com/ghostmusic')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final onSurface = Theme.of(context).colorScheme.onSurface;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        key: const ValueKey('settings-support-kofi'),
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => _open(context),
+        child: Ink(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            color: const Color(0xFFFF5E5B).withValues(alpha: 0.10),
+            border: Border.all(
+              color: const Color(0xFFFF5E5B).withValues(alpha: 0.28),
+            ),
+          ),
+          child: Row(
+            children: [
+              const Text('☕', style: TextStyle(fontSize: 16)),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: 'Apoyá GhostMusic',
+                        style: TextStyle(
+                          color: onSurface,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      TextSpan(
+                        text: '  ·  Invitame un café',
+                        style: TextStyle(
+                          color: onSurface.withValues(alpha: 0.6),
+                        ),
+                      ),
+                    ],
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 13),
+                ),
+              ),
+              Icon(
+                Icons.open_in_new_rounded,
+                size: 16,
+                color: onSurface.withValues(alpha: 0.5),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class GhostSettingsRootView extends ConsumerStatefulWidget {
   const GhostSettingsRootView({
     required this.categories,
@@ -261,7 +342,13 @@ class _GhostSettingsRootViewState extends ConsumerState<GhostSettingsRootView>
               onPersonalize: () => openGhostPersonalizePage(context),
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
+          if (!AppConstants.appStoreEdition &&
+              AppConstants.supportDevelopmentUrl.isNotEmpty) ...[
+            _staggered(1, const _GhostSupportPill()),
+            const SizedBox(height: 12),
+          ] else
+            const SizedBox(height: 4),
         ],
         // Buscador en forma de píldora.
         Container(

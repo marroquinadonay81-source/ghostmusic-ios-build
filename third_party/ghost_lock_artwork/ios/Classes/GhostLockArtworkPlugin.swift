@@ -4,6 +4,7 @@ import MediaPlayer
 import MediaToolbox
 import ObjectiveC
 import UIKit
+import UserNotifications
 
 /// Portada animada (Apple Music) en la pantalla de bloqueo del iPhone.
 ///
@@ -161,6 +162,21 @@ public class GhostLockArtworkPlugin: NSObject, FlutterPlugin {
         gains: gains,
         preampDb: (args["preamp"] as? NSNumber)?.floatValue ?? 0,
         spatial: (args["spatial"] as? NSNumber)?.floatValue ?? 0
+      )
+      result(nil)
+    case "downloadsUpdate":
+      // Descargas: seguir un rato en segundo plano y avisar en notificaciones.
+      let args = call.arguments as? [String: Any] ?? [:]
+      GhostDownloadsBridge.shared.update(
+        title: args["title"] as? String ?? "Descargando música",
+        text: args["text"] as? String ?? ""
+      )
+      result(nil)
+    case "downloadsFinish":
+      let args = call.arguments as? [String: Any] ?? [:]
+      GhostDownloadsBridge.shared.finish(
+        title: args["title"] as? String,
+        text: args["text"] as? String ?? ""
       )
       result(nil)
     case "setKaraoke":
@@ -1271,5 +1287,106 @@ private let ghostTapProcess: MTAudioProcessingTapProcessCallback = {
   )
   guard status == noErr else { return }
   ghostContext(tap).process(bufferList, frames: Int(numberFramesOut.pointee))
+}
+
+// MARK: - Descargas en segundo plano (iPhone)
+//
+// iOS no deja que una app siga trabajando mucho tiempo en el fondo. Mientras
+// hay descargas se pide tiempo extra al sistema (unos minutos como mucho, si
+// suena música la app sigue viva todo el tiempo) y se avisa en las
+// notificaciones cómo van y cuando terminan.
+
+final class GhostDownloadsBridge {
+  static let shared = GhostDownloadsBridge()
+
+  private var task: UIBackgroundTaskIdentifier = .invalid
+  private var active = false
+  private var asked = false
+  private var title = ""
+  private var text = ""
+  private var lastPosted = Date.distantPast
+  private let progressId = "ghost.downloads.progress"
+  private let doneId = "ghost.downloads.done"
+
+  private init() {
+    NotificationCenter.default.addObserver(
+      forName: UIApplication.didEnterBackgroundNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in self?.enteredBackground() }
+    NotificationCenter.default.addObserver(
+      forName: UIApplication.willEnterForegroundNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      UNUserNotificationCenter.current().removeDeliveredNotifications(
+        withIdentifiers: [self?.progressId ?? ""]
+      )
+    }
+  }
+
+  func update(title: String, text: String) {
+    self.title = title
+    self.text = text
+    if !active {
+      active = true
+      askPermissionOnce()
+    }
+    beginTask()
+    // En el fondo se actualiza el aviso cada ~20 s (no a cada canción).
+    if UIApplication.shared.applicationState == .background,
+       Date().timeIntervalSince(lastPosted) > 20 {
+      post(id: progressId, title: title, body: text)
+    }
+  }
+
+  func finish(title: String?, text: String) {
+    active = false
+    let center = UNUserNotificationCenter.current()
+    center.removeDeliveredNotifications(withIdentifiers: [progressId])
+    center.removePendingNotificationRequests(withIdentifiers: [progressId])
+    if let title = title, UIApplication.shared.applicationState != .active {
+      post(id: doneId, title: title, body: text)
+    }
+    endTask()
+  }
+
+  private func enteredBackground() {
+    guard active else { return }
+    beginTask()
+    post(id: progressId, title: title, body: text)
+  }
+
+  private func askPermissionOnce() {
+    guard !asked else { return }
+    asked = true
+    UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge]) { _, _ in }
+  }
+
+  private func post(id: String, title: String, body: String) {
+    lastPosted = Date()
+    let content = UNMutableNotificationContent()
+    content.title = title
+    content.body = body
+    content.threadIdentifier = "ghost.downloads"
+    if #available(iOS 15.0, *) {
+      content.interruptionLevel = .passive
+    }
+    let request = UNNotificationRequest(identifier: id, content: content, trigger: nil)
+    UNUserNotificationCenter.current().add(request) { _ in }
+  }
+
+  private func beginTask() {
+    guard task == .invalid else { return }
+    task = UIApplication.shared.beginBackgroundTask(withName: "GhostDownloads") { [weak self] in
+      self?.endTask()
+    }
+  }
+
+  private func endTask() {
+    guard task != .invalid else { return }
+    UIApplication.shared.endBackgroundTask(task)
+    task = .invalid
+  }
 }
 
