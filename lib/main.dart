@@ -29,6 +29,7 @@ import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
 import 'core/widgets/liquid_glass_surface.dart';
 import 'core/widgets/desktop_window_shortcuts.dart';
+import 'features/music/presentation/widgets/ghost_downloads_indicator.dart';
 import 'features/music/presentation/pages/home_page.dart';
 import 'features/music/presentation/providers/music_providers.dart';
 import 'services/player/notification_artwork_service.dart';
@@ -369,8 +370,10 @@ class GhostMusicApp extends ConsumerWidget {
         child: GhostOfflinePrefetcher(
         child: GhostHandoff(
         child: DesktopWindowShortcuts(
-          child: ScrollNotificationObserver(
-            child: child ?? const SizedBox.shrink(),
+          child: GhostDownloadsIndicator(
+            child: ScrollNotificationObserver(
+              child: child ?? const SizedBox.shrink(),
+            ),
           ),
         ),
         ),

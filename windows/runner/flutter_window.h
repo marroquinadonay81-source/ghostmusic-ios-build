@@ -7,6 +7,7 @@
 #include <flutter/method_channel.h>
 
 #include <memory>
+#include <shobjidl.h>
 
 #include "win32_window.h"
 #include "incoming_csv.h"
@@ -27,6 +28,8 @@ class FlutterWindow : public Win32Window {
 
  private:
   bool ToggleFullScreen();
+  // Barra de tareas de Windows: progreso de las descargas en el botón.
+  void SetTaskbarProgress(const std::string& state, double value);
 
   // The project to run.
   flutter::DartProject project_;
@@ -36,6 +39,7 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> window_channel_;
   std::unique_ptr<IncomingCsvBridge> incoming_csv_;
   bool is_full_screen_ = false;
+  ITaskbarList3* taskbar_ = nullptr;
   LONG_PTR windowed_style_ = 0;
   WINDOWPLACEMENT windowed_placement_ = {};
 };

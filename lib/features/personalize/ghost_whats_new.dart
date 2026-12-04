@@ -24,6 +24,28 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.37',
+    date: '4 dic 2026',
+    improvements: <String>[
+      'Descargas: ahora se bajan 3 canciones a la vez y, si descargas dos '
+          'álbumes, los dos avanzan por turnos (ya no se corta el primero).',
+      'Indicador de descargas: un circulito arriba a la derecha con una '
+          'flechita animada y cuántas van; tócalo para ver la lista y '
+          'cancelar.',
+      'En la PC, el botón de GhostMusic en la barra de tareas se va llenando '
+          'mientras descarga.',
+    ],
+    fixes: <String>[
+      'El video de fondo ya no pone videos que no son: parodias, '
+          'caricaturas, videos de letra o traducidos quedan fuera. Si no hay '
+          'video oficial, se queda la carátula.',
+      'Compartir con sonido ya no falla cuando el reproductor está en modo '
+          'solo video.',
+      'Compartir con el video detrás en iPhone: ahora se baja el video en '
+          'MP4 y el iPhone sí lo puede armar.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.36',
     date: '2 dic 2026',
     improvements: <String>[

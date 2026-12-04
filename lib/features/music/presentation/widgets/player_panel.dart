@@ -35,6 +35,7 @@ import '../../../../core/utils/image_source.dart';
 import '../../../../core/utils/share_position_origin.dart';
 import '../../../../core/widgets/marquee_text.dart';
 import '../../../../core/widgets/liquid_glass_surface.dart';
+import '../../../../services/sharing/track_share_service.dart';
 import '../../../../services/downloader/audio_stream_resolver.dart';
 import '../../../../services/animated_artwork/apple_animated_artwork_resolver.dart';
 import '../../../../services/player/player_service.dart';
@@ -5652,6 +5653,17 @@ Future<void> _shareTrack({
   } on Object {
     link = const GhostTrackLinkCodec().searchUriForTrack(track).toString();
   }
+  // Todo lo que usa "ref" se toma AHORA: el botón que abrió esta hoja se
+  // puede esconder (modo solo video) mientras la hoja sigue abierta, y
+  // usar ref después hacía fallar el compartir con sonido.
+  final clipResolver = ref.read(youtubeClipCanvasResolverProvider);
+  final shareService = ref.read(trackShareServiceProvider);
+  final snap = ref.read(playerControllerProvider).value;
+  final canvasTrack = SpotifyCanvasTrack(
+    snap?.title ?? track.title,
+    snap?.artist ?? track.artist,
+    snap?.duration ?? Duration.zero,
+  );
   if (context.mounted) {
     await showGhostShareSheet(
       context,
@@ -5661,30 +5673,10 @@ Future<void> _shareTrack({
       link: link,
       lyrics: lyricLines,
       // Carátula con la canción (iPhone): el audio del video de la canción.
-      resolveAudio: () {
-        final snap = ref.read(playerControllerProvider).value;
-        return ref
-            .read(youtubeClipCanvasResolverProvider)
-            .resolveShareAudio(
-              SpotifyCanvasTrack(
-                snap?.title ?? track.title,
-                snap?.artist ?? track.artist,
-                snap?.duration ?? Duration.zero,
-              ),
-            );
-      },
+      resolveAudio: () => clipResolver.resolveShareAudio(canvasTrack),
       // Como Spotify: el pedacito del video musical detrás de la tarjeta.
       resolveCanvas: () async {
-        final snap = ref.read(playerControllerProvider).value;
-        final uri = await ref
-            .read(youtubeClipCanvasResolverProvider)
-            .resolve(
-              SpotifyCanvasTrack(
-                snap?.title ?? track.title,
-                snap?.artist ?? track.artist,
-                snap?.duration ?? Duration.zero,
-              ),
-            );
+        final uri = await clipResolver.resolve(canvasTrack);
         if (uri == null) return null;
         final window = YouTubeClipCanvasResolver.clipWindow(uri);
         if (window == null) return null;
@@ -5696,11 +5688,12 @@ Future<void> _shareTrack({
               const <String, String>{},
           start: window.$1,
           length: window.$2,
+          resolveDownload: () => clipResolver.resolveShareVideo(canvasTrack),
         );
       },
       onShareLink: () => _shareTrackLink(
         context: context,
-        ref: ref,
+        service: shareService,
         track: track,
         strings: strings,
         origin: origin,
@@ -5711,15 +5704,13 @@ Future<void> _shareTrack({
 
 Future<void> _shareTrackLink({
   required BuildContext context,
-  required WidgetRef ref,
+  required TrackShareService service,
   required TrackInfo track,
   required AppStrings strings,
   required Rect? origin,
 }) async {
   try {
-    await ref
-        .read(trackShareServiceProvider)
-        .shareTrack(
+    await service.shareTrack(
           track,
           message: strings.shareSongMessage(track.title, track.artist),
           title: strings.shareSongTitle,

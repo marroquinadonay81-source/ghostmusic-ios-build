@@ -83,19 +83,55 @@ class DownloadTaskState {
   }
 }
 
+/// Una canción en la cola de descargas y la tanda (álbum, playlist o
+/// canción suelta) a la que pertenece.
+class _QueuedDownload {
+  const _QueuedDownload(this.track, this.batch);
+
+  final TrackInfo track;
+  final int batch;
+}
+
 class DownloadController extends Notifier<Map<String, DownloadTaskState>> {
-  final _queue = <TrackInfo>[];
+  /// Se bajan varias canciones a la vez y por turnos entre tandas: si
+  /// descargas un álbum y después otro, los dos avanzan (antes el segundo
+  /// parecía cancelar al primero).
+  static const _maxParallel = 3;
+  final _queue = <_QueuedDownload>[];
+  int _batchCounter = 0;
+  int _lastBatch = -1;
+  int _active = 0;
+  StreamSubscription<DownloadProgress>? _progressSubscription;
   final _cleanupTimers = <String, Timer>{};
   final _playlistEnqueues = <String, _PlaylistDownloadBatch>{};
   final _cancelGenerations = <String, int>{};
-  bool _isProcessing = false;
 
   @override
   Map<String, DownloadTaskState> build() {
-    final subscription = ref
-        .watch(downloaderServiceProvider)
-        .progressStream
-        .listen((progress) {
+    // "listen" y no "watch": si el servicio de descargas se vuelve a crear,
+    // la lista de descargas NO se borra (antes se reiniciaba y las que iban
+    // en camino quedaban canceladas).
+    ref.listen<DownloaderService>(
+      downloaderServiceProvider,
+      (_, service) => _subscribeProgress(service),
+      fireImmediately: true,
+    );
+    ref.onDispose(() => _progressSubscription?.cancel());
+    ref.onDispose(() {
+      for (final timer in _cleanupTimers.values) {
+        timer.cancel();
+      }
+      _cleanupTimers.clear();
+      for (final batch in _playlistEnqueues.values) {
+        batch.cancelled = true;
+      }
+    });
+    return const {};
+  }
+
+  void _subscribeProgress(DownloaderService service) {
+    unawaited(_progressSubscription?.cancel());
+    _progressSubscription = service.progressStream.listen((progress) {
           final taskKey = _taskKeyForProgress(progress);
           final existing = taskKey == null ? null : state[taskKey];
           if (existing == null) {
@@ -126,21 +162,10 @@ class DownloadController extends Notifier<Map<String, DownloadTaskState>> {
             ),
           };
         });
-    ref.onDispose(subscription.cancel);
-    ref.onDispose(() {
-      for (final timer in _cleanupTimers.values) {
-        timer.cancel();
-      }
-      _cleanupTimers.clear();
-      for (final batch in _playlistEnqueues.values) {
-        batch.cancelled = true;
-      }
-    });
-    return const {};
   }
 
-  Future<void> downloadAudio(TrackInfo track) {
-    return _enqueue(track, DownloadMediaType.audio);
+  Future<void> downloadAudio(TrackInfo track, {int? batch}) {
+    return _enqueue(track, DownloadMediaType.audio, batch: batch);
   }
 
   /// Adds only missing audio to the existing queue. File checks are local;
@@ -243,6 +268,7 @@ class DownloadController extends Notifier<Map<String, DownloadTaskState>> {
               )
               ?.videoId,
     };
+    final batch = ++_batchCounter;
     final seen = <String>{};
     final availability = <String, Future<bool>>{};
     final probe = ref.read(localAudioUsabilityProbeProvider);
@@ -279,7 +305,7 @@ class DownloadController extends Notifier<Map<String, DownloadTaskState>> {
           state[remote.url]?.isCancellable == true) {
         continue;
       }
-      await downloadAudio(remote);
+      await downloadAudio(remote, batch: batch);
       activeVideoIds.add(identity);
       queued++;
     }
@@ -302,7 +328,7 @@ class DownloadController extends Notifier<Map<String, DownloadTaskState>> {
     if (task == null || !task.isCancellable) return false;
 
     _cleanupTimers.remove(url)?.cancel();
-    _queue.removeWhere((track) => track.url == url);
+    _queue.removeWhere((item) => item.track.url == url);
     state = Map<String, DownloadTaskState>.from(state)..remove(url);
 
     if (task.status == DownloadProgressStatus.running) {
@@ -333,7 +359,11 @@ class DownloadController extends Notifier<Map<String, DownloadTaskState>> {
     return result.track;
   }
 
-  Future<void> _enqueue(TrackInfo track, DownloadMediaType mediaType) async {
+  Future<void> _enqueue(
+    TrackInfo track,
+    DownloadMediaType mediaType, {
+    int? batch,
+  }) async {
     if (!GhostLicenseService.instance.isUnlocked) {
       state = {
         ...state,
@@ -367,26 +397,40 @@ class DownloadController extends Notifier<Map<String, DownloadTaskState>> {
         title: track.title,
       ),
     };
-    _queue.add(track);
-    unawaited(_processQueue());
+    _queue.add(_QueuedDownload(track, batch ?? ++_batchCounter));
+    _processQueue();
   }
 
-  Future<void> _processQueue() async {
-    if (_isProcessing) {
-      return;
+  /// Saca la siguiente canción dando la vuelta entre tandas: una del primer
+  /// álbum, una del segundo, y así.
+  _QueuedDownload? _takeNext() {
+    if (_queue.isEmpty) return null;
+    final batches = <int>[];
+    for (final item in _queue) {
+      if (!batches.contains(item.batch)) batches.add(item.batch);
     }
-    _isProcessing = true;
+    batches.sort();
+    final nextBatch = batches.firstWhere(
+      (batch) => batch > _lastBatch,
+      orElse: () => batches.first,
+    );
+    final index = _queue.indexWhere((item) => item.batch == nextBatch);
+    _lastBatch = nextBatch;
+    return _queue.removeAt(index);
+  }
 
-    try {
-      while (_queue.isNotEmpty) {
-        final track = _queue.removeAt(0);
-        if (!state.containsKey(track.url)) {
-          continue;
-        }
-        await _download(track);
-      }
-    } finally {
-      _isProcessing = false;
+  void _processQueue() {
+    while (_active < _maxParallel) {
+      final next = _takeNext();
+      if (next == null) return;
+      if (!state.containsKey(next.track.url)) continue;
+      _active++;
+      unawaited(
+        _download(next.track).whenComplete(() {
+          _active--;
+          if (ref.mounted) _processQueue();
+        }),
+      );
     }
   }
 

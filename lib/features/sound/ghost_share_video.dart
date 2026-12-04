@@ -21,12 +21,17 @@ class GhostShareCanvas {
     required this.headers,
     required this.start,
     required this.length,
+    this.resolveDownload,
   });
 
+  /// Para verlo en la hoja (en iPhone puede ser HLS).
   final Uri uri;
   final Map<String, String> headers;
   final Duration start;
   final Duration length;
+
+  /// El MP4 que se baja para armar el video (si no, se usa [uri]).
+  final Future<(Uri, Map<String, String>)?> Function()? resolveDownload;
 }
 
 abstract final class GhostShareVideo {
@@ -103,7 +108,21 @@ abstract final class GhostShareVideo {
       // (por eso salía solo la carátula): se baja primero al teléfono. Es el
       // video en calidad baja, así que pesa poco.
       onStatus?.call('Bajando el video…');
-      await _download(canvas.uri, canvas.headers, videoFile);
+      var videoUri = canvas.uri;
+      var videoHeaders = canvas.headers;
+      final download = await canvas.resolveDownload?.call();
+      if (download != null) {
+        videoUri = download.$1;
+        videoHeaders = download.$2;
+      }
+      if (videoUri.path.toLowerCase().endsWith('.m3u8') ||
+          videoUri.path.contains('/manifest/')) {
+        throw StateError('Este video solo viene por partes (HLS).');
+      }
+      await _download(videoUri, videoHeaders, videoFile);
+      if (!await _looksLikeMp4(videoFile)) {
+        throw StateError('El video que llegó no es MP4.');
+      }
 
       onStatus?.call('Armando el video con la canción…');
       final path = await _channel.invokeMethod<String>('makeShareCanvas', {
@@ -131,6 +150,22 @@ abstract final class GhostShareVideo {
           // nada
         }
       }
+    }
+  }
+
+  /// Un MP4 trae "ftyp" en los primeros bytes.
+  static Future<bool> _looksLikeMp4(File file) async {
+    try {
+      final raf = await file.open();
+      try {
+        final head = await raf.read(16);
+        if (head.length < 12) return false;
+        return String.fromCharCodes(head.sublist(4, 8)) == 'ftyp';
+      } finally {
+        await raf.close();
+      }
+    } on Object {
+      return false;
     }
   }
 

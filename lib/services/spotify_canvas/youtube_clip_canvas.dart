@@ -53,6 +53,25 @@ class YouTubeClipCanvasResolver {
     );
   }
 
+  /// Para compartir con el video detrás: un MP4 (H.264) que se pueda bajar
+  /// al teléfono. En iPhone el fondo del reproductor usa HLS (.m3u8), que es
+  /// una lista de pedazos y no un video: por eso el iPhone "no podía armar
+  /// el video" al compartir.
+  Future<(Uri, Map<String, String>)?> resolveShareVideo(
+    SpotifyCanvasTrack track,
+  ) async {
+    await resolve(track);
+    final picked = _picked[track];
+    if (picked == null) return null;
+    final video = await _playback.resolve(
+      picked.$1,
+      requireMuxedVideo: true,
+      forShare: true,
+    );
+    clipLog('Compartir: video itag=${video.format.itag}');
+    return (video.uri, video.headers);
+  }
+
   static bool isClip(Uri? uri) =>
       uri != null && uri.fragment.startsWith(fragmentPrefix);
 
@@ -117,7 +136,7 @@ class YouTubeClipCanvasResolver {
     clipLog('Videos encontrados: ${videos.length} ${videos.take(4).map((v) => '${v.videoId}:${v.title}').join(' | ')}');
     var picked = _pickVideo(videos, title, track.artist, track.duration);
     // Si lo mejor no parece el video oficial, se busca otra vez pidiéndolo.
-    if (picked == null || picked.$2 < 30) {
+    if (picked == null || picked.$2 < 70) {
       try {
         final more = await catalog.searchVideos(
           '$artist $title official video',
@@ -174,15 +193,54 @@ class YouTubeClipCanvasResolver {
     r'official\s*(music\s*)?video|video\s*oficial|videoclip|music\s*video|\(mv\)|\bm/v\b',
   );
   static final RegExp _lyricWords = RegExp(
-    r'lyric|letra|karaoke|sub\s*español|subtitulad',
+    r'lyric|letra|karaoke|sub\s*español|sub\s*espanol|subtitulad|traducid|traduccion|traducción|\bsub\b',
   );
   static final RegExp _otherVersionWords = RegExp(
     r'\baudio\b|visuali[sz]er|\b8d\b|slowed|sped\s*up|speed\s*up|reverb|\bcover\b|remix|\blive\b|en\s*vivo|ac[uú]stic|acoustic|instrumental|nightcore|tiktok|reacci[oó]n|reaction|tutorial|loop|1\s*hora|1\s*hour',
   );
 
-  /// Elige el video con mejor puntaje: el oficial arriba; videos de letra,
-  /// "audio", visualizer, en vivo, covers, etc. abajo. Devuelve el video y
-  /// su puntaje.
+  /// Cosas que nunca son el video original: parodias, caricaturas, fans…
+  static final RegExp _neverWords = RegExp(
+    r'parod|peppa|cartoon|caricatura|animaci[oó]n|animation|fan\s*made|fanmade|\bmeme\b|\bbut\b|pero\s+es|\bai\b|\bia\b|minecraft|roblox|fortnite|gacha|piano|guitar|guitarra|drum|bater[ií]a|dance\s*cover|choreograph|coreograf|kids|niños|ninos|\bmashup\b|\bvs\b',
+  );
+
+  /// Nombres de cada artista de la canción, sin espacios ni signos, para
+  /// compararlos con el canal que subió el video.
+  static List<String> _artistKeys(String artist) {
+    final keys = <String>{};
+    for (final part in artist.split(
+      RegExp(
+        r'(?:\s*[,;&]\s*|\s+(?:featuring|feat\.?|ft\.?|x|y|and|con)\s+)',
+        caseSensitive: false,
+      ),
+    )) {
+      final key = normalVisualText(
+        part.replaceFirst(RegExp(r'\s*-\s*Topic$', caseSensitive: false), ''),
+      ).replaceAll(' ', '');
+      if (key.isNotEmpty) keys.add(key);
+    }
+    return keys.toList(growable: false);
+  }
+
+  /// ¿Lo subió el artista (su canal, su VEVO)?
+  static bool _uploadedByArtist(InnerTubeSong video, List<String> keys) {
+    for (final channel in video.artists) {
+      final name = normalVisualText(channel).replaceAll(' ', '');
+      if (name.isEmpty) continue;
+      for (final key in keys) {
+        if (name == key) return true;
+        if (key.length >= 4 && name.contains(key)) return true;
+        if (name == '${key}vevo' || name == '${key}official') return true;
+      }
+    }
+    return false;
+  }
+
+  /// Elige el video original. Solo vale un video que subió el propio
+  /// artista (su canal o su VEVO), o uno que diga "official video" con el
+  /// nombre del artista en el título. Parodias, caricaturas, videos de letra
+  /// o traducidos quedan fuera; si no hay uno bueno no se pone video (se
+  /// queda la carátula). Devuelve el video y su puntaje.
   (InnerTubeSong, int)? _pickVideo(
     List<InnerTubeSong> videos,
     String title,
@@ -191,6 +249,8 @@ class YouTubeClipCanvasResolver {
   ) {
     final wantedTitle = normalVisualText(title);
     final rawTrackTitle = title.toLowerCase();
+    final keys = _artistKeys(artist);
+    if (keys.isEmpty) return null;
 
     bool titleMatches(InnerTubeSong video) {
       final found = normalVisualText(cleanVisualTrackTitle(video.title));
@@ -200,32 +260,41 @@ class YouTubeClipCanvasResolver {
               normalVisualText(video.title).contains(wantedTitle));
     }
 
-    bool artistMatches(InnerTubeSong video) =>
-        video.artists.any((name) => sameVisualArtist(artist, name)) ||
-        normalVisualText(video.title).contains(
-          normalVisualText(primaryVisualArtist(artist)),
-        );
+    bool artistInTitle(InnerTubeSong video) {
+      final compact = normalVisualText(video.title).replaceAll(' ', '');
+      return keys.any((key) => key.length >= 3 && compact.contains(key));
+    }
 
     (InnerTubeSong, int)? best;
     for (final (index, video) in videos.indexed) {
       if (!titleMatches(video)) continue;
       final lower = video.title.toLowerCase();
-      var score = 0;
-      if (artistMatches(video)) score += 40;
-      if (_officialWords.hasMatch(lower)) score += 30;
-      if (video.artists.any((name) => name.toLowerCase().contains('vevo'))) {
-        score += 15;
-      }
+      final channels = video.artists.join(' ').toLowerCase();
+      final never = _neverWords.firstMatch(lower)?.group(0);
+      if (never != null && !rawTrackTitle.contains(never)) continue;
       if (_lyricWords.hasMatch(lower) && !_lyricWords.hasMatch(rawTrackTitle)) {
-        score -= 70;
+        continue;
       }
       final other = _otherVersionWords.firstMatch(lower)?.group(0);
-      if (other != null && !rawTrackTitle.contains(other)) score -= 45;
+      if (other != null && !rawTrackTitle.contains(other)) continue;
+
+      final byArtist = _uploadedByArtist(video, keys);
+      final official = _officialWords.hasMatch(lower);
+      // Sin ser del artista, solo se acepta un "official video" que nombre
+      // al artista (videos subidos por la disquera).
+      if (!byArtist && !(official && artistInTitle(video))) continue;
+
       final length = video.duration;
       if (length != null && trackDuration > Duration.zero) {
         final diff = (length - trackDuration).inSeconds.abs();
-        if (diff > 90) score -= 15;
+        // Otra versión (extendida, cortada, compilación…).
+        if (diff > (byArtist ? 120 : 45)) continue;
       }
+
+      var score = 40;
+      if (byArtist) score += 40;
+      if (official) score += 30;
+      if (channels.contains('vevo')) score += 15;
       // Con puntajes iguales gana el que YouTube puso más arriba.
       score -= index;
       if (best == null || score > best.$2) best = (video, score);

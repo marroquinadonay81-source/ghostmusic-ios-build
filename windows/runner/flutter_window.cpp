@@ -1,6 +1,7 @@
 #include "flutter_window.h"
 
 #include <optional>
+#include <string>
 #include <flutter/standard_method_codec.h>
 
 #include "flutter/generated_plugin_registrant.h"
@@ -35,6 +36,29 @@ bool FlutterWindow::OnCreate() {
           &flutter::StandardMethodCodec::GetInstance());
   window_channel_->SetMethodCallHandler(
       [this](const auto& call, auto result) {
+        if (call.method_name() == "setTaskbarProgress") {
+          std::string state = "none";
+          double value = 0;
+          const auto* args =
+              std::get_if<flutter::EncodableMap>(call.arguments());
+          if (args) {
+            auto s = args->find(flutter::EncodableValue(std::string("state")));
+            if (s != args->end()) {
+              if (const auto* text = std::get_if<std::string>(&s->second)) {
+                state = *text;
+              }
+            }
+            auto v = args->find(flutter::EncodableValue(std::string("value")));
+            if (v != args->end()) {
+              if (const auto* number = std::get_if<double>(&v->second)) {
+                value = *number;
+              }
+            }
+          }
+          SetTaskbarProgress(state, value);
+          result->Success();
+          return;
+        }
         if (call.method_name() != "toggleFullScreen") {
           result->NotImplemented();
         } else if (ToggleFullScreen()) {
@@ -57,6 +81,10 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  if (taskbar_) {
+    taskbar_->Release();
+    taskbar_ = nullptr;
+  }
   incoming_csv_ = nullptr;
   window_channel_ = nullptr;
   if (flutter_controller_) {
@@ -64,6 +92,43 @@ void FlutterWindow::OnDestroy() {
   }
 
   Win32Window::OnDestroy();
+}
+
+void FlutterWindow::SetTaskbarProgress(const std::string& state,
+                                       double value) {
+  if (!taskbar_) {
+    if (FAILED(CoCreateInstance(CLSID_TaskbarList, nullptr,
+                                CLSCTX_INPROC_SERVER,
+                                IID_PPV_ARGS(&taskbar_))) ||
+        !taskbar_) {
+      taskbar_ = nullptr;
+      return;
+    }
+    if (FAILED(taskbar_->HrInit())) {
+      taskbar_->Release();
+      taskbar_ = nullptr;
+      return;
+    }
+  }
+  const HWND window = GetHandle();
+  if (!window) return;
+  TBPFLAG flag = TBPF_NOPROGRESS;
+  if (state == "normal") {
+    flag = TBPF_NORMAL;
+  } else if (state == "indeterminate") {
+    flag = TBPF_INDETERMINATE;
+  } else if (state == "error") {
+    flag = TBPF_ERROR;
+  } else if (state == "paused") {
+    flag = TBPF_PAUSED;
+  }
+  taskbar_->SetProgressState(window, flag);
+  if (flag == TBPF_NORMAL || flag == TBPF_ERROR || flag == TBPF_PAUSED) {
+    if (value < 0) value = 0;
+    if (value > 1) value = 1;
+    taskbar_->SetProgressValue(window,
+                               static_cast<ULONGLONG>(value * 1000), 1000);
+  }
 }
 
 bool FlutterWindow::ToggleFullScreen() {
