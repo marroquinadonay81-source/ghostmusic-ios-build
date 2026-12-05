@@ -55,7 +55,7 @@ jobs:
           pb "Add :NSPhotoLibraryUsageDescription string GhostMusic usa tus fotos para portadas y fondos."
           pb "Add :NSPhotoLibraryAddUsageDescription string GhostMusic guarda las tarjetas para compartir."
           pb "Add :NSCameraUsageDescription string GhostMusic usa la cámara para fotos de portada."
-          pb "Add :NSLocalNetworkUsageDescription string GhostMusic usa la red local para iniciar sesión en Spotify."
+          pb "Add :NSLocalNetworkUsageDescription string GhostMusic usa la red local para iniciar sesión en Spotify y para pasar tu biblioteca a otro teléfono."
           pb "Add :UIFileSharingEnabled bool true"
           pb "Add :LSSupportsOpeningDocumentsInPlace bool true"
           pb "Add :ITSAppUsesNonExemptEncryption bool false"

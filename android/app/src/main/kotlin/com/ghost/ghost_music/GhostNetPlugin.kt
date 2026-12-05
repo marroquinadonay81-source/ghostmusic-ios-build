@@ -1,6 +1,9 @@
 package com.ghost.ghost_music
 
+import android.app.UiModeManager
 import android.content.Context
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
@@ -12,6 +15,29 @@ object GhostNetPlugin {
     fun register(engine: FlutterEngine, context: Context) {
         MethodChannel(engine.dartExecutor.binaryMessenger, "ghost_music/net")
             .setMethodCallHandler { call, result ->
+                if (call.method == "isTv") {
+                    // Android TV / Google TV: activa el control remoto y el Modo TV.
+                    val tv = try {
+                        val ui = context.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager
+                        ui.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
+                            context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+                    } catch (_: Exception) {
+                        false
+                    }
+                    result.success(tv)
+                    return@setMethodCallHandler
+                }
+                if (call.method == "isMetered") {
+                    // Descargas automáticas "solo con Wi-Fi".
+                    val metered = try {
+                        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+                        cm.isActiveNetworkMetered
+                    } catch (_: Exception) {
+                        false
+                    }
+                    result.success(metered)
+                    return@setMethodCallHandler
+                }
                 if (call.method != "systemProxy") {
                     result.notImplemented()
                     return@setMethodCallHandler

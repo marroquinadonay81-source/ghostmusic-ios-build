@@ -364,6 +364,13 @@ internal class ExternalAudioIntentHandler(private val context: Context) {
             add(MediaStore.Audio.AudioColumns.ARTIST)
             add(MediaStore.Audio.AudioColumns.ALBUM)
             add(MediaStore.Audio.AudioColumns.DURATION)
+            // GhostMusic: para ordenar la biblioteca (pista, año y género).
+            add(MediaStore.Audio.AudioColumns.TRACK)
+            add(MediaStore.Audio.AudioColumns.YEAR)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                add(MediaStore.Audio.AudioColumns.GENRE)
+                add(MediaStore.Audio.AudioColumns.ALBUM_ARTIST)
+            }
             add(MediaStore.MediaColumns.MIME_TYPE)
             add(MediaStore.MediaColumns.DATA)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -430,6 +437,22 @@ internal class ExternalAudioIntentHandler(private val context: Context) {
                 ?.takeUnless { it.equals("<unknown>", ignoreCase = true) },
             durationMs = cursor.longOrNull(MediaStore.Audio.AudioColumns.DURATION)
                 ?.takeIf { it > 0L },
+            trackRaw = cursor.longOrNull(MediaStore.Audio.AudioColumns.TRACK)
+                ?.takeIf { it > 0L },
+            year = cursor.longOrNull(MediaStore.Audio.AudioColumns.YEAR)
+                ?.takeIf { it > 0L },
+            genre = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                cursor.stringOrNull(MediaStore.Audio.AudioColumns.GENRE)
+                    ?.takeUnless { it.equals("<unknown>", ignoreCase = true) }
+            } else {
+                null
+            },
+            albumArtist = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                cursor.stringOrNull(MediaStore.Audio.AudioColumns.ALBUM_ARTIST)
+                    ?.takeUnless { it.equals("<unknown>", ignoreCase = true) }
+            } else {
+                null
+            },
             mimeType = cursor.stringOrNull(MediaStore.MediaColumns.MIME_TYPE)
                 ?: runCatching { resolver.getType(uri) }.getOrNull(),
             relativePath = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -558,6 +581,12 @@ internal class ExternalAudioIntentHandler(private val context: Context) {
             "absolutePath" to row.absolutePath,
             "folderId" to folder.first,
             "folderName" to folder.second,
+            // MediaStore guarda disco y pista juntos: 2005 = disco 2, pista 5.
+            "track" to row.trackRaw?.let { if (it >= 1000) it % 1000 else it },
+            "disc" to row.trackRaw?.let { if (it >= 1000) it / 1000 else null },
+            "year" to row.year,
+            "genre" to row.genre,
+            "albumArtist" to row.albumArtist,
         )
     }
 
@@ -619,6 +648,10 @@ internal class ExternalAudioIntentHandler(private val context: Context) {
         val artist: String? = null,
         val album: String? = null,
         val durationMs: Long? = null,
+        val trackRaw: Long? = null,
+        val year: Long? = null,
+        val genre: String? = null,
+        val albumArtist: String? = null,
         val mimeType: String? = null,
         val relativePath: String? = null,
         val absolutePath: String? = null,

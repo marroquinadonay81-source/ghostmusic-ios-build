@@ -24,6 +24,131 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.62',
+    date: '5 dic 2026',
+    improvements: <String>[
+      'Inicio nuevo: arriba va una portada grande que pasa sola. Al cambiar, '
+          'la carátula hace zoom y el texto se desliza. Todo el inicio entra '
+          'con una animación suave y arriba solo queda el fantasmita.',
+      'Al azar: una ruleta de carátulas que bajan desde arriba, inclinadas en '
+          '3D. Frenan poco a poco con clics de vibración y caen en una canción '
+          'con rebote y un anillo de luz. Está en la portada grande y en el '
+          'botón flotante.',
+      'Mantené presionado el reproductor para elegir otro reproductor: salen '
+          'todos con su vista previa animada y tocás el que querés.',
+      'Biblioteca rediseñada: tarjetas de Canciones, Playlists, Álbumes y '
+          'Artistas con portaditas, Me gusta, Agregadas recientemente y tus '
+          'géneros. Las tarjetas de Música local tienen el mismo diseño nuevo.',
+    ],
+    fixes: <String>[],
+  ),
+  GhostRelease(
+    version: '1.6.61',
+    date: '5 dic 2026',
+    improvements: <String>[
+      'Géneros en Tu biblioteca: tarjetas de colores con cada género que '
+          'traen tus archivos (Rock, Reggaetón, Pop…). Al abrir uno, sus '
+          'canciones con Reproducir y Aleatorio.',
+      'Los álbumes ahora van en su orden real (disco y número de pista) y '
+          'muestran el año. Los álbumes recopilatorios se juntan por el '
+          'artista del álbum.',
+    ],
+    fixes: <String>[],
+  ),
+  GhostRelease(
+    version: '1.6.60',
+    date: '5 dic 2026',
+    improvements: <String>[
+      'Tu biblioteca ordenada: en Música local ahora tenés Canciones (de la A '
+          'a la Z con barra de letras para saltar), Álbumes, Artistas y '
+          'Recientes. Junta la música del teléfono o la PC con tus descargas, '
+          'con página de cada álbum y de cada artista, Reproducir y Aleatorio.',
+      'iPhone: botón "Agregar" para traer canciones desde Archivos. También '
+          'podés ponerlas directo en Archivos → En mi iPhone → GhostMusic.',
+    ],
+    fixes: <String>[
+      'En el iPhone la música local no cargaba nunca. Ahora lee las canciones '
+          'que pongas en la carpeta de GhostMusic en Archivos.',
+    ],
+  ),
+  GhostRelease(
+    version: '1.6.59',
+    date: '5 dic 2026',
+    improvements: <String>[],
+    fixes: <String>[
+      'La etiqueta de calidad ya no dice "HIFI / Sin pérdida 24-bit" cuando '
+          'lo que suena es AAC (pasaba sobre todo en el iPhone). Ahora muestra '
+          'el códec real (AAC, Opus, MP3) con sus kbps, y "sin pérdida" solo '
+          'cuando de verdad es FLAC/ALAC.',
+      'Las canciones bajadas en M4A ya no salen como HiFi en las listas: '
+          'salen como AAC.',
+    ],
+  ),
+  GhostRelease(
+    version: '1.6.58',
+    date: '5 dic 2026',
+    improvements: <String>[
+      'Android Auto: GhostMusic aparece en la pantalla del carro con Seguir '
+          'escuchando, Favoritos, Tus playlists (con Reproducir todo y '
+          'Aleatorio) y Descargas. También funciona la búsqueda por voz: '
+          '"Ok Google, poné … en GhostMusic".',
+      'Android TV / Google TV: el mismo APK se instala en la tele y sale en el '
+          'inicio con su banner. Los botones del control (⏯ ⏭ ⏮ ⏩ ⏪) '
+          'funcionan en toda la app y el botón Menú abre el nuevo Modo TV: '
+          'portada grande, la hora y botones gigantes que se iluminan con el '
+          'control. Ajustes → Auto y TV.',
+    ],
+    fixes: <String>[],
+  ),
+  GhostRelease(
+    version: '1.6.57',
+    date: '5 dic 2026',
+    improvements: <String>[
+      'Estudio del reproductor: elegí hasta 5 atajos (Audio Lab, Modo DJ, '
+          'Temporizador, Video, Mix It, AutoEQ, Vibración…) que salen debajo '
+          'de los controles en todos los reproductores, en el orden que '
+          'quieras. También podés esconder la etiqueta de calidad y la barra '
+          'de volumen. Ajustes → Estudio del reproductor o menú ⋯.',
+    ],
+    fixes: <String>[],
+  ),
+  GhostRelease(
+    version: '1.6.56',
+    date: '5 dic 2026',
+    improvements: <String>[
+      'Conectar dispositivos: controlá GhostMusic de la PC (u otro teléfono) '
+          'desde tu cel por Wi-Fi con un QR: play, pausa, siguiente, adelantar y '
+          'volumen. También podés mandarle lo que suena en tu cel para que siga '
+          'allá, o controlarlo desde cualquier navegador. Ajustes → Conectar '
+          'dispositivos.',
+    ],
+    fixes: <String>[],
+  ),
+  GhostRelease(
+    version: '1.6.55',
+    date: '5 dic 2026',
+    improvements: <String>[
+      'Pasar a otro teléfono: toda tu biblioteca (playlists, Me gusta, '
+          'historial, ajustes y descargas) viaja por Wi-Fi escaneando un QR. '
+          'Sirve entre iPhone, Android y PC. Ajustes → Descargas y '
+          'almacenamiento.',
+    ],
+    fixes: <String>[],
+  ),
+  GhostRelease(
+    version: '1.6.54',
+    date: '5 dic 2026',
+    improvements: <String>[
+      'Descargas automáticas: elegí playlists (también Me gusta) y se bajan '
+          'solas; cuando les agregás canciones, se bajan las nuevas. En Android '
+          'podés pedir que sea solo con Wi-Fi. Ajustes → Descargas y '
+          'almacenamiento.',
+    ],
+    fixes: <String>[
+      'GitHub: arreglado el error que no dejaba compilar iPhone y Linux.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.53',
     date: '5 dic 2026',
     improvements: <String>[

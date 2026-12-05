@@ -19,6 +19,11 @@ class DeviceAudioTrack {
     this.relativePath,
     this.absolutePath,
     this.artworkSource,
+    this.genre,
+    this.trackNumber,
+    this.discNumber,
+    this.year,
+    this.albumArtist,
   });
 
   final String id;
@@ -39,6 +44,14 @@ class DeviceAudioTrack {
   /// The reference itself is cheap to create. Its bytes are requested from
   /// the platform only when an image widget needs to paint this track.
   final String? artworkSource;
+
+  /// Etiquetas del archivo para ordenar la biblioteca (Géneros y el orden
+  /// real de las canciones dentro de cada álbum). Pueden venir vacías.
+  final String? genre;
+  final int? trackNumber;
+  final int? discNumber;
+  final int? year;
+  final String? albumArtist;
 
   LocalTrack toTransientLocalTrack({
     required String unknownArtist,
@@ -78,7 +91,12 @@ class DeviceAudioTrack {
             folderName == other.folderName &&
             relativePath == other.relativePath &&
             absolutePath == other.absolutePath &&
-            artworkSource == other.artworkSource;
+            artworkSource == other.artworkSource &&
+            genre == other.genre &&
+            trackNumber == other.trackNumber &&
+            discNumber == other.discNumber &&
+            year == other.year &&
+            albumArtist == other.albumArtist;
   }
 
   @override
@@ -94,6 +112,11 @@ class DeviceAudioTrack {
     relativePath,
     absolutePath,
     artworkSource,
+    genre,
+    trackNumber,
+    discNumber,
+    year,
+    albumArtist,
   );
 }
 

@@ -2,6 +2,7 @@ import '../../../sound/ghost_clip_video.dart';
 import '../../../sound/ghost_credits.dart';
 import '../../../sound/ghost_dislikes.dart';
 import '../../../sound/ghost_mix_it.dart';
+import '../../../sound/ghost_player_studio.dart';
 import '../../../sound/ghost_video_choice.dart';
 import '../../../sound/ghost_song_tuning.dart';
 import '../../../sound/ghost_qr.dart';
@@ -12,6 +13,7 @@ import '../../../sound/ghost_share_card.dart';
 import '../../../sound/ghost_sound.dart';
 import '../../../sound/ghost_sound_widgets.dart';
 import '../../../themes/ghost_player_controls.dart';
+import '../../../themes/ghost_player_gallery.dart';
 import '../../../sound/ghost_listen_together.dart';
 import '../../../sound/ghost_sleep_timer.dart';
 import '../../../themes/ghost_player_styles.dart';
@@ -1685,7 +1687,13 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
             child: MediaQuery.removePadding(
               context: context,
               removeTop: true,
-              child: panel,
+              // Mantener presionado el reproductor: elegir otro reproductor.
+              // Los botones y la carátula que ya usan "mantener" ganan primero.
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onLongPress: () => unawaited(openGhostPlayerSwitcher(context)),
+                child: panel,
+              ),
             ),
           ),
         ],
@@ -2808,13 +2816,26 @@ class _AppleMusicControls extends ConsumerWidget {
           strings: strings,
         ),
         SizedBox(height: lerpDouble(18, 0, compactness)),
-        _AppleVolumeRow(
-          snapshot: snapshot,
-          strings: strings,
-          compact: tightLandscape,
+        // Estudio del reproductor: la barra de volumen se puede esconder.
+        ListenableBuilder(
+          listenable: GhostPlayerStudio.instance,
+          builder: (context, _) => GhostPlayerStudio.instance.hideVolume
+              ? const SizedBox.shrink()
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _AppleVolumeRow(
+                      snapshot: snapshot,
+                      strings: strings,
+                      compact: tightLandscape,
+                    ),
+                    SizedBox(height: lerpDouble(16, 0, compactness)),
+                  ],
+                ),
         ),
-        SizedBox(height: lerpDouble(16, 0, compactness)),
         utilityRow,
+        const GhostPlayerQuickRow(),
         if (hasError) ...[
           SizedBox(height: lerpDouble(14, 8, compactness)),
           PlayerErrorMessage(
@@ -5081,6 +5102,8 @@ class _PlayerControls extends ConsumerWidget {
             onOpenLyrics: onOpenLyrics,
             strings: strings,
           ),
+          // Estudio del reproductor: tus atajos.
+          const GhostPlayerQuickRow(),
           if (hasError) ...[
             SizedBox(height: lerpDouble(18, 10, compactness)),
             PlayerErrorMessage(
@@ -6545,6 +6568,9 @@ class _PlayerMenu extends ConsumerWidget {
                   case 'mixit':
                     unawaited(openGhostMixIt(actionContext));
                     return;
+                  case 'studio':
+                    unawaited(openGhostPlayerStudio(actionContext));
+                    return;
                   case 'video':
                     unawaited(
                       showGhostVideoChoiceSheet(
@@ -6863,6 +6889,12 @@ class _PlayerOptionsMenu extends StatelessWidget {
               value: 'video',
               icon: Icons.smart_display_rounded,
               label: strings.choose('Video de esta canción', 'Video for this song'),
+            ),
+            action(
+              key: 'player-menu-studio',
+              value: 'studio',
+              icon: Icons.dashboard_customize_rounded,
+              label: strings.choose('Personalizar reproductor', 'Customize player'),
             ),
             action(
               key: 'player-menu-credits',

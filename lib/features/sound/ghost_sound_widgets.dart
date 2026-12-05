@@ -71,10 +71,15 @@ class GhostQualityCard extends StatelessWidget {
       artist: artist,
     );
 
-    if (lower.contains('flac') ||
-        lower.contains('alac') ||
-        lower.contains('pcm') ||
-        lower.contains('wav')) {
+    // Códec con pérdida que el reproductor reporta de verdad (AAC, Opus, MP3,
+    // Vorbis). Si lo dice el reproductor, manda sobre cualquier suposición:
+    // un AAC nunca se muestra como HIFI ni "sin pérdida".
+    final lossyCodec = _ghostLossyCodecIn(lower);
+    if (lossyCodec == null &&
+        (lower.contains('flac') ||
+            lower.contains('alac') ||
+            lower.contains('pcm') ||
+            lower.contains('wav'))) {
       if (verified != null && !verified.isYoutubeFallback) {
         final isHiRes = verified.tier.contains('HI-RES');
         return (
@@ -95,42 +100,59 @@ class GhostQualityCard extends StatelessWidget {
       );
     }
 
-    // Stream HiFi Master real (>= 250 kbps, nunca el 128/160 kbps de YouTube)
-    if (kbps >= 250) {
-      if (verified != null && !verified.isYoutubeFallback) {
+    // Por debajo de 500 kbps no existe audio sin pérdida: es comprimido.
+    final kbpsSaysLossy = kbps > 0 && kbps < 500;
+    final localLower = localPath.toLowerCase();
+    final localLossy =
+        localLower.endsWith('.m4a') ||
+        localLower.endsWith('.mp4') ||
+        localLower.endsWith('.aac') ||
+        localLower.endsWith('.mp3') ||
+        localLower.endsWith('.opus') ||
+        localLower.endsWith('.caf') ||
+        localLower.endsWith('.webm');
+
+    if (lossyCodec == null && !kbpsSaysLossy && !localLossy) {
+      // Fuente HiFi verificada (Qobuz/Tidal/Deezer) que sí está sonando.
+      if (verified != null &&
+          !verified.isYoutubeFallback &&
+          (hifiMode || kbps >= 500)) {
+        final isHiRes = verified.tier.contains('HI-RES');
         return (
           tier: verified.tier,
           spec: verified.specLabel,
+          color: isHiRes ? const Color(0xFFFFC94D) : const Color(0xFF00E5A3),
+        );
+      }
+      if (kbps >= 500) {
+        // Mucho bitrate pero sin códec conocido: no inventamos los bits.
+        return (
+          tier: 'HIFI',
+          spec: '$kbps kbps${khzText != null ? ' · $khzText' : ''}',
           color: const Color(0xFF00E5A3),
         );
       }
-      return (
-        tier: 'HIFI',
-        spec: '24-bit · ${khzText ?? '44.1 kHz'}',
-        color: const Color(0xFF00E5A3),
-      );
     }
 
-    if (hifiMode &&
-        verified != null &&
-        !verified.isYoutubeFallback &&
-        (kbps == 0 || kbps >= 250)) {
-      final isHiRes = verified.tier.contains('HI-RES');
-      return (
-        tier: verified.tier,
-        spec: verified.specLabel,
-        color: isHiRes ? const Color(0xFFFFC94D) : const Color(0xFF00E5A3),
-      );
-    }
-
-    // Streaming normal: se muestra el códec real (Opus o AAC), nunca la
-    // palabra YouTube.
-    final aac = lower.contains('aac') || lower.contains('mp4a') || lower.contains('m4a');
+    // Streaming normal: se muestra el códec real (AAC, Opus, MP3 o Vorbis),
+    // nunca la palabra YouTube.
+    final codec =
+        lossyCodec ??
+        (lower.contains('m4a') ||
+                lower.contains('mp4') ||
+                localLower.endsWith('.m4a') ||
+                localLower.endsWith('.mp4') ||
+                localLower.endsWith('.aac')
+            ? 'AAC'
+            : localLower.endsWith('.mp3')
+            ? 'MP3'
+            : 'OPUS');
+    final defaultKhz = codec == 'OPUS' ? '48 kHz' : '44.1 kHz';
     return (
-      tier: aac ? 'AAC' : 'OPUS',
+      tier: codec,
       spec: kbps > 0
-          ? '$kbps kbps · ${khzText ?? (aac ? '44.1 kHz' : '48 kHz')}'
-          : (khzText ?? '48 kHz'),
+          ? '$kbps kbps · ${khzText ?? defaultKhz}'
+          : (khzText ?? defaultKhz),
       color: const Color(0xFF7FB2FF),
     );
   }
@@ -159,12 +181,18 @@ class GhostQualityCard extends StatelessWidget {
               ? 'HIFI'
               : t.contains('AAC')
               ? 'AAC'
+              : t.contains('MP3')
+              ? 'MP3'
+              : t.contains('VORBIS')
+              ? 'VORBIS'
               : 'OPUS';
           return GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () => showGhostQualityInfo(
               context,
-              tier: short == 'OPUS' || short == 'AAC' ? short : info.tier.replaceAll('YOUTUBE', 'OPUS'),
+              tier: const {'OPUS', 'AAC', 'MP3', 'VORBIS'}.contains(short)
+                  ? short
+                  : info.tier.replaceAll('YOUTUBE', 'OPUS'),
               spec: info.spec,
               color: info.color,
               rawLabel: label,
@@ -622,9 +650,9 @@ class _GhostTrackQualityBadgeState extends State<GhostTrackQualityBadge> {
     if (path.isNotEmpty) {
       if (path.endsWith('.m4a') || path.endsWith('.mp4')) {
         return (
-          tier: 'HIFI',
-          spec: '24-bit · 44.1 kHz',
-          color: const Color(0xFF00E5A3),
+          tier: 'AAC',
+          spec: '44.1 kHz',
+          color: const Color(0xFF7FB2FF),
         );
       }
       return (
@@ -1419,6 +1447,21 @@ class _QualityInfoCard extends StatelessWidget {
             'Ideal para audífonos con cable o Bluetooth LDAC / aptX HD.',
       );
     }
+    if (t.contains('MP3')) {
+      return (
+        title: 'MP3',
+        body:
+            'Audio comprimido clásico. A 256–320 kbps suena muy bien, pero no '
+            'es sin pérdida.',
+      );
+    }
+    if (t.contains('VORBIS')) {
+      return (
+        title: 'Vorbis',
+        body:
+            'Códec comprimido libre, parecido a Opus. Suena bien y ahorra datos.',
+      );
+    }
     if (t.contains('AAC')) {
       return (
         title: 'AAC',
@@ -1613,4 +1656,13 @@ String ghostRouteTextForTier(String routeText, String tier) {
       t.contains('PCM');
   if (lossless) return routeText;
   return routeText.replaceAll('Lossless real', 'sin compresión extra');
+}
+
+/// Códec con pérdida nombrado en la etiqueta del reproductor, o null.
+String? _ghostLossyCodecIn(String lowerLabel) {
+  if (lowerLabel.contains('aac') || lowerLabel.contains('mp4a')) return 'AAC';
+  if (lowerLabel.contains('opus')) return 'OPUS';
+  if (lowerLabel.contains('mp3') || lowerLabel.contains('mpga')) return 'MP3';
+  if (lowerLabel.contains('vorbis')) return 'VORBIS';
+  return null;
 }

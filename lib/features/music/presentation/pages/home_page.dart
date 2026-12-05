@@ -27,6 +27,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/theme/app_ui.dart';
 import '../../../../core/widgets/app_shared_widgets.dart';
+import '../../../../core/widgets/ghost_rise.dart';
 import '../../../../core/widgets/horizontal_shelf_scroll_behavior.dart';
 import '../../../../core/widgets/marquee_text.dart';
 import '../../../../core/widgets/liquid_glass_surface.dart';
@@ -72,6 +73,7 @@ import 'search_browse_category_page.dart';
 import 'search_view.dart';
 
 part 'home_bitchord.dart';
+part 'home_mochy.dart';
 
 double _shellSystemBottomInset(BuildContext context) {
   // Chrome exits behind the keyboard. Retain its system inset so reopening
@@ -3869,7 +3871,8 @@ class _GhostShuffleFab extends ConsumerWidget {
         child: InkWell(
           key: const ValueKey('home-shuffle-mix'),
           customBorder: const CircleBorder(),
-          onTap: () => _GhostShuffleSpinDialog.show(context, onOpenPlayer),
+          // La ruleta nueva de carátulas que bajan (Al azar).
+          onTap: () => _GhostGachaSheet.show(context, onOpenPlayer),
           child: Ink(
             width: 50,
             height: 50,
@@ -4463,18 +4466,26 @@ class _HomeView extends ConsumerWidget {
         // Arriba: carátulas grandes de lo escuchado recientemente, con la
         // calidad de audio de cada una.
         // Inicio estilo BitChord.
-        if (!spotifyLook && recommendations.isNotEmpty)
+        // Portada grande que va pasando sola + tarjeta "Al azar".
+        if (!spotifyLook)
           SliverToBoxAdapter(
-            child: _BitTopPicks(
-              sections: recommendations,
-              libraryTracks: libraryTracks,
-              onOpenPlayer: onOpenPlayer,
-              onAddRemoteTracksToPlaylist: onAddRemoteTracksToPlaylist,
+            child: GhostRise(
+              id: 'home-hero',
+              child: _GhostHomeHero(
+                sections: recommendations,
+                libraryTracks: libraryTracks,
+                history: history.value ?? const <LocalTrack>[],
+                onOpenPlayer: onOpenPlayer,
+                onAddRemoteTracksToPlaylist: onAddRemoteTracksToPlaylist,
+              ),
             ),
           ),
         if (!spotifyLook && hasHistory)
           SliverToBoxAdapter(
-            child: _BitRecentsPager(
+            child: GhostRise(
+              id: 'home-recents',
+              order: 1,
+              child: _BitRecentsPager(
               tracks: history.value!.take(16).toList(growable: false),
               onTrackSelected: (track, queue) {
                 final playFuture = ref
@@ -4483,6 +4494,7 @@ class _HomeView extends ConsumerWidget {
                 onOpenPlayer();
                 unawaited(playFuture);
               },
+            ),
             ),
           ),
         if (spotifyLook && hasHistory)
@@ -4519,11 +4531,15 @@ class _HomeView extends ConsumerWidget {
 
         for (final (index, section) in recommendations.indexed) ...[
           SliverToBoxAdapter(
-            child: _HomeRemoteRecommendationSection(
-              section: section,
-              libraryTracks: libraryTracks,
-              onOpenPlayer: onOpenPlayer,
-              onAddRemoteTracksToPlaylist: onAddRemoteTracksToPlaylist,
+            child: GhostRise(
+              id: 'home-section-${section.title}',
+              order: 2 + math.min(index, 3),
+              child: _HomeRemoteRecommendationSection(
+                section: section,
+                libraryTracks: libraryTracks,
+                onOpenPlayer: onOpenPlayer,
+                onAddRemoteTracksToPlaylist: onAddRemoteTracksToPlaylist,
+              ),
             ),
           ),
           // "Encuentra tu mood" va después del primer estante.

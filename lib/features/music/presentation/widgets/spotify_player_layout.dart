@@ -648,6 +648,8 @@ class _SpotifyControls extends ConsumerWidget {
             ],
           ),
         ),
+        // Estudio del reproductor: tus atajos.
+        const GhostPlayerQuickRow(),
       ],
     );
   }

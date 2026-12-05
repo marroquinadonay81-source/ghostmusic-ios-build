@@ -195,6 +195,11 @@ DeviceAudioTrack _desktopTrack({
     mimeType: _audioMimeTypes[extension],
     relativePath: relativeParent == '.' ? '' : relativeParent,
     absolutePath: absolutePath,
+    genre: metadata.genre,
+    trackNumber: metadata.trackNumber,
+    discNumber: metadata.discNumber,
+    year: metadata.year,
+    albumArtist: metadata.albumArtist,
   );
 }
 
@@ -210,6 +215,16 @@ _DesktopAudioMetadata _readDesktopAudioMetadata(File file) {
       artist: _meaningfulMetadata(metadata.artist),
       album: _meaningfulMetadata(metadata.album),
       duration: duration != null && duration > Duration.zero ? duration : null,
+      genre: _meaningfulMetadata(
+        metadata.genres
+            .map((g) => g.trim())
+            .where((g) => g.isNotEmpty)
+            .join('; '),
+      ),
+      trackNumber: (metadata.trackNumber ?? 0) > 0 ? metadata.trackNumber : null,
+      discNumber: (metadata.discNumber ?? 0) > 0 ? metadata.discNumber : null,
+      year: (metadata.year?.year ?? 0) > 0 ? metadata.year!.year : null,
+      albumArtist: _meaningfulMetadata(metadata.albumArtist),
     );
   } catch (_) {
     // Unsupported or malformed files remain playable and keep the filename
@@ -234,12 +249,22 @@ class _DesktopAudioMetadata {
     this.artist,
     this.album,
     this.duration,
+    this.genre,
+    this.trackNumber,
+    this.discNumber,
+    this.year,
+    this.albumArtist,
   });
 
   final String? title;
   final String? artist;
   final String? album;
   final Duration? duration;
+  final String? genre;
+  final int? trackNumber;
+  final int? discNumber;
+  final int? year;
+  final String? albumArtist;
 }
 
 bool _isSupportedAudioFile(String filePath) =>

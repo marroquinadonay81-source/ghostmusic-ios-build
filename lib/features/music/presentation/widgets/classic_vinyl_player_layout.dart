@@ -705,7 +705,7 @@ class _ClassicVinylControls extends ConsumerWidget {
         mainAxisSize: MainAxisSize.max,
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [metadata, timeline, transport, utilityRow],
+        children: [metadata, timeline, transport, utilityRow, const GhostPlayerQuickRow()],
       );
     }
 
@@ -745,6 +745,8 @@ class _ClassicVinylControls extends ConsumerWidget {
               : 8,
         ),
         Center(child: utilityRow),
+        // Estudio del reproductor: tus atajos.
+        const GhostPlayerQuickRow(),
         if (hasError) ...[
           SizedBox(height: compact ? 6 : 10),
           PlayerErrorMessage(

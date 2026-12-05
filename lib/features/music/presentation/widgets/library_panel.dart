@@ -19,6 +19,7 @@ import '../../../../core/theme/app_ui.dart';
 import '../../../../core/utils/duration_formatter.dart';
 import '../../../../core/utils/share_position_origin.dart';
 import '../../../../core/widgets/app_shared_widgets.dart';
+import '../../../../core/widgets/ghost_rise.dart';
 import '../../../../core/widgets/marquee_text.dart';
 import '../../../../services/player/player_service.dart';
 import '../../../../services/youtube_music/account/youtube_music_account.dart';
@@ -35,6 +36,7 @@ import '../providers/youtube_music_auth_controller.dart';
 import '../pages/artist_profile_page.dart';
 import 'favorite_star_badge.dart';
 import 'artwork_gradient_header_background.dart';
+import 'ghost_library_browser.dart';
 import 'gradient_progress_bar.dart';
 import 'glass_popup_menu_button.dart';
 import 'library_subscribed_artists_shelf.dart';
@@ -1149,6 +1151,9 @@ class _LibraryPanelState extends ConsumerState<LibraryPanel> {
   }
 }
 
+/// Para que la tarjeta "Playlists" baje hasta la lista de playlists.
+final GlobalKey _libraryPlaylistsKey = GlobalKey(debugLabel: 'library-playlists');
+
 class _LibraryRootView extends StatelessWidget {
   const _LibraryRootView({
     required this.artworkRotationSeed,
@@ -1202,9 +1207,56 @@ class _LibraryRootView extends StatelessWidget {
       scrollKey: const ValueKey('library-root-scroll'),
       scrollCacheExtent: const ScrollCacheExtent.pixels(800),
       slivers: [
+        // Diseño nuevo: tarjetas de Canciones, Playlists, Álbumes y Artistas,
+        // Me gusta, Agregadas recientemente y tus géneros.
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.only(top: appTabFirstSectionTopGap),
+            child: GhostRise(
+              id: 'library-showcase',
+              child: Builder(
+                builder: (context) {
+                  final allPlaylists = playlists.value ?? const <Playlist>[];
+                  final liked = allPlaylists
+                      .where((p) => p.isFavorites)
+                      .firstOrNull;
+                  final userPlaylists = allPlaylists
+                      .where((p) => !p.isFavorites && p.deletedAt == null)
+                      .toList(growable: false);
+                  final arts = <String>[
+                    for (final p in userPlaylists)
+                      ?catalogsById[p.id]?.entries
+                          .where((e) => !e.isDeleted)
+                          .map((e) => e.track.thumbnailUrl)
+                          .whereType<String>()
+                          .firstOrNull,
+                  ];
+                  return GhostLibraryShowcase(
+                    playlistCount: userPlaylists.length,
+                    playlistArts: arts,
+                    likedCount: liked?.trackIds.length ?? 0,
+                    onOpenLiked: () => onOpenPlaylist(Playlist.favoritesId),
+                    onOpenPlaylists: () {
+                      final target = _libraryPlaylistsKey.currentContext;
+                      if (target == null) return;
+                      unawaited(
+                        Scrollable.ensureVisible(
+                          target,
+                          duration: const Duration(milliseconds: 520),
+                          curve: const Cubic(0.2, 0, 0, 1),
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+        const SliverToBoxAdapter(child: SizedBox(height: 22)),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.zero,
             child: tracks.when(
               data: (items) => Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -1238,6 +1290,7 @@ class _LibraryRootView extends StatelessWidget {
         const SliverToBoxAdapter(child: SizedBox(height: 28)),
         SliverToBoxAdapter(
           child: Padding(
+            key: _libraryPlaylistsKey,
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(
               children: [

@@ -12,6 +12,9 @@ import 'features/themes/ghost_themes.dart';
 import 'dart:ui' show PlatformDispatcher;
 import 'features/ai/ghost_dj.dart';
 import 'features/sound/ghost_mix_it.dart';
+import 'features/sound/ghost_auto_downloads.dart';
+import 'features/sound/ghost_android_auto.dart';
+import 'features/sound/ghost_tv.dart';
 import 'features/sound/ghost_lyrics_live.dart';
 import 'features/sound/ghost_usb_dac.dart';
 import 'features/sound/ghost_video_choice.dart';
@@ -282,6 +285,8 @@ class GhostMusicApp extends ConsumerWidget {
     ref.watch(ghostUsbDacProvider);
     ref.watch(ghostVideoChoiceProvider);
     ref.watch(ghostLyricsLiveProvider);
+    ref.watch(ghostAutoDownloadsProvider);
+    ref.watch(ghostAndroidAutoProvider);
     final liteMode = ref.watch(performanceLiteProvider);
     // GhostMusic: temas visuales (Metálica, Cómic, Esmeralda).
     final ghostTheme = ref.watch(ghostVisualThemeProvider);
@@ -333,6 +338,7 @@ class GhostMusicApp extends ConsumerWidget {
     final textButtonHeight = isDesktop ? 52.0 : 48.0;
 
     return MaterialApp(
+      navigatorKey: GhostTv.navigatorKey,
       debugShowCheckedModeBanner: false,
       title: AppConstants.appName,
       locale: Locale(language.code),
@@ -375,7 +381,8 @@ class GhostMusicApp extends ConsumerWidget {
         ghostTheme,
         userFont: playerFont.fontFamily,
       ),
-      builder: (context, child) => GhostDiscordBridge(
+      builder: (context, child) => GhostTvRemote(
+        child: GhostDiscordBridge(
         child: GhostSharedPlaylistSync(
         child: GhostSilenceSkipper(
         child: GhostOfflinePrefetcher(
@@ -391,6 +398,7 @@ class GhostMusicApp extends ConsumerWidget {
         ),
         ),
         ),
+      ),
       ),
       home: GhostWhatsNewGate(
         child: HomePage(checkForUpdatesOnStartup: checkForUpdatesOnStartup),

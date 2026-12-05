@@ -14,6 +14,7 @@ import '../../../../services/player/player_service.dart';
 import '../../../sound/ghost_sound_widgets.dart';
 import '../../domain/entities/device_audio_track.dart';
 import '../providers/music_providers.dart';
+import 'ghost_library_browser.dart';
 import 'scrolled_under_tab_frame.dart';
 import 'source_image.dart';
 
@@ -376,6 +377,20 @@ class _LocalMusicRootView extends ConsumerWidget {
               onTap: onOpenAll,
             ),
           ),
+        ),
+        const SliverToBoxAdapter(child: SizedBox(height: 28)),
+        // Biblioteca ordenada: Canciones A-Z, Álbumes, Artistas y Recientes.
+        const SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: appTabTitleHorizontalPadding,
+            ),
+            child: AppSectionTitle('Tu biblioteca'),
+          ),
+        ),
+        const SliverToBoxAdapter(child: SizedBox(height: 10)),
+        SliverToBoxAdapter(
+          child: GhostLibraryHub(deviceTracks: tracks, onImported: onRefresh),
         ),
         const SliverToBoxAdapter(child: SizedBox(height: 28)),
         SliverToBoxAdapter(

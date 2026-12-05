@@ -1,3 +1,8 @@
+import '../../../sound/ghost_auto_downloads.dart';
+import '../../../sound/ghost_library_transfer.dart';
+import '../../../sound/ghost_link.dart';
+import '../../../sound/ghost_player_studio.dart';
+import '../../../sound/ghost_tv.dart';
 import '../../../sound/ghost_sound_widgets.dart';
 import '../../../sound/ghost_spotify.dart';
 import '../../../sound/ghost_discord.dart';
@@ -567,6 +572,30 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         children: [
           const GhostDownloadsSizes(),
           const SizedBox(height: appSectionGap),
+          ListenableBuilder(
+            listenable: GhostAutoDownloads.instance,
+            builder: (context, _) {
+              final count = GhostAutoDownloads.instance.ids.length;
+              return _SettingsEntryCard(
+                key: const ValueKey('settings-card-auto-downloads'),
+                icon: Icons.downloading_rounded,
+                title: 'Descargas automáticas',
+                subtitle: count == 0
+                    ? 'Elegí playlists que se bajen solas'
+                    : '$count ${count == 1 ? 'playlist' : 'playlists'} se bajan solas',
+                onTap: () => unawaited(openGhostAutoDownloads(context)),
+              );
+            },
+          ),
+          const SizedBox(height: appCardGap),
+          _SettingsEntryCard(
+            key: const ValueKey('settings-card-transfer'),
+            icon: Icons.phonelink_ring_rounded,
+            title: 'Pasar a otro teléfono',
+            subtitle: 'Toda tu biblioteca por Wi-Fi con un QR',
+            onTap: () => unawaited(openGhostLibraryTransfer(context)),
+          ),
+          const SizedBox(height: appCardGap),
           _SettingsEntryCard(
             key: const ValueKey('settings-card-storage'),
             icon: Icons.storage_rounded,
@@ -1052,6 +1081,14 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         onTap: () => _openRoute(_SettingsRoute.appearance),
       ),
       GhostSettingsCategory(
+        icon: Icons.dashboard_customize_rounded,
+        colors: (const Color(0xFFFFB547), const Color(0xFFFF4E9B)),
+        title: 'Estudio del reproductor',
+        subtitle: 'Tus atajos, qué se ve y qué no',
+        keywords: 'reproductor personalizar atajos botones editor estudio volumen calidad',
+        onTap: () => unawaited(openGhostPlayerStudio(context)),
+      ),
+      GhostSettingsCategory(
         icon: Icons.account_circle_rounded,
         colors: (const Color(0xFF1ED760), const Color(0xFF0B8F3E)),
         doodle: GhostSetDoodle.link,
@@ -1079,6 +1116,24 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         subtitle: 'La misma canción, al mismo tiempo, con tus amigos',
         keywords: 'amigos sala juntos',
         onTap: () => unawaited(showGhostListenTogether(context)),
+      ),
+      GhostSettingsCategory(
+        icon: Icons.devices_rounded,
+        colors: (const Color(0xFF38EF7D), const Color(0xFF11998E)),
+        title: 'Conectar dispositivos',
+        subtitle: 'Controlá la PC desde el cel o mandale lo que suena',
+        keywords: 'control remoto pc wifi dispositivos conectar mandar',
+        onTap: () => unawaited(openGhostLink(context)),
+      ),
+      GhostSettingsCategory(
+        icon: Icons.tv_rounded,
+        colors: (const Color(0xFF00C9FF), const Color(0xFF8E2DE2)),
+        title: 'Auto y TV',
+        subtitle: Platform.isAndroid
+            ? 'Android Auto en el carro · Modo TV para la tele'
+            : 'Modo TV: pantalla grande para el sillón',
+        keywords: 'android auto carro tv tele television control remoto modo tv',
+        onTap: () => unawaited(openGhostAutoTv(context)),
       ),
       GhostSettingsCategory(
         icon: Icons.insights_rounded,

@@ -5,6 +5,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../core/platform/app_platform.dart';
+import '../../features/sound/ghost_android_auto.dart';
 import '../../features/sound/ghost_lock_artwork.dart';
 import '../../core/theme/app_colors.dart';
 import '../player/notification_artwork_service.dart';
@@ -171,6 +172,8 @@ class AudioServiceDesktopMediaSession implements DesktopMediaSession {
           androidStopForegroundOnPause: true,
           artDownscaleWidth: 320,
           artDownscaleHeight: 320,
+          // Android Auto: menú del carro y búsqueda por voz.
+          androidBrowsableRootExtras: GhostAuto.rootExtras,
         ),
       );
       return handler;
@@ -419,4 +422,33 @@ class _DesktopAudioHandler extends BaseAudioHandler with SeekHandler {
         AudioServiceRepeatMode.all ||
         AudioServiceRepeatMode.group => PlaybackRepeatMode.all,
       });
+
+  // ---- Android Auto: lo que se ve y se toca en la pantalla del carro ----
+
+  @override
+  Future<List<MediaItem>> getChildren(
+    String parentMediaId, [
+    Map<String, dynamic>? options,
+  ]) => GhostAuto.children(parentMediaId);
+
+  @override
+  Future<MediaItem?> getMediaItem(String mediaId) => GhostAuto.item(mediaId);
+
+  @override
+  Future<void> playFromMediaId(
+    String mediaId, [
+    Map<String, dynamic>? extras,
+  ]) => GhostAuto.play(mediaId);
+
+  @override
+  Future<List<MediaItem>> search(
+    String query, [
+    Map<String, dynamic>? extras,
+  ]) => GhostAuto.search(query);
+
+  @override
+  Future<void> playFromSearch(
+    String query, [
+    Map<String, dynamic>? extras,
+  ]) => GhostAuto.playFromSearch(query);
 }

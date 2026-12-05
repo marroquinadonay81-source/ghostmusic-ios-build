@@ -892,6 +892,8 @@ class _FlowControls extends ConsumerWidget {
             ),
           ],
         ),
+        // Estudio del reproductor: tus atajos.
+        const GhostPlayerQuickRow(),
       ],
     );
     final padded = Padding(

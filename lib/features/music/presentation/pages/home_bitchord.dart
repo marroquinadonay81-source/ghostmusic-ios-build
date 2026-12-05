@@ -32,29 +32,13 @@ class _BitHomeHeader extends StatelessWidget {
     return Row(
       children: [
         Expanded(
-          child: GestureDetector(
-            onTap: () => openGhostPersonalizePage(context),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const GhostAppLogo(size: 32),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    key: const ValueKey('home-tab-title'),
-                    'GhostMusic',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: onSurface,
-                      fontSize: 30,
-                      height: 1,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: -1.1,
-                    ),
-                  ),
-                ),
-              ],
+          // Solo el fantasmita arriba (sin el nombre en grande).
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: GestureDetector(
+              key: const ValueKey('home-tab-title'),
+              onTap: () => openGhostPersonalizePage(context),
+              child: const GhostAppLogo(size: 38),
             ),
           ),
         ),

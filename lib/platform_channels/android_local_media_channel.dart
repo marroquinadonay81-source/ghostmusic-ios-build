@@ -98,8 +98,18 @@ class DeviceAudioTrackPlatformModel {
       artworkSource: deviceAudioArtworkSourceForUri(uri),
       folderId: folderId,
       folderName: folderName,
+      genre: _meaningfulMetadata(value['genre']),
+      trackNumber: _positiveInt(value['track']),
+      discNumber: _positiveInt(value['disc']),
+      year: _positiveInt(value['year']),
+      albumArtist: _meaningfulMetadata(value['albumArtist']),
     );
   }
+}
+
+int? _positiveInt(Object? value) {
+  final number = value is num ? value.toInt() : int.tryParse('${value ?? ''}');
+  return number != null && number > 0 ? number : null;
 }
 
 DeviceAudioPermissionStatus _permissionStatus(String? value) {

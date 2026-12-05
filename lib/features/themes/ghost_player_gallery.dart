@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../music/presentation/providers/music_providers.dart';
@@ -526,4 +528,173 @@ class _PreviewPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _PreviewPainter old) =>
       old.style != style || old.primary != primary || old.secondary != secondary;
+}
+
+// --------------------------------------------- Cambiar de reproductor ----
+
+/// Se abre al mantener presionado el reproductor: deslizás entre los
+/// reproductores de la app (con su vista previa animada) y tocás el que
+/// querés ver.
+Future<void> openGhostPlayerSwitcher(BuildContext context) {
+  unawaited(HapticFeedback.mediumImpact());
+  return showModalBottomSheet<void>(
+    context: context,
+    useRootNavigator: true,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    barrierColor: Colors.black.withValues(alpha: 0.5),
+    builder: (_) => const _GhostPlayerSwitcherSheet(),
+  );
+}
+
+class _GhostPlayerSwitcherSheet extends ConsumerStatefulWidget {
+  const _GhostPlayerSwitcherSheet();
+
+  @override
+  ConsumerState<_GhostPlayerSwitcherSheet> createState() =>
+      _GhostPlayerSwitcherSheetState();
+}
+
+class _GhostPlayerSwitcherSheetState
+    extends ConsumerState<_GhostPlayerSwitcherSheet>
+    with SingleTickerProviderStateMixin {
+  static const _cardWidth = 138.0;
+  static const _gap = 12.0;
+
+  late final Ticker _ticker;
+  final ValueNotifier<double> _time = ValueNotifier<double>(0);
+  late final ScrollController _scroll;
+  bool _closing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ticker = createTicker((elapsed) {
+      _time.value = elapsed.inMicroseconds / 1e6;
+    })..start();
+    final current =
+        ref.read(settingsControllerProvider).value?.playerStyle ??
+        defaultPlayerStyle;
+    final index = math.max(0, _styles.indexWhere((s) => s.style == current));
+    _scroll = ScrollController(
+      initialScrollOffset: math.max(0, index * (_cardWidth + _gap) - 60),
+    );
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    _time.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pick(PlayerStyle style) async {
+    if (_closing) return;
+    _closing = true;
+    unawaited(HapticFeedback.selectionClick());
+    await ref.read(settingsControllerProvider.notifier).setPlayerStyle(style);
+    await Future<void>.delayed(const Duration(milliseconds: 260));
+    if (mounted) Navigator.of(context).maybePop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final current = ref.watch(
+      settingsControllerProvider.select(
+        (settings) => settings.value?.playerStyle ?? defaultPlayerStyle,
+      ),
+    );
+    final scheme = Theme.of(context).colorScheme;
+    return SafeArea(
+      top: false,
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+        padding: const EdgeInsets.fromLTRB(0, 10, 0, 16),
+        decoration: BoxDecoration(
+          color: const Color(0xF0121218),
+          borderRadius: BorderRadius.circular(28),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 38,
+              height: 4,
+              decoration: BoxDecoration(
+                color: Colors.white24,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              'Elegí tu reproductor',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 20,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Mantené presionado el reproductor cuando querás cambiarlo',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.6),
+                fontSize: 12.5,
+              ),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              height: _cardWidth / 0.62 + 64,
+              child: ListView.separated(
+                controller: _scroll,
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                itemCount: _styles.length,
+                separatorBuilder: (_, _) => const SizedBox(width: _gap),
+                itemBuilder: (context, index) {
+                  final info = _styles[index];
+                  return TweenAnimationBuilder<double>(
+                    tween: Tween<double>(begin: 0, end: 1),
+                    duration: Duration(milliseconds: 380 + index * 70),
+                    curve: const Cubic(0.2, 0, 0, 1),
+                    builder: (context, t, child) => Opacity(
+                      opacity: t,
+                      child: Transform.translate(
+                        offset: Offset(0, (1 - t) * 36),
+                        child: child,
+                      ),
+                    ),
+                    child: SizedBox(
+                      width: _cardWidth,
+                      child: Theme(
+                        data: Theme.of(context).copyWith(
+                          colorScheme: scheme.copyWith(
+                            surface: const Color(0xFF121218),
+                            onSurface: Colors.white,
+                            outlineVariant: Colors.white24,
+                            surfaceContainerHighest: const Color(0xFF26262E),
+                          ),
+                        ),
+                        child: _StyleCard(
+                          info: info,
+                          selected: current == info.style,
+                          time: _time,
+                          primary: scheme.primary,
+                          secondary: scheme.tertiary,
+                          onTap: () => unawaited(_pick(info.style)),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
