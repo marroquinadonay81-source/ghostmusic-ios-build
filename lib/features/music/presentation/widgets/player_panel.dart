@@ -2,6 +2,7 @@ import '../../../sound/ghost_clip_video.dart';
 import '../../../sound/ghost_credits.dart';
 import '../../../sound/ghost_dislikes.dart';
 import '../../../sound/ghost_mix_it.dart';
+import '../../../sound/ghost_video_choice.dart';
 import '../../../sound/ghost_song_tuning.dart';
 import '../../../sound/ghost_qr.dart';
 import '../../../sound/ghost_ios_back.dart';
@@ -6544,6 +6545,15 @@ class _PlayerMenu extends ConsumerWidget {
                   case 'mixit':
                     unawaited(openGhostMixIt(actionContext));
                     return;
+                  case 'video':
+                    unawaited(
+                      showGhostVideoChoiceSheet(
+                        actionContext,
+                        title: snapshot.title ?? '',
+                        artist: snapshot.artist ?? '',
+                      ),
+                    );
+                    return;
                   case 'credits':
                     unawaited(
                       showGhostCredits(
@@ -6847,6 +6857,12 @@ class _PlayerOptionsMenu extends StatelessWidget {
               value: 'mixit',
               icon: Icons.album_rounded,
               label: strings.choose('Mix It (mezcla DJ)', 'Mix It (DJ mix)'),
+            ),
+            action(
+              key: 'player-menu-video',
+              value: 'video',
+              icon: Icons.smart_display_rounded,
+              label: strings.choose('Video de esta canción', 'Video for this song'),
             ),
             action(
               key: 'player-menu-credits',

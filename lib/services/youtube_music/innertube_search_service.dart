@@ -1197,6 +1197,25 @@ class InnerTubeSearchService
     return _loadNextPage(continuation: normalizedContinuation, limit: limit);
   }
 
+  /// GhostMusic: video oficial (OMV) de una canción de YouTube Music, el
+  /// mismo que muestra el botón "Canción / Video". Null si no tiene.
+  Future<String?> officialVideoIdFor(String videoId) async {
+    _ensureActive();
+    final id = _validateVideoId(videoId);
+    var configuration = await _configuration();
+    var response = await _requestNext(configuration, videoId: id);
+    if (_needsFreshConfiguration(response.statusCode)) {
+      configuration = await _freshConfiguration();
+      response = await _requestNext(configuration, videoId: id);
+    }
+    if (response.statusCode != HttpStatus.ok) return null;
+    try {
+      return ghostFindOfficialVideoId(jsonDecode(response.body), id);
+    } on Object {
+      return null;
+    }
+  }
+
   Future<InnerTubeNextPage> _loadNextPage({
     String? videoId,
     String? playlistId,
@@ -5917,4 +5936,83 @@ class InnerTubePlayerParser {
     'MUSIC_VIDEO_TYPE_OMV',
     'MUSIC_VIDEO_TYPE_OFFICIAL_SOURCE_MUSIC',
   };
+}
+
+
+/// GhostMusic: busca en la respuesta de "next" el video oficial ligado a
+/// [videoId]. Si la canción ya es un video oficial, devuelve el mismo.
+String? ghostFindOfficialVideoId(Object? json, String videoId) {
+  String? deepType(Object? node) {
+    if (node is Map) {
+      final value = node['musicVideoType'];
+      if (value is String) return value;
+      for (final child in node.values) {
+        final found = deepType(child);
+        if (found != null) return found;
+      }
+    } else if (node is List) {
+      for (final child in node) {
+        final found = deepType(child);
+        if (found != null) return found;
+      }
+    }
+    return null;
+  }
+
+  String? typeOf(Object? node) {
+    if (node is Map) {
+      // Camino normal: navigationEndpoint → watchEndpoint → … → musicVideoType.
+      final direct = ((((node['navigationEndpoint'] as Map?)?['watchEndpoint'] as Map?)?[
+                      'watchEndpointMusicSupportedConfigs'] as Map?)?['watchEndpointMusicConfig']
+              as Map?)?['musicVideoType'];
+      if (direct is String) return direct;
+      return deepType(node);
+    }
+    return deepType(node);
+  }
+
+  String? result;
+  void walk(Object? node) {
+    if (result != null) return;
+    if (node is Map) {
+      final wrapper = node['playlistPanelVideoWrapperRenderer'];
+      if (wrapper is Map) {
+        final primary = (wrapper['primaryRenderer'] as Map?)?['playlistPanelVideoRenderer'];
+        if (primary is Map && primary['videoId'] == videoId) {
+          if (typeOf(primary) == 'MUSIC_VIDEO_TYPE_OMV') {
+            result = videoId;
+            return;
+          }
+          final counterparts = wrapper['counterpart'];
+          if (counterparts is List) {
+            for (final item in counterparts) {
+              final renderer =
+                  ((item as Map?)?['counterpartRenderer'] as Map?)?['playlistPanelVideoRenderer'];
+              if (renderer is Map &&
+                  renderer['videoId'] is String &&
+                  typeOf(renderer) == 'MUSIC_VIDEO_TYPE_OMV') {
+                result = renderer['videoId'] as String;
+                return;
+              }
+            }
+          }
+        }
+      }
+      final plain = node['playlistPanelVideoRenderer'];
+      if (plain is Map && plain['videoId'] == videoId && typeOf(plain) == 'MUSIC_VIDEO_TYPE_OMV') {
+        result = videoId;
+        return;
+      }
+      for (final child in node.values) {
+        walk(child);
+      }
+    } else if (node is List) {
+      for (final child in node) {
+        walk(child);
+      }
+    }
+  }
+
+  walk(json);
+  return result;
 }

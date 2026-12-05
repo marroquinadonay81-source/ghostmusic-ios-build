@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../../features/sound/ghost_video_choice.dart';
 import '../visual_track_identity.dart';
 import '../youtube_music/innertube_models.dart';
 import 'clip_debug_log.dart';
@@ -72,6 +73,13 @@ class YouTubeClipCanvasResolver {
     return (video.uri, video.headers);
   }
 
+  /// Olvida el video de una canción (cuando se elige otro).
+  void forget(String title, String artist) {
+    bool same(SpotifyCanvasTrack t) => t.title == title && t.artist == artist;
+    _cache.removeWhere((t, _) => same(t));
+    _picked.removeWhere((t, _) => same(t));
+  }
+
   static bool isClip(Uri? uri) =>
       uri != null && uri.fragment.startsWith(fragmentPrefix);
 
@@ -127,6 +135,33 @@ class YouTubeClipCanvasResolver {
     final search = _search;
     clipLog('Buscar clip: ${track.artist} - ${track.title} (search=${search.runtimeType})');
     if (search is! YouTubeMusicCatalogSearch) return null;
+    // Lo que eligió el usuario para esta canción.
+    final choices = GhostVideoChoices.instance;
+    await choices.load();
+    final choice = choices.choiceFor(track.title, track.artist);
+    if (choice == ghostNoVideo) {
+      clipLog('Sin video (elegido)');
+      return null;
+    }
+    if (choice != null) {
+      clipLog('Video elegido por el usuario: $choice');
+      return _clipFor(track, choice, track.duration);
+    }
+    // El video oficial que YouTube Music liga a la canción (botón
+    // "Canción / Video"): es el correcto sin adivinar.
+    final trackId = choices.trackIdFor(track.title, track.artist);
+    if (trackId != null && search is InnerTubeSearchService) {
+      try {
+        final official = await search.officialVideoIdFor(trackId);
+        if (official != null) {
+          clipLog('Video oficial de YouTube Music: $official');
+          return _clipFor(track, official, track.duration);
+        }
+      } on Object catch (error) {
+        clipLog('Video oficial: $error');
+      }
+    }
+
     final title = cleanVisualTrackTitle(track.title);
     final artist = primaryVisualArtist(track.artist);
     if (title.isEmpty || artist.isEmpty) return null;
@@ -156,13 +191,20 @@ class YouTubeClipCanvasResolver {
       return null;
     }
     clipLog('Video elegido ${video.videoId} ${video.title}');
+    return _clipFor(track, video.videoId, video.duration ?? track.duration);
+  }
 
+  /// Arma el fragmento de ~10 s de un video.
+  Future<Uri?> _clipFor(
+    SpotifyCanvasTrack track,
+    String videoId,
+    Duration length,
+  ) async {
     final resolved = await _playback.resolve(
-      video.videoId,
+      videoId,
       requireMuxedVideo: true,
     );
 
-    final length = video.duration ?? track.duration;
     // Un pedazo de la parte central del video (no el inicio, que suele ser
     // una intro o pantalla negra).
     var start = Duration(
@@ -177,7 +219,7 @@ class YouTubeClipCanvasResolver {
           ? const Duration(seconds: 8)
           : Duration.zero;
     }
-    _picked[track] = (video.videoId, start);
+    _picked[track] = (videoId, start);
     if (_picked.length > 60) _picked.remove(_picked.keys.first);
     final uri = resolved.uri.replace(
       fragment:

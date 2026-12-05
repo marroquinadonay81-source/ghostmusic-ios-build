@@ -24,6 +24,30 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.48',
+    date: '5 dic 2026',
+    improvements: <String>[
+      'Sincronía del video por canción: si el video oficial trae una intro, '
+          'lo adelantás o atrasás (Video de esta canción → Sincronía).',
+      'El video completo ahora sigue a la canción suave: si se desfasa un '
+          'poquito se acelera o frena sin saltos, y también sigue la velocidad '
+          'de la canción en el celular.',
+    ],
+    fixes: <String>[],
+  ),
+  GhostRelease(
+    version: '1.6.47',
+    date: '5 dic 2026',
+    improvements: <String>[
+      'Video de esta canción: menú ⋯ del reproductor. Elegí Automático, Sin '
+          'video o cualquier video de la lista; queda guardado para esa canción.',
+    ],
+    fixes: <String>[
+      'Videos equivocados: ahora sale el video oficial que YouTube Music liga '
+          'a cada canción (el del botón Canción / Video), sin adivinar.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.46',
     date: '5 dic 2026',
     improvements: <String>[

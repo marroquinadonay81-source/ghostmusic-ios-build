@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'ghost_audio_lab.dart';
 import 'ghost_ios_audio.dart';
+import 'ghost_video_choice.dart';
 import 'ghost_offline.dart' show GhostProxy;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -133,6 +135,65 @@ class _GhostClipVideoState extends State<GhostClipVideo>
     }
   }
 
+  /// Ajuste de sincronía guardado para la canción que suena (ms).
+  int _songOffsetMs() {
+    try {
+      final container = ProviderScope.containerOf(context, listen: false);
+      final snap = container.read(playerControllerProvider).value;
+      if (snap == null) return 0;
+      return GhostVideoChoices.instance.offsetFor(snap.title ?? '', snap.artist ?? '');
+    } on Object {
+      return 0;
+    }
+  }
+
+  /// Velocidad de la canción (el video la sigue).
+  double get _songRate => Platform.isAndroid
+      ? GhostAudioLab.instance.effectiveSpeed
+      : GhostSoundSettings.instance.effectiveRate;
+
+  double _videoRate = 1;
+
+  Future<void> _setVideoRate(double rate) async {
+    if ((rate - _videoRate).abs() < 0.004) return;
+    _videoRate = rate;
+    try {
+      final mpv = _mpv;
+      if (mpv != null) {
+        await mpv.setRate(rate);
+        return;
+      }
+      final exo = _exo;
+      if (exo != null && exo.value.isInitialized) {
+        await exo.setPlaybackSpeed(rate);
+      }
+    } on Object {
+      // Algunos videos no aceptan cambiar la velocidad.
+    }
+  }
+
+  // Reloj de la canción: la posición que publica el reproductor llega a
+  // saltos; entre saltos se calcula con el tiempo que pasó.
+  Duration? _lastSongPos;
+  DateTime _lastSongAt = DateTime.now();
+
+  Duration? _songNow() {
+    final pos = _songPosition();
+    if (pos == null) return null;
+    final now = DateTime.now();
+    if (pos != _lastSongPos) {
+      _lastSongPos = pos;
+      _lastSongAt = now;
+      return pos;
+    }
+    if (!widget.isPlaying) return pos;
+    var extra = now.difference(_lastSongAt);
+    if (extra > const Duration(milliseconds: 1500)) {
+      extra = const Duration(milliseconds: 1500);
+    }
+    return pos + extra * _songRate;
+  }
+
   Future<void> _close() async {
     _setShowing(false);
     _stallTimer?.cancel();
@@ -175,7 +236,11 @@ class _GhostClipVideoState extends State<GhostClipVideo>
         YouTubeClipCanvasResolver.headersByUrl[source.toString()] ??
         const <String, String>{};
     final videoMode = widget.mode == GhostClipMode.video;
-    final startAt = videoMode ? (_songPosition() ?? Duration.zero) : _start;
+    var startAt = videoMode
+        ? (_songPosition() ?? Duration.zero) + Duration(milliseconds: _songOffsetMs())
+        : _start;
+    if (startAt < Duration.zero) startAt = Duration.zero;
+    _videoRate = 1;
     try {
       if (_useMpv) {
         await _openMpv(generation, source, headers, startAt, videoMode);
@@ -184,26 +249,44 @@ class _GhostClipVideoState extends State<GhostClipVideo>
       }
       if (!mounted || generation != _generation) return;
       if (videoMode) {
-        // Mantiene el video junto a la canción (corrige si se desfasa).
-        var lastSync = DateTime.fromMillisecondsSinceEpoch(0);
-        _syncTimer = Timer.periodic(const Duration(seconds: 3), (_) {
-          final song = _songPosition();
+        // Mantiene el video junto a la canción. Desfases chicos se corrigen
+        // acelerando o frenando un poquito el video (sin saltos); solo si se
+        // va muy lejos se salta al punto correcto.
+        var lastSeek = DateTime.fromMillisecondsSinceEpoch(0);
+        _syncTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+          if (!_ready || _seeking) return;
+          final song = _songNow();
           final position = _position;
           if (song == null || position == null) return;
-          // En el iPhone cada salto por internet tarda; si se corrige muy
-          // seguido el video nunca termina de cargar. Ahí se tolera más
-          // desfase y se espera entre correcciones.
-          final ios = Platform.isIOS;
-          final limit = ios ? 2500 : 800;
-          if (ios && !_ready) return;
-          if (ios &&
-              DateTime.now().difference(lastSync) <
-                  const Duration(seconds: 12)) {
+          final base = _songRate;
+          if (!widget.isPlaying || !_active) {
+            unawaited(_setVideoRate(base));
             return;
           }
-          if ((position - song).inMilliseconds.abs() > limit) {
-            lastSync = DateTime.now();
-            unawaited(_seek(song));
+          final target = song + Duration(milliseconds: _songOffsetMs());
+          final drift = (position - target).inMilliseconds; // + = video adelantado
+          // En el iPhone cada salto por internet tarda; ahí se salta menos.
+          final ios = Platform.isIOS;
+          final seekLimit = ios ? 2500 : 1500;
+          final cooldown = Duration(seconds: ios ? 10 : 3);
+          if (drift.abs() > seekLimit) {
+            if (DateTime.now().difference(lastSeek) < cooldown) return;
+            lastSeek = DateTime.now();
+            _seeking = true;
+            final lead = Duration(milliseconds: ios ? 350 : 120);
+            unawaited(
+              _seek(target + lead).whenComplete(() {
+                _seeking = false;
+                unawaited(_setVideoRate(base));
+              }),
+            );
+            return;
+          }
+          if (drift.abs() > 90) {
+            final nudge = (1 - drift / 4000).clamp(0.92, 1.08);
+            unawaited(_setVideoRate(base * nudge));
+          } else {
+            unawaited(_setVideoRate(base));
           }
         });
       }
