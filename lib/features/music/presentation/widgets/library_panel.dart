@@ -1207,11 +1207,53 @@ class _LibraryRootView extends StatelessWidget {
       scrollKey: const ValueKey('library-root-scroll'),
       scrollCacheExtent: const ScrollCacheExtent.pixels(800),
       slivers: [
+        // Tus playlists van arriba de todo.
+        SliverToBoxAdapter(
+          child: Padding(
+            key: _libraryPlaylistsKey,
+            padding: const EdgeInsets.fromLTRB(
+              16,
+              appTabFirstSectionTopGap,
+              16,
+              0,
+            ),
+            child: Row(
+              children: [
+                Expanded(child: _SectionTitle(strings.choose('Tus playlists', 'Your playlists'))),
+                FilledButton.tonalIcon(
+                  key: const ValueKey('library-create-playlist-button'),
+                  style: FilledButton.styleFrom(
+                    shape: const StadiumBorder(),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: onCreatePlaylist,
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: Text(strings.choose('Nueva', 'New')),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SliverToBoxAdapter(child: SizedBox(height: 10)),
+        playlists.when(
+          data: (items) => _PlaylistList(
+            artworkRotationSeed: artworkRotationSeed,
+            playlists: items,
+            libraryTracks: localTracks,
+            catalogPlaylists: catalogsById,
+            strings: strings,
+            onOpenPlaylist: onOpenPlaylist,
+          ),
+          loading: () => const SliverToBoxAdapter(child: _LoadingRow()),
+          error: (error, _) =>
+              SliverToBoxAdapter(child: _ErrorRow(error: error)),
+        ),
+        const SliverToBoxAdapter(child: SizedBox(height: 26)),
         // Diseño nuevo: tarjetas de Canciones, Playlists, Álbumes y Artistas,
         // Me gusta, Agregadas recientemente y tus géneros.
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.only(top: appTabFirstSectionTopGap),
+            padding: EdgeInsets.zero,
             child: GhostRise(
               id: 'library-showcase',
               child: Builder(
@@ -1288,41 +1330,6 @@ class _LibraryRootView extends StatelessWidget {
         // Blend con un amigo y escanear códigos QR de GhostMusic.
         const SliverToBoxAdapter(child: _LibraryQuickActions()),
         const SliverToBoxAdapter(child: SizedBox(height: 28)),
-        SliverToBoxAdapter(
-          child: Padding(
-            key: _libraryPlaylistsKey,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              children: [
-                Expanded(child: _SectionTitle(strings.choose('Tus playlists', 'Your playlists'))),
-                FilledButton.tonalIcon(
-                  key: const ValueKey('library-create-playlist-button'),
-                  style: FilledButton.styleFrom(
-                    shape: const StadiumBorder(),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  onPressed: onCreatePlaylist,
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: Text(strings.choose('Nueva', 'New')),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SliverToBoxAdapter(child: SizedBox(height: 10)),
-        playlists.when(
-          data: (items) => _PlaylistList(
-            artworkRotationSeed: artworkRotationSeed,
-            playlists: items,
-            libraryTracks: localTracks,
-            catalogPlaylists: catalogsById,
-            strings: strings,
-            onOpenPlaylist: onOpenPlaylist,
-          ),
-          loading: () => const SliverToBoxAdapter(child: _LoadingRow()),
-          error: (error, _) =>
-              SliverToBoxAdapter(child: _ErrorRow(error: error)),
-        ),
         if (followedArtists.isNotEmpty) ...[
           const SliverToBoxAdapter(child: SizedBox(height: 28)),
           SliverToBoxAdapter(

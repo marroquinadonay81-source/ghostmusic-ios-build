@@ -84,10 +84,7 @@ class _BitHomeHeader extends StatelessWidget {
                 : const Icon(Icons.refresh_rounded, size: 24),
           ),
         ),
-        SizedBox.square(
-          dimension: 44,
-          child: YouTubeMusicAccountButton(strings: strings),
-        ),
+        // El botón de la cuenta se quitó del inicio (está en Ajustes).
       ],
     );
   }

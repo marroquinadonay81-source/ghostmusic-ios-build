@@ -24,6 +24,30 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.64',
+    date: '5 dic 2026',
+    improvements: <String>[
+      'Biblioteca: tus playlists ahora van arriba de todo; las tarjetas de '
+          'Canciones, Álbumes, Artistas y lo demás quedan debajo.',
+    ],
+    fixes: <String>[],
+  ),
+  GhostRelease(
+    version: '1.6.63',
+    date: '5 dic 2026',
+    improvements: <String>[
+      'Inicio más limpio: se quitó la barra gris de arriba y el botón de la '
+          'cuenta (está en Ajustes). El fantasmita y el Recap quedan encima '
+          'de la portada grande y se van al bajar.',
+    ],
+    fixes: <String>[
+      'Se quitó el banner grande de "Tu Resumen": ya está el botón Recap '
+          'arriba.',
+      'Android: la app no compilaba por un dato del lector de audio que la '
+          'versión instalada no trae.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.62',
     date: '5 dic 2026',
     improvements: <String>[

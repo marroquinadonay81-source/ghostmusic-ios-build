@@ -4437,6 +4437,8 @@ class _HomeView extends ConsumerWidget {
 
     final frame = ScrolledUnderTabFrame(
       surfaceKey: const ValueKey('home-tab-header-surface'),
+      // Sin barra fija arriba: el fantasmita y el Recap van encima de la
+      // portada grande y se van con el scroll (solo el look Spotify la usa).
       header: spotifyLook
           ? _SpotifyHomeHeader(
               refreshing: recommendationsState.isLoading,
@@ -4444,13 +4446,7 @@ class _HomeView extends ConsumerWidget {
                 ref.read(homeRecommendationsProvider.notifier).refresh(),
               ),
             )
-          : _BitHomeHeader(
-              strings: strings,
-              refreshing: recommendationsState.isLoading,
-              onRefresh: () => unawaited(
-                ref.read(homeRecommendationsProvider.notifier).refresh(),
-              ),
-            ),
+          : null,
       // A compact viewport only needs a few shelves ahead. Retaining almost
       // another full screen of offstage artwork multiplies image/row work
       // while music is playing and the user scrolls through recommendations.
@@ -4459,9 +4455,28 @@ class _HomeView extends ConsumerWidget {
           : const ScrollCacheExtent.pixels(900),
       slivers: [
         // Tu Resumen (solo del 25 de nov al 31 de dic y con música suficiente).
+        if (!spotifyLook)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: appTabTitleHorizontalPadding,
+                vertical: appTabTitleVerticalPadding,
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: _BitHomeHeader(
+                  strings: strings,
+                  refreshing: recommendationsState.isLoading,
+                  onRefresh: () => unawaited(
+                    ref.read(homeRecommendationsProvider.notifier).refresh(),
+                  ),
+                ),
+              ),
+            ),
+          ),
         if (showSignInHint)
           const SliverToBoxAdapter(child: GhostSignInHint()),
-        const SliverToBoxAdapter(child: GhostRecapHomeEntry()),
+        // "Tu Resumen" en grande se quitó: ya está el botón Recap arriba.
         // (La barra HiFi / Opus ahora vive en Ajustes; Inicio queda limpio.)
         // Arriba: carátulas grandes de lo escuchado recientemente, con la
         // calidad de audio de cada una.

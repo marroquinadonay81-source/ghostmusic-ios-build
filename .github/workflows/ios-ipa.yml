@@ -89,7 +89,13 @@ jobs:
               s = s.sub(/flutter_additional_ios_build_settings\(target\)\n/) { |m| m + hook } unless s.include?("CODE_SIGNING_ALLOWED")
               File.write(p, s)'
             cat ios/Podfile
-            (cd ios && pod install --repo-update) || true
+            # GitHub a veces rechaza la descarga de un pod (ej. OrderedSet):
+            # se reintenta hasta 4 veces antes de seguir.
+            for i in 1 2 3 4; do
+              (cd ios && pod install --repo-update) && break
+              echo "pod install falló (intento $i), reintentando en 20 s..."
+              sleep 20
+            done
           fi
 
       - name: Compilar (sin firmar)

@@ -224,7 +224,9 @@ _DesktopAudioMetadata _readDesktopAudioMetadata(File file) {
       trackNumber: (metadata.trackNumber ?? 0) > 0 ? metadata.trackNumber : null,
       discNumber: (metadata.discNumber ?? 0) > 0 ? metadata.discNumber : null,
       year: (metadata.year?.year ?? 0) > 0 ? metadata.year!.year : null,
-      albumArtist: _meaningfulMetadata(metadata.albumArtist),
+      // El "artista del álbum" no existe en audio_metadata_reader 1.7.1
+      // (la versión fijada en la PC); se deja vacío y se usa el artista.
+      albumArtist: null,
     );
   } catch (_) {
     // Unsupported or malformed files remain playable and keep the filename
