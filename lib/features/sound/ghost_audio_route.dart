@@ -6,6 +6,8 @@ import 'dart:io';
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'ghost_sound.dart';
 
@@ -79,6 +81,70 @@ class GhostAudioRouteMonitor extends ChangeNotifier {
     if (Platform.isIOS || Platform.isAndroid) {
       unawaited(_startMobile());
     }
+    if (Platform.isAndroid) {
+      _btChannel.setMethodCallHandler((call) async {
+        if (call.method == 'changed' && _current.isBluetooth) {
+          unawaited(_refreshBtCodec());
+        }
+        return null;
+      });
+    }
+  }
+
+  // ---- Android: códec Bluetooth real (LDAC, aptX, AAC, SBC…) -------------
+  static const _btChannel = MethodChannel('ghost_music/bt_codec');
+  GhostAudioRouteInfo? _btBase;
+  bool _btAsked = false;
+
+  Future<void> _refreshBtCodec() async {
+    final base = _btBase;
+    if (base == null || !_current.isBluetooth) return;
+    try {
+      var info = await _btChannel.invokeMapMethod<String, Object?>('codec');
+      if (info != null && info['permission'] == false) {
+        // Se pide una sola vez el permiso de "Dispositivos cercanos".
+        if (!_btAsked) {
+          _btAsked = true;
+          final prefs = await SharedPreferences.getInstance();
+          if (prefs.getBool('ghost_bt_codec_asked') != true) {
+            await prefs.setBool('ghost_bt_codec_asked', true);
+            await _btChannel.invokeMethod<void>('requestPermission');
+            // Cuando contestes el permiso, se vuelve a leer el códec.
+            for (final wait in const [5, 12, 25]) {
+              unawaited(
+                Future<void>.delayed(Duration(seconds: wait), _refreshBtCodec),
+              );
+            }
+          }
+        }
+        return;
+      }
+      if (info == null || info['codec'] == null) return;
+      final codec = info['codec'] as String;
+      final rate = (info['rate'] as num?)?.toInt() ?? 0;
+      final bits = (info['bits'] as num?)?.toInt() ?? 0;
+      final quality = info['quality'] as String?;
+      final parts = <String>[
+        quality == null ? codec : '$codec $quality',
+        if (rate > 0)
+          '${(rate / 1000).toStringAsFixed(rate % 1000 == 0 ? 0 : 1)} kHz'
+              '${bits > 0 ? '/$bits-bit' : ''}',
+      ];
+      if (!identical(_btBase, base) || !_current.isBluetooth) return;
+      _set(
+        GhostAudioRouteInfo(
+          isExternal: true,
+          isBluetooth: true,
+          kindLabel: base.kindLabel,
+          deviceName: base.deviceName,
+          deliveryNote: parts.join(' · '),
+          icon: base.icon,
+          accent: codec == 'LDAC' || codec.startsWith('aptX')
+              ? const Color(0xFFB794F6)
+              : base.accent,
+        ),
+      );
+    } catch (_) {}
   }
 
   bool _lookingUpName = false;
@@ -210,17 +276,20 @@ class GhostAudioRouteMonitor extends ChangeNotifier {
       AudioDeviceType.bluetoothSco,
     });
     if (bt != null) {
-      _set(
-        GhostAudioRouteInfo(
-          isExternal: true,
-          isBluetooth: true,
-          kindLabel: 'Bluetooth',
-          deviceName: bt.name,
-          deliveryNote: Platform.isIOS ? 'AAC' : 'BT',
-          icon: Icons.bluetooth_audio_rounded,
-          accent: const Color(0xFF7DD3FC),
-        ),
+      final base = GhostAudioRouteInfo(
+        isExternal: true,
+        isBluetooth: true,
+        kindLabel: 'Bluetooth',
+        deviceName: bt.name,
+        // Android: se cambia por el códec real apenas se sabe.
+        deliveryNote: Platform.isIOS ? 'AAC' : '',
+        icon: Icons.bluetooth_audio_rounded,
+        accent: const Color(0xFF7DD3FC),
       );
+      final sameDevice = _btBase?.deviceName == base.deviceName && _current.isBluetooth;
+      _btBase = base;
+      if (!sameDevice) _set(base);
+      if (Platform.isAndroid) unawaited(_refreshBtCodec());
       return;
     }
 

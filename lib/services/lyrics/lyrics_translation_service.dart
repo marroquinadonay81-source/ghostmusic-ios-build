@@ -174,7 +174,8 @@ class LyricsTranslationService {
     _active.add(request);
     unawaited(() async {
       try {
-        if (_disposed || !{'es', 'en'}.contains(targetLanguage)) {
+        // GhostMusic: cualquier idioma que entienda el traductor.
+        if (_disposed || targetLanguage.trim().isEmpty) {
           throw const LyricsTranslationException();
         }
         final view = await Future.any([
@@ -246,7 +247,7 @@ class LyricsTranslationService {
     if (sourceLanguage is! String || sourceLanguage.isEmpty) {
       throw const LyricsTranslationException();
     }
-    if (sourceLanguage.split('-').first == targetLanguage) {
+    if (sourceLanguage.split('-').first == targetLanguage.split('-').first) {
       return TranslatedLyricsView(
         syncedLines: List.unmodifiable(sourceLines),
         plainLyrics: null,

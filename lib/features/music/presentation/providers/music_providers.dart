@@ -93,6 +93,8 @@ import '../../domain/entities/catalog_track.dart';
 import '../../domain/entities/playlist_entry.dart';
 import '../../domain/entities/local_track.dart';
 import '../../domain/entities/lyrics.dart';
+import '../../../sound/ghost_lyrics_sync.dart';
+import '../../../sound/ghost_lyrics_translate.dart';
 import '../../../sound/ghost_offline.dart';
 import '../../domain/entities/lyrics_provider.dart';
 import '../../domain/entities/playlist.dart';
@@ -563,6 +565,12 @@ final currentLyricsTranslationProvider =
         ),
       );
       if (!mode.enabled) return null;
+      // GhostMusic: idioma elegido para traducir (o el de la app).
+      final target = GhostTranslateTarget.instance;
+      void onTarget() => ref.invalidateSelf();
+      target.addListener(onTarget);
+      ref.onDispose(() => target.removeListener(onTarget));
+      unawaited(target.load());
       ref.watch(currentLyricsLookupProvider);
       final lyrics = ref.watch(currentLyricsDocumentProvider);
       if (lyrics == null || lyrics.instrumental || !lyrics.hasContent) {
@@ -570,7 +578,10 @@ final currentLyricsTranslationProvider =
       }
       final request = ref
           .watch(lyricsTranslationServiceProvider)
-          .translateDocument(lyrics, targetLanguage: mode.language.code);
+          .translateDocument(
+            lyrics,
+            targetLanguage: target.resolve(mode.language.code),
+          );
       ref.onDispose(request.cancel);
       return request.result;
     }, retry: (_, _) => null);
@@ -609,10 +620,15 @@ final lyricsProvider = FutureProvider.autoDispose
       final service = ref.watch(lyricsServiceProvider);
       // GhostMusic: las letras se guardan en el teléfono para verlas sin
       // internet (canciones descargadas).
-      return ghostFindLyricsWithOffline(
+      final document = await ghostFindLyricsWithOffline(
         lookup,
         () => service.findLyrics(lookup),
       );
+      if (document == null) return null;
+      // GhostMusic: tiempos tuyos (Sincronizar tocando) o sincronía
+      // automática para las letras que vienen sin tiempos.
+      await GhostLyricsSync.instance.load();
+      return GhostLyricsSync.instance.apply(document, lookup);
     }, retry: (_, _) => null);
 
 final similarLyricsProvider = FutureProvider.autoDispose

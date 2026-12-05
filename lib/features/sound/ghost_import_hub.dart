@@ -1,5 +1,6 @@
 // Importar playlists a GhostMusic desde otros lugares: Spotify (con cuenta o
-// enlace), Deezer, Apple Music, una lista pegada como texto o un CSV.
+// enlace), YouTube / YouTube Music, Deezer, Apple Music, SoundCloud, una lista
+// pegada como texto o un CSV. "Cualquier enlace" reconoce solo de dónde es.
 // Cada canción se busca en YouTube Music y se crea la playlist en tu
 // Biblioteca. Código propio de GhostMusic.
 
@@ -12,7 +13,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../services/visual_track_identity.dart';
-import '../../services/youtube_music/innertube_models.dart';
+import '../../services/youtube_music/innertube_search_service.dart';
 import '../music/domain/entities/track_info.dart';
 import '../music/presentation/providers/music_providers.dart';
 import 'ghost_spotify.dart';
@@ -21,9 +22,12 @@ typedef GhostImportTrack = ({String title, String artist, Duration duration});
 typedef GhostImportPlaylist = ({String name, List<GhostImportTrack> tracks});
 
 enum GhostImportSource {
+  any('Cualquier enlace', 'Pegá un enlace y GhostMusic reconoce de qué app es', Icons.link_rounded, Color(0xFFFFB547)),
   spotify('Spotify', 'Con tu cuenta o pegando el enlace', Icons.circle, Color(0xFF1ED760)),
   deezer('Deezer', 'Enlace de playlist o álbum público', Icons.graphic_eq_rounded, Color(0xFFA238FF)),
   apple('Apple Music', 'Enlace de playlist pública (beta)', Icons.apple, Color(0xFFFA2D48)),
+  youtube('YouTube / YT Music', 'Enlace de playlist o álbum', Icons.smart_display_rounded, Color(0xFFFF0033)),
+  soundcloud('SoundCloud', 'Enlace de playlist, álbum o set público', Icons.cloud_rounded, Color(0xFFFF5500)),
   text('Lista de texto', 'Pegá "Artista - Canción", una por línea', Icons.notes_rounded, Color(0xFF7FB2FF));
 
   const GhostImportSource(this.label, this.subtitle, this.icon, this.color);
@@ -419,9 +423,36 @@ class _LinkImporterState extends ConsumerState<_LinkImporter> {
       _progress = null;
     });
     try {
-      final playlist = switch (widget.source) {
+      final source = widget.source == GhostImportSource.any
+          ? ghostDetectImportSource(_controller.text)
+          : widget.source;
+      if (source == null) {
+        throw const FormatException(
+          'No reconozco ese enlace. Sirven de Spotify, YouTube, Apple Music, Deezer y SoundCloud.',
+        );
+      }
+      if (source == GhostImportSource.youtube) {
+        // Ya son canciones de YouTube: se guardan directo, sin buscar.
+        final yt = await ghostImportYouTubeLink(
+          ref,
+          _controller.text,
+          onStatus: (text) {
+            if (mounted) setState(() => _status = text);
+          },
+        );
+        if (!mounted) return;
+        setState(() {
+          _working = false;
+          _progress = 1;
+          _status = 'Listo: "${yt.name}" con ${yt.found} canciones.';
+        });
+        return;
+      }
+      final GhostImportPlaylist playlist = switch (source) {
+        GhostImportSource.spotify => await readSpotifyLink(_controller.text),
         GhostImportSource.deezer => await readDeezerLink(_controller.text),
         GhostImportSource.apple => await readAppleMusicLink(_controller.text),
+        GhostImportSource.soundcloud => await readSoundCloudLink(_controller.text),
         _ => parseTextPlaylist(_controller.text, _name.text),
       };
       final result = await ghostImportPlaylist(
@@ -468,7 +499,7 @@ class _LinkImporterState extends ConsumerState<_LinkImporter> {
                 Icon(source.icon, color: source.color),
                 const SizedBox(width: 10),
                 Text(
-                  'Importar de ${source.label}',
+                  source == GhostImportSource.any ? 'Importar un enlace' : 'Importar de ${source.label}',
                   style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800),
                 ),
               ],
@@ -477,6 +508,8 @@ class _LinkImporterState extends ConsumerState<_LinkImporter> {
             Text(
               _isText
                   ? 'Una canción por línea, por ejemplo: Bad Bunny - Tití Me Preguntó'
+                  : source == GhostImportSource.any
+                  ? 'Abrí la playlist en cualquier app → Compartir → Copiar enlace, y pegalo aquí.'
                   : 'Abrí la playlist en ${source.label} → Compartir → Copiar enlace, y pegalo aquí.',
               style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 13),
             ),
@@ -501,8 +534,11 @@ class _LinkImporterState extends ConsumerState<_LinkImporter> {
               style: const TextStyle(color: Colors.white),
               decoration: InputDecoration(
                 hintText: switch (source) {
+                  GhostImportSource.any => 'https://…',
                   GhostImportSource.deezer => 'https://www.deezer.com/playlist/…',
                   GhostImportSource.apple => 'https://music.apple.com/…/playlist/…',
+                  GhostImportSource.youtube => 'https://music.youtube.com/playlist?list=…',
+                  GhostImportSource.soundcloud => 'https://soundcloud.com/…/sets/…',
                   _ => 'Artista - Canción',
                 },
                 border: const OutlineInputBorder(),
@@ -752,4 +788,180 @@ Future<({int found, int missing})> ghostImportPlaylist(
     await playlists.addRemoteTracksToPlaylist(created.id, found);
   }
   return (found: found.length, missing: missing);
+}
+
+
+// ---------------------------------------------------------------------------
+// Cualquier enlace, YouTube y SoundCloud
+// ---------------------------------------------------------------------------
+
+/// De qué app es un enlace (null = no se reconoce).
+GhostImportSource? ghostDetectImportSource(String link) {
+  final l = link.trim().toLowerCase();
+  if (l.isEmpty) return null;
+  if (l.contains('spotify.com') || l.startsWith('spotify:') || l.contains('spotify.link')) {
+    return GhostImportSource.spotify;
+  }
+  if (l.contains('youtube.com') || l.contains('youtu.be')) return GhostImportSource.youtube;
+  if (l.contains('music.apple.com')) return GhostImportSource.apple;
+  if (l.contains('deezer.com') || l.contains('deezer.page.link')) return GhostImportSource.deezer;
+  if (l.contains('soundcloud.com')) return GhostImportSource.soundcloud;
+  return null;
+}
+
+/// Playlist o álbum de YouTube / YouTube Music (hasta 100 canciones).
+Future<({String name, int found})> ghostImportYouTubeLink(
+  WidgetRef ref,
+  String link, {
+  void Function(String status)? onStatus,
+}) async {
+  final text = link.trim();
+  final search = ref.read(youtubeMusicSearchProvider);
+  String name;
+  List<InnerTubeSong> songs;
+  final album = RegExp(r'(MPREb[A-Za-z0-9_-]+)').firstMatch(text)?.group(1);
+  final list = RegExp(r'[?&]list=([A-Za-z0-9_-]+)').firstMatch(text)?.group(1) ??
+      RegExp(r'browse/VL([A-Za-z0-9_-]+)').firstMatch(text)?.group(1);
+  onStatus?.call('Leyendo la lista de YouTube…');
+  if (album != null && search is YouTubeMusicAlbumLookup) {
+    songs = await (search as YouTubeMusicAlbumLookup).getAlbumSongs(album);
+    name = songs.isNotEmpty && (songs.first.album ?? '').isNotEmpty ? songs.first.album! : 'Álbum de YouTube';
+  } else if (list != null && search is YouTubeMusicCollectionDetailLookup) {
+    if (list.startsWith('RD')) {
+      throw const FormatException('Los "mix" automáticos de YouTube no se pueden importar; usá una playlist.');
+    }
+    final detail = await (search as YouTubeMusicCollectionDetailLookup).getCollectionDetail('VL$list');
+    songs = detail.songs;
+    name = (detail.title ?? '').trim().isEmpty ? 'Playlist de YouTube' : detail.title!.trim();
+  } else {
+    throw const FormatException('Ese enlace de YouTube no es de una playlist ni de un álbum.');
+  }
+  if (songs.isEmpty) throw const FormatException('La lista está vacía o es privada.');
+  onStatus?.call('Guardando ${songs.length} canciones…');
+  final tracks = [
+    for (final song in songs)
+      TrackInfo(
+        id: song.videoId,
+        title: song.title,
+        artist: song.artist,
+        url: 'https://music.youtube.com/watch?v=${song.videoId}',
+        thumbnailUrl: song.thumbnailUrl,
+        catalogThumbnailUrl: song.thumbnailUrl,
+        duration: song.duration,
+        album: song.album,
+        albumBrowseId: song.albumBrowseId,
+        artists: song.artists,
+        artistBrowseIds: song.artistBrowseIds,
+        metadataSource: TrackMetadataSource.youtubeMusic,
+      ),
+  ];
+  final playlists = ref.read(playlistsControllerProvider.notifier);
+  final created = await playlists.create(name);
+  if (created != null) {
+    await playlists.addRemoteTracksToPlaylist(created.id, tracks);
+  }
+  return (name: name, found: tracks.length);
+}
+
+String? _soundCloudClientId;
+
+/// SoundCloud no tiene llave pública: se toma la que usa su propia página.
+Future<String> _soundCloudClient() async {
+  final cached = _soundCloudClientId;
+  if (cached != null) return cached;
+  final html = await _httpGet('https://soundcloud.com/');
+  final scripts = RegExp(r'src="(https://a-v2\.sndcdn\.com/assets/[^"]+\.js)"')
+      .allMatches(html)
+      .map((m) => m.group(1)!)
+      .toList()
+      .reversed;
+  for (final url in scripts) {
+    try {
+      final js = await _httpGet(url);
+      final m = RegExp(r'client_id\s*[:=]\s*"([A-Za-z0-9]{20,40})"').firstMatch(js);
+      if (m != null) return _soundCloudClientId = m.group(1)!;
+    } on Object {
+      continue;
+    }
+  }
+  throw const FormatException('SoundCloud no respondió. Probá otra vez en un rato.');
+}
+
+/// Playlist, álbum o set público de SoundCloud.
+Future<GhostImportPlaylist> readSoundCloudLink(String link) async {
+  var url = link.trim();
+  final found = RegExp(r'https?://[^\s]*soundcloud\.com/[^\s]+').firstMatch(url);
+  if (found == null) throw const FormatException('Ese no parece un enlace de SoundCloud');
+  url = found.group(0)!;
+  if (url.contains('on.soundcloud.com')) {
+    // Enlace corto: la página trae el enlace largo.
+    final html = await _httpGet(url);
+    final canonical = RegExp(r'<link rel="canonical" href="([^"]+)"').firstMatch(html)?.group(1);
+    if (canonical != null) url = canonical;
+  }
+  final id = await _soundCloudClient();
+  final data = jsonDecode(
+    await _httpGet(
+      'https://api-v2.soundcloud.com/resolve?url=${Uri.encodeComponent(url)}&client_id=$id',
+    ),
+  ) as Map<String, dynamic>;
+  final kind = data['kind'];
+  final raw = kind == 'track'
+      ? [data]
+      : [for (final t in (data['tracks'] as List? ?? const [])) t as Map<String, dynamic>];
+  if (raw.isEmpty) throw const FormatException('La lista está vacía o es privada.');
+  // Muchas pistas vienen solo con su número: se piden completas de 50 en 50.
+  final full = <int, Map<String, dynamic>>{};
+  final missing = <int>[];
+  for (final t in raw) {
+    final tid = (t['id'] as num?)?.toInt();
+    if (tid == null) continue;
+    if (t['title'] != null) {
+      full[tid] = t;
+    } else {
+      missing.add(tid);
+    }
+  }
+  for (var i = 0; i < missing.length; i += 50) {
+    final ids = missing.skip(i).take(50).join(',');
+    try {
+      final list = jsonDecode(
+        await _httpGet('https://api-v2.soundcloud.com/tracks?ids=$ids&client_id=$id'),
+      ) as List;
+      for (final t in list) {
+        final m = t as Map<String, dynamic>;
+        final tid = (m['id'] as num?)?.toInt();
+        if (tid != null) full[tid] = m;
+      }
+    } on Object {
+      continue;
+    }
+  }
+  final tracks = <GhostImportTrack>[];
+  for (final t in raw) {
+    final tid = (t['id'] as num?)?.toInt();
+    final m = tid == null ? null : full[tid];
+    if (m == null) continue;
+    var title = (m['title'] as String? ?? '').trim();
+    var artist = ((m['publisher_metadata'] as Map?)?['artist'] as String? ?? '').trim();
+    if (artist.isEmpty) {
+      // "Artista - Canción" en el título, o el nombre de quien la subió.
+      final dash = title.indexOf(' - ');
+      if (dash > 0) {
+        artist = title.substring(0, dash).trim();
+        title = title.substring(dash + 3).trim();
+      } else {
+        artist = (((m['user'] as Map?)?['username']) as String? ?? '').trim();
+      }
+    }
+    if (title.isEmpty) continue;
+    tracks.add((
+      title: title,
+      artist: artist,
+      duration: Duration(milliseconds: (m['duration'] as num?)?.toInt() ?? 0),
+    ));
+  }
+  if (tracks.isEmpty) throw const FormatException('No se pudieron leer las canciones.');
+  final name = (data['title'] as String? ?? '').trim();
+  return (name: name.isEmpty ? 'Playlist de SoundCloud' : name, tracks: tracks);
 }

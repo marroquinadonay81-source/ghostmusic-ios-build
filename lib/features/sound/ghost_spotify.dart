@@ -384,8 +384,8 @@ class GhostSpotifyImportTile extends ConsumerWidget {
         color: const Color(0xFF1ED760),
         title: 'Importar playlists',
         subtitle: account.isLoggedIn
-            ? 'Spotify conectado (${account.displayName ?? 'tu cuenta'}) · Deezer · Apple Music · Texto'
-            : 'Spotify, Deezer, Apple Music o una lista de texto',
+            ? 'Spotify conectado (${account.displayName ?? 'tu cuenta'}) · YouTube · Apple Music · Deezer · SoundCloud'
+            : 'Spotify, YouTube, Apple Music, Deezer, SoundCloud o una lista de texto',
         onTap: () => openGhostImportHub(context),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,

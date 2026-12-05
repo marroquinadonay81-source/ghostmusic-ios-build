@@ -18,6 +18,9 @@ import '../../../../services/lyrics/lyrics_translation_service.dart';
 import '../../../../services/lyrics/lyrics_service.dart';
 import '../../../../services/player/player_service.dart';
 import '../../domain/entities/lyrics.dart';
+import '../../../sound/ghost_lyrics_live.dart';
+import '../../../sound/ghost_lyrics_sync.dart';
+import '../../../sound/ghost_lyrics_translate.dart';
 import '../providers/music_providers.dart';
 import 'lyrics_animation_transition.dart';
 import 'lyrics_line_layout.dart';
@@ -711,6 +714,13 @@ class _LyricsPageState extends ConsumerState<LyricsPage>
             onPressed: () => unawaited(_toggleLyricsTranslation(!translateOn)),
           ),
           const SizedBox(width: 8),
+          if (translateOn) ...[
+            GhostTranslateLanguageButton(
+              appLanguage:
+                  ref.watch(settingsControllerProvider).value?.language.code ?? 'es',
+            ),
+            const SizedBox(width: 8),
+          ],
         ],
         _LyricsRoundButton(
           buttonKey: const ValueKey('lyrics-settings-button'),
@@ -3325,10 +3335,31 @@ class _LyricsSettingsMenu extends ConsumerWidget {
                     icon: Icons.av_timer_rounded,
                     colors: const [Color(0xFF00C6FF), Color(0xFF0072FF)],
                     title: strings.choose('Sincronía', 'Sync'),
-                    subtitle: lyrics?.hasSyncedLyrics == true
+                    subtitle: lyrics?.provider.contains(GhostLyricsSync.autoTag) == true
+                        ? strings.choose(
+                            'Sincronía automática (aproximada). Para que quede exacta, sincronizala tocando.',
+                            'Automatic sync (approximate). Tap-sync it to make it exact.',
+                          )
+                        : lyrics?.hasSyncedLyrics == true
                         ? strings.lyricsOffsetHint
                         : strings.lyricsOffsetUnavailable,
                   ),
+                  if (lyrics != null &&
+                      (lyrics.hasPlainLyrics || lyrics.hasSyncedLyrics)) ...[
+                    const SizedBox(height: 12),
+                    FilledButton.tonalIcon(
+                      onPressed: () {
+                        final doc = lyrics;
+                        final nav = Navigator.of(context);
+                        nav.pop();
+                        unawaited(openGhostLyricsTapSync(nav.context, doc));
+                      },
+                      icon: const Icon(Icons.touch_app_rounded),
+                      label: Text(
+                        strings.choose('Sincronizar tocando', 'Tap to sync'),
+                      ),
+                    ),
+                  ],
                   if (lyrics?.hasSyncedLyrics == true) ...[
                     const SizedBox(height: 14),
                     Center(
@@ -3347,6 +3378,68 @@ class _LyricsSettingsMenu extends ConsumerWidget {
                 ],
               ),
             ),
+            if (GhostLyricsLive.supported) ...[
+              const SizedBox(height: 12),
+              _GhostLyricsMenuCard(
+                child: ValueListenableBuilder<int>(
+                  valueListenable: GhostLyricsLive.instance.settings,
+                  builder: (context, _, _) {
+                    final live = GhostLyricsLive.instance;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _GhostLyricsMenuRowHeader(
+                          icon: Icons.picture_in_picture_alt_rounded,
+                          colors: const [Color(0xFFB06CFF), Color(0xFFFF4E9B)],
+                          title: strings.choose('Fuera de la app', 'Outside the app'),
+                          subtitle: strings.choose(
+                            'La letra mientras usás otras apps',
+                            'Lyrics while you use other apps',
+                          ),
+                        ),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          value: live.floating,
+                          onChanged: (v) => unawaited(live.setFloating(v)),
+                          title: Text(
+                            strings.choose('Letra flotante', 'Floating lyrics'),
+                            style: TextStyle(color: foreground, fontWeight: FontWeight.w700),
+                          ),
+                          subtitle: Text(
+                            strings.choose(
+                              'Una ventanita encima de otras apps (se arrastra y se cierra con la ✕)',
+                              'A small window over other apps (drag it, close with ✕)',
+                            ),
+                            style: TextStyle(color: muted, fontSize: 12),
+                          ),
+                        ),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          value: live.notification,
+                          onChanged: (v) => unawaited(live.setNotification(v)),
+                          title: Text(
+                            strings.choose('Letra en la notificación', 'Lyrics in notification'),
+                            style: TextStyle(color: foreground, fontWeight: FontWeight.w700),
+                          ),
+                          subtitle: Text(
+                            live.liveSupported
+                                ? strings.choose(
+                                    'En vivo en la barra de arriba y la pantalla de bloqueo (Android 16)',
+                                    'Live in the status bar and lock screen (Android 16)',
+                                  )
+                                : strings.choose(
+                                    'La línea que va sonando en tus notificaciones',
+                                    'The current line in your notifications',
+                                  ),
+                            style: TextStyle(color: muted, fontSize: 12),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             _GhostLyricsMenuCard(
               child: Column(

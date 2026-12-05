@@ -24,6 +24,62 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.53',
+    date: '5 dic 2026',
+    improvements: <String>[
+      'Importar: nuevo "Cualquier enlace" que reconoce solo si es de Spotify, '
+          'YouTube, Apple Music, Deezer o SoundCloud.',
+      'Importar playlists y álbumes de YouTube / YouTube Music (directo, sin '
+          'buscar canción por canción) y de SoundCloud.',
+    ],
+    fixes: <String>[
+      'Android: "Importar playlists" ya no se esconde si no iniciaste sesión '
+          'en YouTube Music.',
+    ],
+  ),
+  GhostRelease(
+    version: '1.6.52',
+    date: '5 dic 2026',
+    improvements: <String>[
+      'Android: la salida Bluetooth muestra el códec real con el que suenan '
+          'tus audífonos (LDAC, aptX, aptX HD, AAC, SBC, LC3) con su calidad, '
+          'frecuencia y bits.',
+    ],
+    fixes: <String>[],
+  ),
+  GhostRelease(
+    version: '1.6.51',
+    date: '5 dic 2026',
+    improvements: <String>[
+      'Android: letra flotante encima de otras apps (se arrastra y se cierra '
+          'con la ✕).',
+      'Android: letra en la notificación; en Android 16 sale en vivo en la '
+          'barra de arriba y en la pantalla de bloqueo.',
+      'Letras → ajustes → Fuera de la app.',
+    ],
+    fixes: <String>[],
+  ),
+  GhostRelease(
+    version: '1.6.50',
+    date: '5 dic 2026',
+    improvements: <String>[
+      'Traducir la letra a cualquier idioma: al prender Traducir aparece la '
+          'bandera; tocála y elegí (inglés, portugués, japonés, coreano y más).',
+    ],
+    fixes: <String>[],
+  ),
+  GhostRelease(
+    version: '1.6.49',
+    date: '5 dic 2026',
+    improvements: <String>[
+      'Letras sin tiempos ahora se ven sincronizadas: se reparten solas a lo '
+          'largo de la canción (aproximado).',
+      'Sincronizar tocando: tocá un botón cuando empieza cada línea y la letra '
+          'queda exacta para esa canción. Letras → ajustes → Sincronía.',
+    ],
+    fixes: <String>[],
+  ),
+  GhostRelease(
     version: '1.6.48',
     date: '5 dic 2026',
     improvements: <String>[

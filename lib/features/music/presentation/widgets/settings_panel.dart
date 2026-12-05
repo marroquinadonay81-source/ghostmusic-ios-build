@@ -904,12 +904,14 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
             child: YouTubeMusicSettingsAccountCard(strings: strings),
           ),
         ),
+        // Importar playlists no necesita cuenta de YouTube Music (antes se
+        // escondía si no habías iniciado sesión).
+        const SizedBox(height: appSectionGap),
+        const GhostSetSectionTitle('Pasar tu música'),
+        const GhostSpotifyImportTile(),
+        // Discord solo deja mostrar la actividad desde la PC.
+        if (Platform.isWindows) const GhostDiscordTile(),
         if (isSignedIn) ...[
-          const SizedBox(height: appSectionGap),
-          const GhostSetSectionTitle('Pasar tu música'),
-          const GhostSpotifyImportTile(),
-          // Discord solo deja mostrar la actividad desde la PC.
-          if (Platform.isWindows) const GhostDiscordTile(),
           const SizedBox(height: appSectionGap),
           if (showSupportedLinks || supportsTikTokLive)
             Consumer(
@@ -1123,7 +1125,7 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
           icon: Icons.playlist_add_rounded,
           colors: (const Color(0xFF1ED760), const Color(0xFF0B8F3E)),
           title: 'Pasá tus playlists',
-          subtitle: 'Iniciá sesión en Spotify o pegá un enlace de Deezer o Apple Music',
+          subtitle: 'Pegá un enlace de Spotify, YouTube, Apple Music, Deezer o SoundCloud',
           onTap: () => unawaited(openGhostImportHub(context)),
         ),
       if (hasLab)
