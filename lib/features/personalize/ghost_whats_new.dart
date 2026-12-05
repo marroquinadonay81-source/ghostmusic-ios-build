@@ -24,6 +24,96 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.46',
+    date: '5 dic 2026',
+    improvements: <String>[
+      'DAC USB bit-perfect (Android 14+): el DAC recibe cada canción en su '
+          'frecuencia exacta, sin que Android la mezcle; se ajusta solo en cada '
+          'canción. Audio Lab → DAC USB bit-perfect.',
+      'PC: modo bit-perfect (exclusivo, sin filtros ni remuestreo).',
+    ],
+    fixes: <String>[],
+  ),
+  GhostRelease(
+    version: '1.6.45',
+    date: '5 dic 2026',
+    improvements: <String>[
+      'Mix It (Modo DJ parte 3): editor de mezclas por canción. Marcá la '
+          'Salida (dónde empieza a entrar la siguiente), la Entrada (desde '
+          'dónde arranca cuando entra mezclada, para saltar intros), el largo '
+          'y el estilo del cambio. Menú ⋯ del reproductor → Mix It.',
+    ],
+    fixes: <String>[],
+  ),
+  GhostRelease(
+    version: '1.6.44',
+    date: '5 dic 2026',
+    improvements: <String>[
+      'Modo DJ (parte 2): mide el ritmo (BPM) de la canción y el cambio dura '
+          '8 compases. Si la canción se apaga sola al final, la siguiente '
+          'entra ahí, sin silencios raros.',
+      'En PC el Modo DJ detecta el final de la canción (el ritmo solo en '
+          'iPhone y Android).',
+    ],
+    fixes: <String>[],
+  ),
+  GhostRelease(
+    version: '1.6.43',
+    date: '5 dic 2026',
+    improvements: <String>[
+      'Modo DJ (parte 1): los cambios entre canciones suenan como de DJ. '
+          'Estilos: Cambio de bajos (a la mitad se pasan el bajo), Barrido '
+          '(la que se va se queda sin bajos) y Suave. Audio Lab → Modo DJ.',
+    ],
+    fixes: <String>[],
+  ),
+  GhostRelease(
+    version: '1.6.42',
+    date: '5 dic 2026',
+    improvements: <String>[
+      'Vibración al ritmo (iPhone y Android): el celular vibra con cada golpe '
+          'de bajo de la canción. Elegís la fuerza y qué tantos golpes. '
+          'Audio Lab → Vibración al ritmo.',
+    ],
+    fixes: <String>[],
+  ),
+  GhostRelease(
+    version: '1.6.41',
+    date: '5 dic 2026',
+    improvements: <String>[
+      'Sala y 8D (Audio Lab): elegí una sala (Cuarto, Estudio, Salón, '
+          'Iglesia o Estadio) y cuánta sala querés, y la música suena como '
+          'si estuvieras ahí.',
+      'Sonido 8D: la música da vueltas alrededor de tu cabeza; elegís qué '
+          'tan rápido gira. Mejor con audífonos.',
+    ],
+    fixes: <String>[],
+  ),
+  GhostRelease(
+    version: '1.6.40',
+    date: '5 dic 2026',
+    improvements: <String>[
+      'AutoEQ: elegí el modelo de tus audífonos (más de 6000 medidos) y el '
+          'ecualizador se ajusta solo para que suenen parejos y limpios. '
+          'Audio Lab → AutoEQ.',
+      'Si tus audífonos están conectados, GhostMusic te sugiere su perfil.',
+    ],
+    fixes: <String>[
+      'Arreglado el historial de cambios de la 1.6.39.',
+    ],
+  ),
+  GhostRelease(
+    version: '1.6.39',
+    date: '5 dic 2026',
+    improvements: <String>[
+      'Sonido de esta canción: guardá velocidad, tono y ecualizador para una '
+          'canción sola; se aplican solos cada vez que suena (menú ⋯ del '
+          'reproductor o Audio Lab → Esta canción).',
+      'Velocidad y tono ahora también en iPhone y PC (antes solo Android).',
+    ],
+    fixes: <String>[],
+  ),
+  GhostRelease(
     version: '1.6.38',
     date: '4 dic 2026',
     improvements: <String>[
@@ -34,12 +124,15 @@ const List<GhostRelease> ghostReleases = <GhostRelease>[
           'cuando terminan.',
       'Android: las actualizaciones nuevas se bajan e instalan desde la '
           'misma app.',
+      'Android: compartir con sonido y con el video moviéndose detrás de la '
+          'tarjeta, igual que en iPhone.',
     ],
     fixes: <String>[
       'PC: la fila "Salida" muestra el nombre de tus parlantes o audífonos '
           '(ya no un código raro) y no se sale del cuadro.',
       'PC: "Directo" solo aparece si el modo exclusivo está activado.',
       'Tarjeta de calidad: la frecuencia ya sale también en los Hi-Res.',
+      'Ghost AI se apaga por ahora en Android y PC (vuelve más adelante).',
     ],
   ),
   GhostRelease(

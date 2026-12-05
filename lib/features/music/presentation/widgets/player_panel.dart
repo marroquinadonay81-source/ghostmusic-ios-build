@@ -1,6 +1,8 @@
 import '../../../sound/ghost_clip_video.dart';
 import '../../../sound/ghost_credits.dart';
 import '../../../sound/ghost_dislikes.dart';
+import '../../../sound/ghost_mix_it.dart';
+import '../../../sound/ghost_song_tuning.dart';
 import '../../../sound/ghost_qr.dart';
 import '../../../sound/ghost_ios_back.dart';
 import '../../../themes/ghost_aether.dart';
@@ -6536,6 +6538,12 @@ class _PlayerMenu extends ConsumerWidget {
                       ),
                     );
                     return;
+                  case 'tuning':
+                    unawaited(showGhostSongTuningSheet(actionContext));
+                    return;
+                  case 'mixit':
+                    unawaited(openGhostMixIt(actionContext));
+                    return;
                   case 'credits':
                     unawaited(
                       showGhostCredits(
@@ -6824,6 +6832,21 @@ class _PlayerOptionsMenu extends StatelessWidget {
                   ? strings.removeFromFavorites
                   : strings.addToFavorites,
               color: isFavorite ? Theme.of(context).colorScheme.primary : null,
+            ),
+            action(
+              key: 'player-menu-tuning',
+              value: 'tuning',
+              icon: Icons.tune_rounded,
+              label: strings.choose(
+                'Sonido de esta canción',
+                'Sound for this song',
+              ),
+            ),
+            action(
+              key: 'player-menu-mixit',
+              value: 'mixit',
+              icon: Icons.album_rounded,
+              label: strings.choose('Mix It (mezcla DJ)', 'Mix It (DJ mix)'),
             ),
             action(
               key: 'player-menu-credits',

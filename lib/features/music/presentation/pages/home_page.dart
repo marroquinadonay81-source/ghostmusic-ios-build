@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 
 import '../../../../core/constants/app_constants.dart';
+import '../../../ai/ghost_ai_config.dart';
 import '../../../ai/ghost_ai_page.dart';
 import '../../../personalize/ghost_home_hero.dart';
 import '../../../personalize/ghost_profile.dart';
@@ -4498,7 +4499,8 @@ class _HomeView extends ConsumerWidget {
             ),
           ),
         if (spotifyLook)
-          const SliverToBoxAdapter(child: _GhostAskBar()),
+          if (ghostAiEnabled)
+            const SliverToBoxAdapter(child: _GhostAskBar()),
         // El estante viejo de "Recientes" ya va arriba en grande.
         if (showLegacyHistory && !spotifyLook && !hasHistory)
           SliverToBoxAdapter(
@@ -5806,12 +5808,13 @@ class _SpotifyHomeHeader extends StatelessWidget {
             child: Row(
               children: [
                 chip('Todo', selected: true),
-                chip(
-                  'Ghost AI',
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(builder: (_) => const GhostAiPage()),
+                if (ghostAiEnabled)
+                  chip(
+                    'Ghost AI',
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(builder: (_) => const GhostAiPage()),
+                    ),
                   ),
-                ),
                 chip(refreshing ? 'Actualizando…' : 'Actualizar', onTap: refreshing ? null : onRefresh),
               ],
             ),

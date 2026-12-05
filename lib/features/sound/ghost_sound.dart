@@ -14,6 +14,7 @@ import '../../services/player/just_audio_player_service.dart'
     show JustAudioPlayerService;
 import '../../services/spotify_canvas/clip_debug_log.dart';
 import 'ghost_audio_lab.dart' show GhostAudioLab;
+import 'ghost_dj.dart' show GhostDjTrims;
 
 /// Calidad de audio preferida para lo que viene de YouTube Music / HiFi.
 enum GhostAudioQuality {
@@ -101,8 +102,33 @@ class GhostSoundSettings extends ChangeNotifier {
   String outputDeviceName = '';
   bool exclusive = false;
 
+  /// PC: bit-perfect (exclusivo, sin filtros, sin cambio de velocidad).
+  bool bitPerfect = false;
+
   /// Velocidad de la música (PC): 0.5x a 2x, sin cambiar el tono.
   double playbackRate = 1.0;
+
+  /// Velocidad guardada para la canción que suena (null = la general).
+  double? rateOverride;
+
+  /// Tono (1 = normal). En PC lo aplica mpv con un filtro.
+  double pitchRatio = 1.0;
+
+  double get effectiveRate => rateOverride ?? playbackRate;
+
+  /// Sonido por canción (lo llama el Audio Lab al cambiar de canción).
+  void applySongTuning(double? rate, double pitch) {
+    final pitchChanged = (pitch - pitchRatio).abs() > 0.001;
+    rateOverride = rate == null ? null : rate.clamp(0.5, 2.0).toDouble();
+    pitchRatio = pitch.clamp(0.5, 2.0).toDouble();
+    notifyListeners();
+    if (Platform.isIOS) {
+      JustAudioPlayerService.applyGhostSpeed(effectiveRate);
+      return;
+    }
+    GhostAudioFx.instance.applyRateAll();
+    if (pitchChanged) GhostAudioFx.instance.applyAll();
+  }
   static const playbackRates = <double>[0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
   bool discordEnabled = false;
   String discordAppId = '';
@@ -139,12 +165,13 @@ class GhostSoundSettings extends ChangeNotifier {
       outputDevice = data['outputDevice'] as String? ?? 'auto';
       outputDeviceName = data['outputDeviceName'] as String? ?? '';
       exclusive = data['exclusive'] == true;
+      bitPerfect = data['bitPerfect'] == true;
       final rate = (data['playbackRate'] as num?)?.toDouble() ?? 1.0;
       playbackRate = rate.clamp(0.5, 2.0).toDouble();
       discordEnabled = data['discordEnabled'] == true;
       discordAppId = data['discordAppId'] as String? ?? '';
       _syncAndroidKaraoke();
-      if (Platform.isIOS) JustAudioPlayerService.applyGhostSpeed(playbackRate);
+      if (Platform.isIOS) JustAudioPlayerService.applyGhostSpeed(effectiveRate);
       if (!migratedV2) {
         unawaited(_save());
       }
@@ -173,6 +200,7 @@ class GhostSoundSettings extends ChangeNotifier {
           'outputDevice': outputDevice,
           'outputDeviceName': outputDeviceName,
           'exclusive': exclusive,
+          'bitPerfect': bitPerfect,
           'playbackRate': playbackRate,
           'discordEnabled': discordEnabled,
           'discordAppId': discordAppId,
@@ -188,7 +216,7 @@ class GhostSoundSettings extends ChangeNotifier {
     notifyListeners();
     unawaited(_save());
     GhostAudioFx.instance.applyRateAll();
-    if (Platform.isIOS) JustAudioPlayerService.applyGhostSpeed(playbackRate);
+    if (Platform.isIOS) JustAudioPlayerService.applyGhostSpeed(effectiveRate);
   }
 
   void _changed({bool audio = false, bool structural = false}) {
@@ -291,6 +319,11 @@ class GhostSoundSettings extends ChangeNotifier {
     _changed(structural: true);
   }
 
+  void setBitPerfect(bool value) {
+    bitPerfect = value;
+    _changed(structural: true);
+  }
+
   void setDiscordAppId(String value) {
     discordAppId = value.trim();
     _changed();
@@ -306,6 +339,8 @@ class GhostSoundSettings extends ChangeNotifier {
   /// ganancias del ecualizador se cambian después con "af-command", así el
   /// audio no se reinicia ni se pausa.
   String get audioFilter {
+    // Bit-perfect: el audio va directo, sin ningún filtro.
+    if (bitPerfect) return '';
     final filters = <String>[
       if (skipSilence)
         // Quita el silencio del inicio y los silencios largos (más de 2 s),
@@ -315,11 +350,38 @@ class GhostSoundSettings extends ChangeNotifier {
       if (karaoke)
         // Quita lo que suena igual en ambos canales (normalmente la voz).
         '@gkar:lavfi-pan=args=[stereo|c0=c0-c1|c1=c1-c0]',
+      if ((pitchRatio - 1).abs() > 0.001)
+        // Tono sin cambiar la velocidad: sube/baja el tono y lo devuelve a
+        // su tiempo normal.
+        '@gpitch:lavfi=[aresample=48000,asetrate=${(48000 * pitchRatio).round()},'
+            'aresample=48000,atempo=${(1 / pitchRatio).toStringAsFixed(6)}]',
       '@gpre:lavfi-volume=volume=0dB',
       for (var i = 0; i < ghostEqBands.length; i++)
         '@geq$i:lavfi-equalizer=f=${ghostEqBands[i]}:t=o:w=1:g=0',
+      // Sala (reverb) y sonido 8D del Audio Lab.
+      if (roomFilter.isNotEmpty) roomFilter,
+      // Modo DJ: medidor de volumen (no cambia el sonido).
+      if (djMeter) '@gloud:lavfi=[astats=metadata=1:reset=8]',
     ];
     return filters.join(',');
+  }
+
+  /// Modo DJ: medidor de volumen en la cadena de mpv.
+  bool djMeter = false;
+
+  void setDjMeter(bool value) {
+    if (value == djMeter) return;
+    djMeter = value;
+    GhostAudioFx.instance.applyAll();
+  }
+
+  /// Filtros de sala/8D que arma el Audio Lab.
+  String roomFilter = '';
+
+  void setRoomFilter(String value) {
+    if (value == roomFilter) return;
+    roomFilter = value;
+    GhostAudioFx.instance.applyAll();
   }
 
   /// En PC el ecualizador lo maneja el Audio Lab (si está, manda él).
@@ -391,6 +453,7 @@ class GhostAudioFx {
           clipLog('Audio: salida "${settings.outputDevice}" falló ($error); usando la de Windows');
           settings.outputDevice = 'auto';
           settings.exclusive = false;
+          settings.bitPerfect = false;
           unawaited(_apply(player, resume: true));
           return;
         }
@@ -407,6 +470,9 @@ class GhostAudioFx {
 
   void detach(Player player) => _players.remove(player);
 
+  /// Reproductores de mpv (Mix It los usa para saltar la intro).
+  Iterable<Player> get players => _players.toList();
+
   void applyAll() {
     for (final player in _players.toList()) {
       unawaited(_apply(player, resume: true));
@@ -414,7 +480,8 @@ class GhostAudioFx {
   }
 
   void applyRateAll() {
-    final rate = GhostSoundSettings.instance.playbackRate;
+    final settings = GhostSoundSettings.instance;
+    final rate = settings.bitPerfect ? 1.0 : settings.effectiveRate;
     for (final player in _players.toList()) {
       unawaited(player.setRate(rate).catchError((Object _) {}));
     }
@@ -438,8 +505,11 @@ class GhostAudioFx {
       await native.setProperty('audio-buffer', '0.5');
       await native.setProperty(
         'audio-exclusive',
-        settings.exclusive ? 'yes' : 'no',
+        settings.exclusive || settings.bitPerfect ? 'yes' : 'no',
       );
+      // Bit-perfect: la frecuencia y el formato de la canción, sin tocar.
+      await native.setProperty('audio-samplerate', '0');
+      await native.setProperty('replaygain', 'no');
       await native.setProperty('audio-device', settings.outputDevice);
     } on Object catch (error) {
       debugPrint('GhostAudioFx device: $error');
@@ -452,7 +522,7 @@ class GhostAudioFx {
     }
     await _applyGains(player);
     try {
-      await player.setRate(settings.playbackRate);
+      await player.setRate(settings.bitPerfect ? 1.0 : settings.effectiveRate);
     } on Object catch (error) {
       debugPrint('GhostAudioFx rate: $error');
     }
@@ -464,7 +534,10 @@ class GhostAudioFx {
   }
 
   Future<void> _applyGains(Player player) async {
-    if (filtersBroken) return;
+    if (filtersBroken || GhostSoundSettings.instance.bitPerfect) {
+      GhostAndroidEq.instance.apply();
+      return;
+    }
     final platform = player.platform;
     if (platform == null) return;
     final settings = GhostSoundSettings.instance;
@@ -489,6 +562,63 @@ class GhostAudioFx {
       debugPrint('GhostAudioFx gains: $error');
     }
     GhostAndroidEq.instance.apply();
+  }
+
+  final Map<Player, String> _deckKeys = {};
+
+  /// Modo DJ (PC): recorta bajos/agudos de cada reproductor durante el
+  /// cambio. La canción que entra es la que va en sus primeros segundos.
+  Future<void> setDeckTrims(bool active, GhostDjTrims t) async {
+    if (filtersBroken || GhostSoundSettings.instance.bitPerfect) return;
+    const lowW = <double>[1, 0.9, 0.6, 0.2, 0, 0, 0, 0, 0, 0];
+    const highW = <double>[0, 0, 0, 0, 0, 0, 0.2, 0.5, 0.85, 1];
+    final gains = GhostSoundSettings.instance.effectiveGains;
+    for (final player in _players.toList()) {
+      final platform = player.platform;
+      if (platform == null) continue;
+      final incoming = player.state.position < const Duration(seconds: 20);
+      final low = !active ? 0.0 : (incoming ? t.inLow : t.outLow);
+      final high = !active ? 0.0 : (incoming ? t.inHigh : t.outHigh);
+      final key = '${low.toStringAsFixed(1)}|${high.toStringAsFixed(1)}';
+      if (_deckKeys[player] == key) continue;
+      _deckKeys[player] = key;
+      final dynamic native = platform;
+      try {
+        for (var i = 0; i < gains.length && i < lowW.length; i++) {
+          if (lowW[i] == 0 && highW[i] == 0) continue;
+          final g = (gains[i] + low * lowW[i] + high * highW[i]).clamp(-30.0, 12.0);
+          await native.command(['af-command', 'geq$i', 'g', g.toStringAsFixed(1)]);
+        }
+      } on Object catch (error) {
+        debugPrint('GhostAudioFx dj: $error');
+      }
+    }
+  }
+
+  static final _rmsPattern = RegExp(r'Overall\.RMS_level\D{0,6}?(-?[0-9]+(?:\.[0-9]+)?|-inf)');
+
+  /// Modo DJ (PC): volumen actual de la canción que suena (la que ya pasó
+  /// sus primeros segundos) y su posición.
+  Future<({double rms, double position})?> readDjLevel() async {
+    if (filtersBroken) return null;
+    for (final player in _players.toList()) {
+      final platform = player.platform;
+      if (platform == null || !player.state.playing) continue;
+      final position = player.state.position.inMilliseconds / 1000;
+      if (position < 20) continue;
+      try {
+        final dynamic native = platform;
+        final raw = '${await native.getProperty('af-metadata/gloud')}';
+        final match = _rmsPattern.firstMatch(raw);
+        if (match == null) return null;
+        final text = match.group(1)!;
+        final db = text == '-inf' ? -120.0 : double.parse(text);
+        return (rms: math.pow(10, db / 20).toDouble(), position: position);
+      } on Object catch (_) {
+        return null;
+      }
+    }
+    return null;
   }
 
   /// Lista de salidas de audio que ve mpv (WASAPI en Windows).

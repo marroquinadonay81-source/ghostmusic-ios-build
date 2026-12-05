@@ -1,7 +1,7 @@
 // Compartir la carátula con la canción sonando: el iPhone arma un .mp4 con
 // la imagen de la carátula (la misma de "Compartir imagen", con el sello de
 // GhostMusic) y 30 segundos de la canción. Sirve para WhatsApp, Instagram,
-// etc., sin ningún enlace. Por ahora solo en iPhone.
+// etc., sin ningún enlace. En iPhone y Android.
 // Código propio de GhostMusic.
 
 import 'dart:async';
@@ -35,10 +35,16 @@ class GhostShareCanvas {
 }
 
 abstract final class GhostShareVideo {
-  static const _channel = MethodChannel('ghost_music/lock_artwork');
+  // iPhone: el plugin nativo de la pantalla de bloqueo. Android: Media3.
+  static MethodChannel get _channel => Platform.isAndroid
+      ? const MethodChannel('ghost_music/share_video')
+      : const MethodChannel('ghost_music/lock_artwork');
   static const clipLength = Duration(seconds: 30);
 
-  static bool get supported => !kIsWeb && Platform.isIOS;
+  static String get _device => Platform.isAndroid ? 'El celular' : 'El iPhone';
+
+  static bool get supported =>
+      !kIsWeb && (Platform.isIOS || Platform.isAndroid);
 
   /// [card] es la imagen PNG de la carátula. Devuelve el .mp4 listo o lanza
   /// un error con el motivo.
@@ -68,9 +74,11 @@ abstract final class GhostShareVideo {
         'durationMs': clipLength.inMilliseconds,
       });
       if (path == null) {
-        throw StateError('El iPhone no pudo armar el archivo.');
+        throw StateError('$_device no pudo armar el archivo.');
       }
       return File(path);
+    } on PlatformException catch (error) {
+      throw StateError(error.message ?? '$_device no pudo armar el archivo.');
     } finally {
       try {
         if (await audioFile.exists()) await audioFile.delete();
@@ -137,11 +145,11 @@ abstract final class GhostShareVideo {
         'out': outPath,
       });
       if (path == null) {
-        throw StateError('El iPhone no pudo armar el video.');
+        throw StateError('$_device no pudo armar el video.');
       }
       return File(path);
     } on PlatformException catch (error) {
-      throw StateError(error.message ?? 'El iPhone no pudo armar el video.');
+      throw StateError(error.message ?? '$_device no pudo armar el video.');
     } finally {
       for (final file in [audioFile, videoFile]) {
         try {

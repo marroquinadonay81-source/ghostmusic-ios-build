@@ -27,6 +27,10 @@ public class GhostLockArtworkPlugin: NSObject, FlutterPlugin {
     )
     let instance = GhostLockArtworkPlugin()
     registrar.addMethodCallDelegate(instance, channel: channel)
+    GhostBeatHaptics.shared.channel = FlutterMethodChannel(
+      name: "ghost_music/beat",
+      binaryMessenger: registrar.messenger()
+    )
     swizzleNowPlayingSetter()
     GhostEq.installSwizzles()
   }
@@ -177,6 +181,50 @@ public class GhostLockArtworkPlugin: NSObject, FlutterPlugin {
       GhostDownloadsBridge.shared.finish(
         title: args["title"] as? String,
         text: args["text"] as? String ?? ""
+      )
+      result(nil)
+    case "setPitch":
+      // Tono sin cambiar la velocidad (sonido por canción / Audio Lab).
+      let args = call.arguments as? [String: Any] ?? [:]
+      GhostEq.setPitch((args["ratio"] as? NSNumber)?.floatValue ?? 1)
+      result(nil)
+    case "setRoom":
+      // Sala (reverb) y sonido 8D del Audio Lab.
+      let args = call.arguments as? [String: Any] ?? [:]
+      func f(_ key: String, _ fallback: Float) -> Float {
+        (args[key] as? NSNumber)?.floatValue ?? fallback
+      }
+      GhostEq.setRoom(
+        mix: f("reverbMix", 0),
+        size: f("reverbSize", 0.5),
+        damp: f("reverbDamp", 0.5),
+        predelayMs: f("reverbPredelay", 0),
+        orbit: (args["orbit"] as? Bool) ?? false,
+        orbitHz: f("orbitHz", 0.15)
+      )
+      result(nil)
+    case "setDjMix":
+      // Modo DJ: bajos y agudos de la canción que sale y de la que entra.
+      let args = call.arguments as? [String: Any] ?? [:]
+      func f(_ key: String) -> Float { (args[key] as? NSNumber)?.floatValue ?? 0 }
+      GhostEq.setDjMix(
+        active: (args["active"] as? Bool) ?? false,
+        outLow: f("outLow"), outHigh: f("outHigh"), inLow: f("inLow"), inHigh: f("inHigh")
+      )
+      result(nil)
+    case "setDjAnalyze":
+      // Modo DJ: medir el ritmo (BPM) y el volumen de la canción.
+      let args = call.arguments as? [String: Any] ?? [:]
+      GhostEq.djAnalyze = (args["enabled"] as? Bool) ?? false
+      GhostEq.version &+= 1
+      result(nil)
+    case "setHaptics":
+      // Vibración al ritmo (solo con la app abierta: iOS no vibra en el fondo).
+      let args = call.arguments as? [String: Any] ?? [:]
+      GhostBeatHaptics.shared.configure(
+        enabled: (args["enabled"] as? Bool) ?? false,
+        strength: (args["strength"] as? NSNumber)?.floatValue ?? 0.7,
+        sensitivity: (args["sensitivity"] as? NSNumber)?.floatValue ?? 0.5
       )
       result(nil)
     case "setKaraoke":
@@ -996,6 +1044,19 @@ enum GhostEq {
   static var spatial: Float = 0
   static var enabled = false
   static var karaoke = false
+  static var pitch: Float = 1
+  static var reverbMix: Float = 0
+  static var reverbSize: Float = 0.5
+  static var reverbDamp: Float = 0.5
+  static var reverbPredelayMs: Float = 0
+  static var orbit = false
+  static var orbitHz: Float = 0.15
+  static var djActive = false
+  static var djAnalyze = false
+  static var djOutLow: Float = 0
+  static var djOutHigh: Float = 0
+  static var djInLow: Float = 0
+  static var djInHigh: Float = 0
   static var version = 0
   private static var swizzled = false
 
@@ -1006,6 +1067,32 @@ enum GhostEq {
     self.preampDb = max(-24, min(12, preampDb))
     self.spatial = max(0, min(1, spatial))
     self.enabled = enabled
+    version &+= 1
+  }
+
+  static func setPitch(_ value: Float) {
+    pitch = max(0.5, min(2, value))
+    version &+= 1
+  }
+
+  static func setRoom(
+    mix: Float, size: Float, damp: Float, predelayMs: Float, orbit: Bool, orbitHz: Float
+  ) {
+    reverbMix = max(0, min(1, mix))
+    reverbSize = max(0, min(1, size))
+    reverbDamp = max(0, min(1, damp))
+    reverbPredelayMs = max(0, min(100, predelayMs))
+    self.orbit = orbit
+    self.orbitHz = max(0.02, min(1, orbitHz))
+    version &+= 1
+  }
+
+  static func setDjMix(active: Bool, outLow: Float, outHigh: Float, inLow: Float, inHigh: Float) {
+    djOutLow = max(-30, min(6, outLow))
+    djOutHigh = max(-30, min(6, outHigh))
+    djInLow = max(-30, min(6, inLow))
+    djInHigh = max(-30, min(6, inHigh))
+    djActive = active
     version &+= 1
   }
 
@@ -1063,6 +1150,7 @@ enum GhostEq {
       DispatchQueue.main.async {
         guard item.audioMix == nil else { return }
         let context = GhostTapContext()
+        context.item = item
         let info = Unmanaged.passRetained(context).toOpaque()
         var callbacks = MTAudioProcessingTapCallbacks(
           version: kMTAudioProcessingTapCallbacksVersion_0,
@@ -1119,8 +1207,75 @@ final class GhostTapContext {
   private var version = -1
   private var on = false
   private var karaoke = false
+  // Cambio de tono: dos "cabezas" que leen la música un poco atrasada, a otra
+  // rapidez, y se mezclan suavemente (no cambia la velocidad).
+  private var pitchRatio: Float = 1
+  private var shifting = false
+  private static let ringSize = 4096
+  private static let window: Float = 2048
+  private let ring = UnsafeMutablePointer<Float>.allocate(capacity: 8 * 4096)
+  private var ringWrite = 0
+  private var pitchPhase: Float = 0
   private var gain: Float = 1
   private var spatial: Float = 0
+  // Sala: reverb propio (8 peines + 4 pasa-todo por lado, sonido estéreo) y
+  // giro 8D (la mezcla da vueltas alrededor de la cabeza).
+  private static let combTuning = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617]
+  private static let allpassTuning = [556, 441, 341, 225]
+  private static let stereoSpread = 23
+  private static let combCap = 4096
+  private static let allpassCap = 2048
+  private static let predelayCap = 8192
+  private let combBuf = UnsafeMutablePointer<Float>.allocate(capacity: 2 * 8 * 4096)
+  private let combLen = UnsafeMutablePointer<Int>.allocate(capacity: 16)
+  private let combPos = UnsafeMutablePointer<Int>.allocate(capacity: 16)
+  private let combStore = UnsafeMutablePointer<Float>.allocate(capacity: 16)
+  private let allpassBuf = UnsafeMutablePointer<Float>.allocate(capacity: 2 * 4 * 2048)
+  private let allpassLen = UnsafeMutablePointer<Int>.allocate(capacity: 8)
+  private let allpassPos = UnsafeMutablePointer<Int>.allocate(capacity: 8)
+  private let predelay = UnsafeMutablePointer<Float>.allocate(capacity: 2 * 8192)
+  private var predelayPos = 0
+  private var predelayLen = 0
+  private var reverbOn = false
+  private var reverbWet: Float = 0
+  private var reverbDry: Float = 1
+  private var feedback: Float = 0.8
+  private var damp: Float = 0.5
+  private var orbitOn = false
+  private var orbitStep: Float = 0
+  private var orbitPhase: Float = 0
+  // Modo DJ: estante de bajos (250 Hz) y de agudos (4 kHz) por canción.
+  private var djOn = false
+  private var djTargets: (Float, Float, Float, Float) = (0, 0, 0, 0)
+  private var djLow: Float = 0
+  private var djHigh: Float = 0
+  private var djShelving = false
+  private let djCoefs = UnsafeMutablePointer<Float>.allocate(capacity: 10)
+  private let djMemory = UnsafeMutablePointer<Float>.allocate(capacity: 8 * 2 * 4)
+  // Vibración al ritmo: energía de los bajos en bloques de ~23 ms.
+  weak var item: AVPlayerItem?
+  private var beatOn = false
+  private var beatLowpass: Float = 0
+  private var beatCoef: Float = 0.02
+  private var beatEnergy: Float = 0
+  private var beatCount = 0
+  private var beatBlock = 1024
+  private var beatAverage: Float = 0
+  private var beatPrevious: Float = 0
+  private var beatLastTime: Double = -10
+  private var beatThreshold: Float = 1.6
+  // Modo DJ: ritmo (autocorrelación de los golpes de ~12 s) y volumen.
+  private var analyzeOn = false
+  private let flux = UnsafeMutablePointer<Float>.allocate(capacity: 512)
+  private let acBuf = UnsafeMutablePointer<Float>.allocate(capacity: 64)
+  private var fluxPos = 0
+  private var fluxCount = 0
+  private var prevLogEnergy: Float = 0
+  private var rmsAcc: Float = 0
+  private var loudShort: Float = 0
+  private var loudSum: Double = 0
+  private var loudBlocks = 0
+  private var blocksSinceReport = 0
   // 10 bandas × (b0, b1, b2, a1, a2)
   private let coefs = UnsafeMutablePointer<Float>.allocate(capacity: 50)
   private let active = UnsafeMutablePointer<Bool>.allocate(capacity: 10)
@@ -1131,12 +1286,38 @@ final class GhostTapContext {
     coefs.initialize(repeating: 0, count: 50)
     active.initialize(repeating: false, count: 10)
     memory.initialize(repeating: 0, count: 8 * 10 * 4)
+    ring.initialize(repeating: 0, count: 8 * 4096)
+    combBuf.initialize(repeating: 0, count: 2 * 8 * 4096)
+    combLen.initialize(repeating: 1, count: 16)
+    combPos.initialize(repeating: 0, count: 16)
+    combStore.initialize(repeating: 0, count: 16)
+    allpassBuf.initialize(repeating: 0, count: 2 * 4 * 2048)
+    allpassLen.initialize(repeating: 1, count: 8)
+    allpassPos.initialize(repeating: 0, count: 8)
+    predelay.initialize(repeating: 0, count: 2 * 8192)
+    flux.initialize(repeating: 0, count: 512)
+    acBuf.initialize(repeating: 0, count: 64)
+    djCoefs.initialize(repeating: 0, count: 10)
+    djMemory.initialize(repeating: 0, count: 8 * 2 * 4)
   }
 
   deinit {
     coefs.deallocate()
     active.deallocate()
     memory.deallocate()
+    ring.deallocate()
+    combBuf.deallocate()
+    combLen.deallocate()
+    combPos.deallocate()
+    combStore.deallocate()
+    allpassBuf.deallocate()
+    allpassLen.deallocate()
+    allpassPos.deallocate()
+    predelay.deallocate()
+    flux.deallocate()
+    acBuf.deallocate()
+    djCoefs.deallocate()
+    djMemory.deallocate()
   }
 
   func prepare(_ format: AudioStreamBasicDescription) {
@@ -1146,6 +1327,38 @@ final class GhostTapContext {
     supported = isFloat && format.mBitsPerChannel == 32
     interleaved = (format.mFormatFlags & kAudioFormatFlagIsNonInterleaved) == 0 && channels > 1
     for i in 0..<(8 * 10 * 4) { memory[i] = 0 }
+    // Largos de los ecos según la frecuencia de la canción.
+    let scale = sampleRate / 44100
+    for side in 0..<2 {
+      for c in 0..<8 {
+        let base = GhostTapContext.combTuning[c] + (side == 1 ? GhostTapContext.stereoSpread : 0)
+        combLen[side * 8 + c] = max(1, min(GhostTapContext.combCap, Int(Float(base) * scale)))
+        combPos[side * 8 + c] = 0
+        combStore[side * 8 + c] = 0
+      }
+      for a in 0..<4 {
+        let base = GhostTapContext.allpassTuning[a] + (side == 1 ? GhostTapContext.stereoSpread : 0)
+        allpassLen[side * 4 + a] = max(1, min(GhostTapContext.allpassCap, Int(Float(base) * scale)))
+        allpassPos[side * 4 + a] = 0
+      }
+    }
+    for i in 0..<(2 * 8 * 4096) { combBuf[i] = 0 }
+    for i in 0..<(2 * 4 * 2048) { allpassBuf[i] = 0 }
+    for i in 0..<(2 * 8192) { predelay[i] = 0 }
+    predelayPos = 0
+    beatBlock = max(256, Int(sampleRate * 0.023))
+    beatCoef = 1 - expf(-2 * Float.pi * 150 / sampleRate)
+    beatLowpass = 0
+    beatEnergy = 0
+    beatCount = 0
+    beatAverage = 0
+    fluxPos = 0
+    fluxCount = 0
+    rmsAcc = 0
+    loudShort = 0
+    loudSum = 0
+    loudBlocks = 0
+    blocksSinceReport = 0
     version = -1
   }
 
@@ -1155,8 +1368,25 @@ final class GhostTapContext {
     version = current
     on = GhostEq.enabled
     karaoke = GhostEq.karaoke
+    pitchRatio = GhostEq.pitch
+    shifting = abs(pitchRatio - 1) > 0.002
     gain = powf(10, GhostEq.preampDb / 20)
     spatial = GhostEq.spatial
+    reverbOn = GhostEq.reverbMix > 0.01
+    let mix = GhostEq.reverbMix
+    reverbWet = mix * 0.9
+    reverbDry = 1 - mix * 0.35
+    feedback = 0.7 + 0.28 * GhostEq.reverbSize
+    damp = 0.2 + 0.6 * GhostEq.reverbDamp
+    predelayLen = max(0, min(GhostTapContext.predelayCap - 1,
+                             Int(GhostEq.reverbPredelayMs / 1000 * sampleRate)))
+    analyzeOn = GhostEq.djAnalyze
+    djOn = GhostEq.djActive
+    djTargets = (GhostEq.djOutLow, GhostEq.djOutHigh, GhostEq.djInLow, GhostEq.djInHigh)
+    beatOn = GhostBeatHaptics.shared.enabled
+    beatThreshold = 1.3 + (1 - GhostBeatHaptics.shared.sensitivity) * 0.7
+    orbitOn = GhostEq.orbit
+    orbitStep = GhostEq.orbitHz / sampleRate
     let q: Float = 1.41
     for band in 0..<10 {
       let g = GhostEq.gains[band]
@@ -1203,10 +1433,375 @@ final class GhostTapContext {
     return x
   }
 
-  func process(_ list: UnsafeMutablePointer<AudioBufferList>, frames: Int) {
+  /// Cambia el tono de un canal (las muestras están cada [stride]).
+  private func shiftChannel(
+    _ data: UnsafeMutablePointer<Float>,
+    stride: Int,
+    count: Int,
+    channel: Int
+  ) {
+    let size = GhostTapContext.ringSize
+    let mask = size - 1
+    let window = GhostTapContext.window
+    let step = (1 - pitchRatio) / window
+    let base = channel * size
+    var phase = pitchPhase
+    for i in 0..<count {
+      let w = (ringWrite + i) & mask
+      let x = data[i * stride]
+      ring[base + w] = x
+      phase += step
+      if phase >= 1 { phase -= 1 }
+      if phase < 0 { phase += 1 }
+      var y: Float = 0
+      for head in 0..<2 {
+        var d = phase + (head == 0 ? 0 : 0.5)
+        if d >= 1 { d -= 1 }
+        let delay = d * window + 1
+        let readPos = Float(w) - delay
+        let floorPos = floorf(readPos)
+        let frac = readPos - floorPos
+        let i0 = (Int(floorPos) % size + size) & mask
+        let i1 = (i0 + 1) & mask
+        let sample = ring[base + i0] * (1 - frac) + ring[base + i1] * frac
+        let gain = 0.5 - 0.5 * cosf(2 * Float.pi * d)
+        y += sample * gain
+      }
+      data[i * stride] = y
+    }
+  }
+
+  private func shiftPitch(_ buffers: UnsafeMutableAudioBufferListPointer, frames: Int) {
+    let startPhase = pitchPhase
+    var endPhase = startPhase
+    if interleaved {
+      guard let data = buffers.first?.mData?.assumingMemoryBound(to: Float.self) else { return }
+      for c in 0..<channels {
+        pitchPhase = startPhase
+        shiftChannel(data + c, stride: channels, count: frames, channel: c)
+      }
+    } else {
+      for (index, buffer) in buffers.enumerated() where index < GhostTapContext.maxChannels {
+        guard let data = buffer.mData?.assumingMemoryBound(to: Float.self) else { continue }
+        let count = min(frames, Int(buffer.mDataByteSize) / MemoryLayout<Float>.size)
+        pitchPhase = startPhase
+        shiftChannel(data, stride: 1, count: count, channel: index)
+      }
+    }
+    // La fase avanza igual para todos los canales.
+    let step = (1 - pitchRatio) / GhostTapContext.window
+    endPhase = startPhase + step * Float(frames)
+    endPhase -= floorf(endPhase)
+    pitchPhase = endPhase
+    ringWrite = (ringWrite + frames) & (GhostTapContext.ringSize - 1)
+  }
+
+  /// Un lado del reverb: 8 peines en paralelo y 4 pasa-todo en serie.
+  @inline(__always)
+  private func reverbSide(_ input: Float, side: Int) -> Float {
+    var out: Float = 0
+    for c in 0..<8 {
+      let k = side * 8 + c
+      let base = k * GhostTapContext.combCap
+      let pos = combPos[k]
+      let y = combBuf[base + pos]
+      combStore[k] = y * (1 - damp) + combStore[k] * damp
+      combBuf[base + pos] = input + combStore[k] * feedback
+      combPos[k] = pos + 1 >= combLen[k] ? 0 : pos + 1
+      out += y
+    }
+    for a in 0..<4 {
+      let k = side * 4 + a
+      let base = k * GhostTapContext.allpassCap
+      let pos = allpassPos[k]
+      let buffered = allpassBuf[base + pos]
+      allpassBuf[base + pos] = out + buffered * 0.5
+      out = buffered - out
+      allpassPos[k] = pos + 1 >= allpassLen[k] ? 0 : pos + 1
+    }
+    return out
+  }
+
+  /// Sala y 8D sobre un par izquierdo/derecho (las muestras van cada [stride]).
+  private func applyRoom(
+    _ left: UnsafeMutablePointer<Float>,
+    _ right: UnsafeMutablePointer<Float>,
+    stride: Int,
+    count: Int
+  ) {
+    for i in 0..<count {
+      var l = left[i * stride]
+      var r = right[i * stride]
+      if orbitOn {
+        // La música da vueltas: paneo de potencia constante y un poco más
+        // apagado cuando pasa por detrás.
+        let angle = 2 * Float.pi * orbitPhase
+        orbitPhase += orbitStep
+        if orbitPhase >= 1 { orbitPhase -= 1 }
+        let pan = sinf(angle)
+        let behind = 0.82 + 0.18 * cosf(angle)
+        let theta = (pan + 1) * Float.pi / 4
+        let mono = (l + r) * 0.5
+        let depth: Float = 0.85
+        l = (l * (1 - depth) + mono * cosf(theta) * 1.41 * depth) * behind
+        r = (r * (1 - depth) + mono * sinf(theta) * 1.41 * depth) * behind
+      }
+      if reverbOn {
+        var inL = l, inR = r
+        if predelayLen > 0 {
+          let w = predelayPos
+          let rd = (w - predelayLen + GhostTapContext.predelayCap) % GhostTapContext.predelayCap
+          predelay[w] = l
+          predelay[GhostTapContext.predelayCap + w] = r
+          inL = predelay[rd]
+          inR = predelay[GhostTapContext.predelayCap + rd]
+          predelayPos = (w + 1) % GhostTapContext.predelayCap
+        }
+        let input = (inL + inR) * 0.015
+        let outL = reverbSide(input, side: 0)
+        let outR = reverbSide(input, side: 1)
+        l = l * reverbDry + (outL * 0.85 + outR * 0.15) * reverbWet
+        r = r * reverbDry + (outR * 0.85 + outL * 0.15) * reverbWet
+      }
+      // Que no reviente.
+      if abs(l) > 0.98 { l = (l < 0 ? -1 : 1) * (0.98 + 0.02 * tanhf((abs(l) - 0.98) / 0.02)) }
+      if abs(r) > 0.98 { r = (r < 0 ? -1 : 1) * (0.98 + 0.02 * tanhf((abs(r) - 0.98) / 0.02)) }
+      left[i * stride] = l
+      right[i * stride] = r
+    }
+  }
+
+  private func roomPass(_ buffers: UnsafeMutableAudioBufferListPointer, frames: Int) {
+    guard reverbOn || orbitOn else { return }
+    if interleaved {
+      guard channels == 2,
+            let data = buffers.first?.mData?.assumingMemoryBound(to: Float.self)
+      else { return }
+      applyRoom(data, data + 1, stride: 2, count: frames)
+      return
+    }
+    guard buffers.count == 2,
+          let left = buffers[0].mData?.assumingMemoryBound(to: Float.self),
+          let right = buffers[1].mData?.assumingMemoryBound(to: Float.self)
+    else { return }
+    let count = min(
+      frames,
+      Int(buffers[0].mDataByteSize) / MemoryLayout<Float>.size,
+      Int(buffers[1].mDataByteSize) / MemoryLayout<Float>.size
+    )
+    applyRoom(left, right, stride: 1, count: count)
+  }
+
+  /// Coeficientes de los dos estantes (bajos y agudos) del Modo DJ.
+  private func djDesign(low: Float, high: Float) {
+    func shelf(_ gain: Float, _ freq: Float, _ isHigh: Bool, _ offset: Int) {
+      let a = powf(10, gain / 40)
+      let w0 = 2 * Float.pi * min(freq, sampleRate * 0.45) / sampleRate
+      let cosw = cosf(w0)
+      let alpha = sinf(w0) / 2 * sqrtf(2)
+      let sq = 2 * sqrtf(a) * alpha
+      let b0: Float, b1: Float, b2: Float, a0: Float, a1: Float, a2: Float
+      if isHigh {
+        b0 = a * ((a + 1) + (a - 1) * cosw + sq)
+        b1 = -2 * a * ((a - 1) + (a + 1) * cosw)
+        b2 = a * ((a + 1) + (a - 1) * cosw - sq)
+        a0 = (a + 1) - (a - 1) * cosw + sq
+        a1 = 2 * ((a - 1) - (a + 1) * cosw)
+        a2 = (a + 1) - (a - 1) * cosw - sq
+      } else {
+        b0 = a * ((a + 1) - (a - 1) * cosw + sq)
+        b1 = 2 * a * ((a - 1) - (a + 1) * cosw)
+        b2 = a * ((a + 1) - (a - 1) * cosw - sq)
+        a0 = (a + 1) + (a - 1) * cosw + sq
+        a1 = -2 * ((a - 1) + (a + 1) * cosw)
+        a2 = (a + 1) + (a - 1) * cosw - sq
+      }
+      djCoefs[offset] = b0 / a0
+      djCoefs[offset + 1] = b1 / a0
+      djCoefs[offset + 2] = b2 / a0
+      djCoefs[offset + 3] = a1 / a0
+      djCoefs[offset + 4] = a2 / a0
+    }
+    shelf(low, 250, false, 0)
+    shelf(high, 4000, true, 5)
+    djLow = low
+    djHigh = high
+  }
+
+  @inline(__always)
+  private func djFilter(_ sample: Float, channel: Int) -> Float {
+    var x = sample
+    for band in 0..<2 {
+      let c = band * 5
+      let m = (channel * 2 + band) * 4
+      let y = djCoefs[c] * x + djCoefs[c + 1] * djMemory[m] + djCoefs[c + 2] * djMemory[m + 1]
+        - djCoefs[c + 3] * djMemory[m + 2] - djCoefs[c + 4] * djMemory[m + 3]
+      djMemory[m + 1] = djMemory[m]
+      djMemory[m] = x
+      djMemory[m + 3] = djMemory[m + 2]
+      djMemory[m + 2] = y
+      x = y
+    }
+    return x
+  }
+
+  /// Modo DJ sobre este bloque. La canción que entra es la que va en sus
+  /// primeros 20 segundos; la otra es la que sale.
+  private func djPass(_ buffers: UnsafeMutableAudioBufferListPointer, frames: Int, startTime: Double) {
+    var low: Float = 0
+    var high: Float = 0
+    if djOn && startTime.isFinite {
+      let incoming = startTime < 20
+      low = incoming ? djTargets.2 : djTargets.0
+      high = incoming ? djTargets.3 : djTargets.1
+    }
+    let flat = abs(low) < 0.05 && abs(high) < 0.05
+    if flat && !djShelving { return }
+    if abs(low - djLow) > 0.1 || abs(high - djHigh) > 0.1 || !djShelving {
+      djDesign(low: low, high: high)
+    }
+    djShelving = !flat
+    if flat {
+      for i in 0..<(8 * 2 * 4) { djMemory[i] = 0 }
+      return
+    }
+    if interleaved {
+      guard let data = buffers.first?.mData?.assumingMemoryBound(to: Float.self) else { return }
+      for i in 0..<frames {
+        for c in 0..<channels { data[i * channels + c] = djFilter(data[i * channels + c], channel: c) }
+      }
+      return
+    }
+    for (index, buffer) in buffers.enumerated() where index < GhostTapContext.maxChannels {
+      guard let data = buffer.mData?.assumingMemoryBound(to: Float.self) else { continue }
+      let count = min(frames, Int(buffer.mDataByteSize) / MemoryLayout<Float>.size)
+      for i in 0..<count { data[i] = djFilter(data[i], channel: index) }
+    }
+  }
+
+  /// Modo DJ: guarda la fuerza de cada golpe y cada ~2 s calcula el BPM.
+  private func analyzeBlock(energy: Float, rms: Float, time: Double) {
+    let blockDur = Float(beatBlock) / sampleRate
+    let logEnergy = logf(energy + 1e-7)
+    flux[fluxPos] = max(0, logEnergy - prevLogEnergy)
+    prevLogEnergy = logEnergy
+    fluxPos = (fluxPos + 1) & 511
+    fluxCount = min(512, fluxCount + 1)
+    loudShort += (rms - loudShort) * min(1, blockDur / 1.5)
+    if rms > 1e-4 {
+      loudSum += Double(rms)
+      loudBlocks += 1
+    }
+    blocksSinceReport += 1
+    if blocksSinceReport < Int(2 / blockDur) { return }
+    blocksSinceReport = 0
+    var bpm: Float = 0
+    var confidence: Float = 0
+    let n = fluxCount
+    let minLag = max(2, Int(floorf(60 / (180 * blockDur))))
+    let maxLag = min(61, Int(ceilf(60 / (70 * blockDur))))
+    if n >= 256 && maxLag > minLag {
+      var mean: Float = 0
+      for i in 0..<n { mean += flux[i] }
+      mean /= Float(n)
+      let start = fluxPos - n
+      @inline(__always) func v(_ i: Int) -> Float { flux[(start + i) & 511] - mean }
+      var ac0: Float = 0
+      for i in 0..<n { ac0 += v(i) * v(i) }
+      var best: Float = 0
+      var bestLag = 0
+      for lag in minLag...(maxLag + 1) {
+        var sum: Float = 0
+        for i in lag..<n { sum += v(i) * v(i - lag) }
+        acBuf[lag] = sum
+        if lag <= maxLag && sum > best {
+          best = sum
+          bestLag = lag
+        }
+      }
+      if bestLag > minLag && ac0 > 0 {
+        let y0 = acBuf[bestLag - 1], y1 = best, y2 = acBuf[bestLag + 1]
+        let denom = y0 - 2 * y1 + y2
+        let shift = abs(denom) > 1e-9 ? 0.5 * (y0 - y2) / denom : 0
+        let lag = Float(bestLag) + max(-0.5, min(0.5, shift))
+        bpm = 60 / (lag * blockDur)
+        confidence = best / ac0
+        while bpm > 0 && bpm < 85 { bpm *= 2 }
+        while bpm > 175 { bpm /= 2 }
+      }
+    }
+    let average = loudBlocks > 0 ? Float(loudSum / Double(loudBlocks)) : 0
+    let ratio = average > 0 ? loudShort / average : 1
+    let report: [String: Any] = [
+      "bpm": Double(bpm), "confidence": Double(confidence), "loud": Double(ratio), "time": time,
+    ]
+    DispatchQueue.main.async {
+      GhostBeatHaptics.shared.channel?.invokeMethod("tempo", arguments: report)
+    }
+  }
+
+  /// Busca golpes de bajo y los anota con su tiempo dentro de la canción.
+  private func detectBeats(
+    _ buffers: UnsafeMutableAudioBufferListPointer, frames: Int, startTime: Double
+  ) {
+    guard startTime.isFinite else { return }
+    var left: UnsafeMutablePointer<Float>?
+    var right: UnsafeMutablePointer<Float>?
+    var stride = 1
+    if interleaved {
+      left = buffers.first?.mData?.assumingMemoryBound(to: Float.self)
+      right = left.map { $0 + 1 }
+      stride = channels
+    } else {
+      left = buffers.first?.mData?.assumingMemoryBound(to: Float.self)
+      right = buffers.count > 1 ? buffers[1].mData?.assumingMemoryBound(to: Float.self) : left
+    }
+    guard let l = left, let r = right else { return }
+    let block = Float(beatBlock)
+    let alpha: Float = 0.023 / 1.2
+    for i in 0..<frames {
+      let mono = (l[i * stride] + r[i * stride]) * 0.5
+      beatLowpass += beatCoef * (mono - beatLowpass)
+      beatEnergy += beatLowpass * beatLowpass
+      rmsAcc += mono * mono
+      beatCount += 1
+      if beatCount < beatBlock { continue }
+      let e = beatEnergy / block
+      let blockRms = sqrtf(rmsAcc / block)
+      beatEnergy = 0
+      rmsAcc = 0
+      beatCount = 0
+      if analyzeOn {
+        analyzeBlock(energy: e, rms: blockRms, time: startTime + Double(i) / Double(sampleRate))
+      }
+      if !beatOn { continue }
+      let average = beatAverage
+      beatAverage = average == 0 ? e : average + alpha * (e - average)
+      let rising = e > beatPrevious * 1.05
+      beatPrevious = e
+      let time = startTime + Double(i) / Double(sampleRate)
+      guard average > 0, e > 2e-5, rising, e > average * beatThreshold,
+            time - beatLastTime > 0.27
+      else { continue }
+      beatLastTime = time
+      let intensity = max(0.25, min(1, (e / average - beatThreshold) / 1.5 + 0.4))
+      GhostBeatHaptics.shared.schedule(item: item, time: time, intensity: intensity)
+    }
+  }
+
+  func process(
+    _ list: UnsafeMutablePointer<AudioBufferList>, frames: Int, startTime: Double = .nan
+  ) {
     refresh()
-    guard on || karaoke, supported, frames > 0 else { return }
+    guard on || karaoke || shifting || reverbOn || orbitOn || beatOn || analyzeOn || djOn || djShelving,
+          supported, frames > 0 else { return }
     let buffers = UnsafeMutableAudioBufferListPointer(list)
+    if beatOn || analyzeOn { detectBeats(buffers, frames: frames, startTime: startTime) }
+    if djOn || djShelving { djPass(buffers, frames: frames, startTime: startTime) }
+    guard on || karaoke || shifting || reverbOn || orbitOn else { return }
+    if shifting { shiftPitch(buffers, frames: frames) }
+    defer { roomPass(buffers, frames: frames) }
+    guard on || karaoke else { return }
     if interleaved {
       guard let data = buffers.first?.mData?.assumingMemoryBound(to: Float.self) else { return }
       let ch = channels
@@ -1282,11 +1877,106 @@ private let ghostTapUnprepare: MTAudioProcessingTapUnprepareCallback = { _ in }
 
 private let ghostTapProcess: MTAudioProcessingTapProcessCallback = {
   tap, numberFrames, _, bufferList, numberFramesOut, flagsOut in
+  var range = CMTimeRange()
   let status = MTAudioProcessingTapGetSourceAudio(
-    tap, numberFrames, bufferList, flagsOut, nil, numberFramesOut
+    tap, numberFrames, bufferList, flagsOut, &range, numberFramesOut
   )
   guard status == noErr else { return }
-  ghostContext(tap).process(bufferList, frames: Int(numberFramesOut.pointee))
+  let start = range.start.isValid ? CMTimeGetSeconds(range.start) : .nan
+  ghostContext(tap).process(bufferList, frames: Int(numberFramesOut.pointee), startTime: start)
+}
+
+// MARK: - Vibración al ritmo
+//
+// El tap encuentra los golpes un poquito antes de que suenen; aquí se guardan
+// con su tiempo dentro de la canción y se vibra justo cuando la canción llega
+// ahí (así queda sincronizado aunque uses AirPods).
+
+final class GhostBeatHaptics {
+  static let shared = GhostBeatHaptics()
+
+  var channel: FlutterMethodChannel?
+  private(set) var enabled = false
+  private(set) var strength: Float = 0.7
+  private(set) var sensitivity: Float = 0.5
+
+  private struct Pending {
+    weak var item: AVPlayerItem?
+    let time: Double
+    let intensity: Float
+    let created: CFTimeInterval
+  }
+
+  private let lock = NSLock()
+  private var pending: [Pending] = []
+  private var timer: Timer?
+  private var generator: UIImpactFeedbackGenerator?
+  private var lastFire: CFTimeInterval = 0
+
+  func configure(enabled: Bool, strength: Float, sensitivity: Float) {
+    self.strength = max(0, min(1, strength))
+    self.sensitivity = max(0, min(1, sensitivity))
+    self.enabled = enabled
+    GhostEq.version &+= 1
+    if enabled {
+      if generator == nil { generator = UIImpactFeedbackGenerator(style: .heavy) }
+      generator?.prepare()
+      if timer == nil {
+        let t = Timer(timeInterval: 1.0 / 90.0, repeats: true) { [weak self] _ in self?.tick() }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+      }
+    } else {
+      timer?.invalidate()
+      timer = nil
+      generator = nil
+      lock.lock(); pending.removeAll(); lock.unlock()
+    }
+  }
+
+  /// Lo llama el hilo de audio.
+  func schedule(item: AVPlayerItem?, time: Double, intensity: Float) {
+    guard enabled, let item = item else { return }
+    lock.lock()
+    if pending.count < 64 {
+      pending.append(Pending(item: item, time: time, intensity: intensity, created: CACurrentMediaTime()))
+    }
+    lock.unlock()
+  }
+
+  private func tick() {
+    lock.lock()
+    let list = pending
+    lock.unlock()
+    guard !list.isEmpty else { return }
+    let nowClock = CACurrentMediaTime()
+    var keep: [Pending] = []
+    var fire: Float = 0
+    for beat in list {
+      guard let item = beat.item, nowClock - beat.created < 4 else { continue }
+      let now = CMTimeGetSeconds(item.currentTime())
+      if !now.isFinite { continue }
+      if now >= beat.time - 0.012 {
+        // Si ya pasó hace rato (adelantaste la canción), se descarta.
+        if now - beat.time < 0.12 { fire = max(fire, beat.intensity) }
+      } else if beat.time - now < 3 {
+        keep.append(beat)
+      }
+    }
+    lock.lock()
+    // Conserva lo que llegó mientras tanto.
+    let added = pending.count > list.count ? Array(pending[list.count...]) : []
+    pending = keep + added
+    lock.unlock()
+    if fire > 0 && nowClock - lastFire > 0.2 {
+      lastFire = nowClock
+      if UIApplication.shared.applicationState == .active {
+        generator?.impactOccurred(intensity: CGFloat(max(0.15, min(1, fire * (0.35 + strength * 0.65)))))
+        generator?.prepare()
+      }
+      channel?.invokeMethod("beat", arguments: Double(fire))
+    }
+  }
 }
 
 // MARK: - Descargas en segundo plano (iPhone)

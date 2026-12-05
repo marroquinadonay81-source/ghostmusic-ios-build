@@ -11,6 +11,9 @@ import 'core/stability/crash_guard.dart';
 import 'features/themes/ghost_themes.dart';
 import 'dart:ui' show PlatformDispatcher;
 import 'features/ai/ghost_dj.dart';
+import 'features/sound/ghost_mix_it.dart';
+import 'features/sound/ghost_usb_dac.dart';
+import 'features/sound/ghost_song_tuning.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -271,6 +274,10 @@ class GhostMusicApp extends ConsumerWidget {
     ref.watch(homeScreenWidgetSyncProvider);
     // Ghost AI: mantiene vivo el modo locutor en toda la app.
     ref.watch(ghostDjProvider);
+    // Sonido por canción: velocidad, tono y ecualizador guardados.
+    ref.watch(ghostSongTuningProvider);
+    ref.watch(ghostMixItProvider);
+    ref.watch(ghostUsbDacProvider);
     final liteMode = ref.watch(performanceLiteProvider);
     // GhostMusic: temas visuales (Metálica, Cómic, Esmeralda).
     final ghostTheme = ref.watch(ghostVisualThemeProvider);

@@ -257,12 +257,12 @@ class _GhostClipVideoState extends State<GhostClipVideo>
       await (native.setProperty('vid', 'auto') as Future<void>);
       await GhostProxy.applyToMpv(native);
       // El video va a la misma velocidad que la música (PC).
-      await player.setRate(GhostSoundSettings.instance.playbackRate);
+      await player.setRate(GhostSoundSettings.instance.effectiveRate);
       void followRate() {
         final mpv = _mpv;
         if (mpv != null) {
           unawaited(
-            mpv.setRate(GhostSoundSettings.instance.playbackRate)
+            mpv.setRate(GhostSoundSettings.instance.effectiveRate)
                 .catchError((Object _) {}),
           );
         }

@@ -37,7 +37,7 @@ class GhostSpeedButton extends StatelessWidget {
     return ListenableBuilder(
       listenable: settings,
       builder: (context, _) {
-        final rate = settings.playbackRate;
+        final rate = settings.effectiveRate;
         final fg = color ?? Theme.of(context).colorScheme.onSurface;
         final changed = rate != 1.0;
         return PopupMenuButton<double>(

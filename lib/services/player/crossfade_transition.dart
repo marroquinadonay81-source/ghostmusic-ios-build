@@ -4,6 +4,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 
+import '../../features/sound/ghost_dj.dart';
+
 class CrossfadeGains {
   const CrossfadeGains({required this.outgoing, required this.incoming});
 
@@ -77,6 +79,12 @@ Duration? crossfadeStartDuration({
   Duration minimumRemaining = const Duration(milliseconds: 350),
   bool allowLateStart = false,
 }) {
+  // Modo DJ: largo según el ritmo y arranque en el final de la canción.
+  configuredDuration = GhostDjMode.instance.adjustCrossfadeDuration(
+    configuredDuration,
+    trackDuration,
+    position,
+  );
   if (!enabled ||
       disposed ||
       overlapActive ||
@@ -103,7 +111,9 @@ Duration? crossfadeStartDuration({
         ? configuredDuration
         : minimumRemaining;
   }
-  return remaining < configuredDuration ? remaining : configuredDuration;
+  return GhostDjMode.instance.capRampLength(
+    remaining < configuredDuration ? remaining : configuredDuration,
+  );
 }
 
 CrossfadeGains crossfadeGains({
@@ -206,6 +216,7 @@ class CrossfadeRamp {
     _watch.stop();
     _timer?.cancel();
     _timer = null;
+    GhostDjMode.instance.onRampEnd();
     _completion.complete(false);
   }
 
@@ -224,6 +235,8 @@ class CrossfadeRamp {
       await applyGains(
         crossfadeGains(masterVolume: 1, progress: currentProgress),
       );
+      // Modo DJ: bajos y agudos de cada canción durante el cambio.
+      GhostDjMode.instance.onRamp(currentProgress);
       if (_cancelled || _completion.isCompleted || currentProgress < 1) {
         return;
       }

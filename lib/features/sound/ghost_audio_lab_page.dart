@@ -11,6 +11,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../music/presentation/providers/music_providers.dart';
 import 'ghost_audio_lab.dart';
+import 'ghost_autoeq.dart';
+import 'ghost_dj.dart';
+import 'ghost_mix_it.dart';
+import 'ghost_song_tuning.dart';
+import 'ghost_usb_dac.dart';
 import 'ghost_sound.dart';
 
 const _bg = Color(0xFF07070A);
@@ -105,6 +110,19 @@ class GhostAudioLabPage extends ConsumerWidget {
                 ),
               ),
               _LabCard(
+                title: 'AutoEQ',
+                icon: Icons.headphones_rounded,
+                colors: const [Color(0xFF4776E6), Color(0xFF38EF7D)],
+                status: lab.autoEqModel == null
+                    ? 'ELEGÍ TUS AUDÍFONOS'
+                    : lab.autoEqModel!.toUpperCase(),
+                active: lab.autoEqModel != null && lab.enabled,
+                art: const _EqArt(),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const GhostAutoEqPage()),
+                ),
+              ),
+              _LabCard(
                 title: 'Efectos',
                 icon: Icons.auto_awesome_rounded,
                 colors: const [Color(0xFFFF6FD8), Color(0xFF8E54E9)],
@@ -114,6 +132,30 @@ class GhostAudioLabPage extends ConsumerWidget {
                 onTap: () => _showEffects(context),
               ),
               _LabCard(
+                title: 'Sala y 8D',
+                icon: Icons.spatial_audio_off_rounded,
+                colors: const [Color(0xFF6A11CB), Color(0xFF2575FC)],
+                status: [
+                  if (lab.roomPreset != null) lab.roomPreset!.label.toUpperCase(),
+                  if (lab.orbit) '8D',
+                ].join(' · ').ifEmptyOff,
+                active: (lab.room != null || lab.orbit) && lab.enabled,
+                art: const _StageArt(),
+                onTap: () => _sheet(context, const _RoomSheet()),
+              ),
+              if (GhostAudioLab.supportsHaptics)
+                _LabCard(
+                  title: 'Vibración al ritmo',
+                  icon: Icons.vibration_rounded,
+                  colors: const [Color(0xFFFF416C), Color(0xFFFF4B2B)],
+                  status: lab.hapticBeat
+                      ? 'ON · FUERZA ${(lab.hapticStrength * 100).round()}%'
+                      : 'OFF',
+                  active: lab.hapticBeat,
+                  art: const _WaveArt(),
+                  onTap: () => _sheet(context, const _HapticSheet()),
+                ),
+              _LabCard(
                 title: 'Escenario',
                 icon: Icons.surround_sound_rounded,
                 colors: const [Color(0xFFFF9A44), Color(0xFFFF4E7A)],
@@ -122,16 +164,48 @@ class GhostAudioLabPage extends ConsumerWidget {
                 art: const _StageArt(),
                 onTap: () => _showStages(context),
               ),
-              if (GhostAudioLab.fullEngine)
               _LabCard(
                 title: 'Velocidad y tono',
                 icon: Icons.speed_rounded,
                 colors: const [Color(0xFF11998E), Color(0xFF38EF7D)],
                 status:
-                    '${lab.speed.toStringAsFixed(2)}x · tono ${lab.pitch == 1 ? 'normal' : lab.pitch.toStringAsFixed(2)}',
-                active: (lab.speed != 1 || lab.pitch != 1) && lab.enabled,
+                    '${lab.globalSpeed.toStringAsFixed(2)}x · tono ${lab.pitch == 1 ? 'normal' : lab.pitch.toStringAsFixed(2)}',
+                active: (lab.globalSpeed != 1 || lab.pitch != 1) && lab.enabled,
                 art: const _DialArt(),
                 onTap: () => _showRate(context),
+              ),
+              ListenableBuilder(
+                listenable: GhostSongTuning.instance,
+                builder: (context, _) {
+                  final tune = GhostSongTuning.instance.active;
+                  final saved = tune != null && !tune.isEmpty;
+                  return _LabCard(
+                    title: 'Esta canción',
+                    icon: Icons.tune_rounded,
+                    colors: const [Color(0xFF8E54E9), Color(0xFF4776E6)],
+                    status: saved ? 'AJUSTES GUARDADOS' : 'USA LOS GENERALES',
+                    active: saved,
+                    art: const _DialArt(),
+                    onTap: () => showGhostSongTuningSheet(context),
+                  );
+                },
+              ),
+              ListenableBuilder(
+                listenable: GhostDjMode.instance,
+                builder: (context, _) {
+                  final dj = GhostDjMode.instance;
+                  return _LabCard(
+                    title: 'Modo DJ',
+                    icon: Icons.album_rounded,
+                    colors: const [Color(0xFFFC466B), Color(0xFF3F5EFB)],
+                    status: dj.enabled && crossfadeOn
+                        ? 'ON · ${dj.currentStyle.label.toUpperCase()}'
+                        : (dj.enabled ? 'PRENDÉ EL CROSSFADE' : 'OFF'),
+                    active: dj.enabled && crossfadeOn,
+                    art: const _FadeArt(),
+                    onTap: () => _sheet(context, const _DjSheet()),
+                  );
+                },
               ),
               _LabCard(
                 title: 'Transiciones',
@@ -142,6 +216,36 @@ class GhostAudioLabPage extends ConsumerWidget {
                 art: const _FadeArt(),
                 onTap: () => _showTransitions(context, ref),
               ),
+              if (GhostUsbDac.available)
+                ListenableBuilder(
+                  listenable: Listenable.merge([GhostUsbDac.instance, GhostSoundSettings.instance]),
+                  builder: (context, _) {
+                    final dac = GhostUsbDac.instance;
+                    final String status;
+                    final bool on;
+                    if (GhostUsbDac.isAndroid) {
+                      on = dac.enabled && dac.active;
+                      status = !dac.enabled
+                          ? (dac.deviceName == null ? 'OFF' : 'DAC CONECTADO · OFF')
+                          : (dac.active
+                                ? 'ON · ${(dac.activeRate / 1000).toStringAsFixed(1)} kHz ${dac.activeBits}'
+                                : (dac.deviceName == null ? 'ESPERANDO DAC' : 'NO DISPONIBLE'));
+                    } else {
+                      on = GhostSoundSettings.instance.bitPerfect;
+                      status = on ? 'ON · EXCLUSIVO SIN FILTROS' : 'OFF';
+                    }
+                    return _LabCard(
+                      title: 'DAC USB bit-perfect',
+                      icon: Icons.usb_rounded,
+                      colors: const [Color(0xFFF2994A), Color(0xFFF2C94C)],
+                      status: status,
+                      active: on,
+                      art: const _WaveArt(),
+                      compact: true,
+                      onTap: () => _sheet(context, const _DacSheet()),
+                    );
+                  },
+                ),
               _LabCard(
                 title: 'Calidad de audio',
                 icon: Icons.graphic_eq_rounded,
@@ -275,8 +379,8 @@ class GhostAudioLabPage extends ConsumerWidget {
             _SliderRow(
               icon: Icons.speed_rounded,
               label: 'Velocidad',
-              value: (lab.speed - 0.5) / 1.5,
-              display: '${lab.speed.toStringAsFixed(2)}x',
+              value: (lab.globalSpeed - 0.5) / 1.5,
+              display: '${lab.globalSpeed.toStringAsFixed(2)}x',
               onChanged: (v) => lab.setSpeed(((0.5 + v * 1.5) * 20).round() / 20),
             ),
             _SliderRow(
@@ -1271,4 +1375,958 @@ class _ArtPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _ArtPainter old) => old.kind != kind;
+}
+
+
+extension on String {
+  String get ifEmptyOff => isEmpty ? 'OFF' : this;
+}
+
+/// Hoja de Sala (reverb) y sonido 8D.
+class _RoomSheet extends StatelessWidget {
+  const _RoomSheet();
+
+  static const _icons = <String, IconData>{
+    'room': Icons.bed_rounded,
+    'studio': Icons.mic_external_on_rounded,
+    'hall': Icons.theater_comedy_rounded,
+    'church': Icons.church_rounded,
+    'arena': Icons.stadium_rounded,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final lab = GhostAudioLab.instance;
+    return ListenableBuilder(
+      listenable: lab,
+      builder: (context, _) {
+        final room = lab.roomPreset;
+        return SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const _Grabber(),
+              const _SheetTitle('Sala y 8D'),
+              Center(
+                child: _OrbitView(
+                  spinning: lab.orbit && lab.enabled,
+                  speed: lab.orbitSpeed,
+                  roomSize: room == null ? 0 : room.size * (0.4 + lab.roomMix * 0.6),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'SALA',
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.5),
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1.2,
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 88,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: [
+                    _RoomChip(
+                      icon: Icons.block_rounded,
+                      label: 'Nada',
+                      selected: room == null,
+                      onTap: () => lab.setRoom(null),
+                    ),
+                    for (final r in ghostRoomPresets)
+                      _RoomChip(
+                        icon: _icons[r.id] ?? Icons.meeting_room_rounded,
+                        label: r.label,
+                        selected: room?.id == r.id,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          lab.setRoom(r.id);
+                        },
+                      ),
+                  ],
+                ),
+              ),
+              if (room != null) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 6, 4, 8),
+                  child: Text(
+                    room.description,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.6),
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ),
+                _SliderRow(
+                  icon: Icons.blur_on_rounded,
+                  label: 'Cantidad de sala',
+                  value: lab.roomMix,
+                  display: '${(lab.roomMix * 100).round()}%',
+                  onChanged: lab.setRoomMix,
+                ),
+              ],
+              const SizedBox(height: 6),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: lab.orbit,
+                onChanged: (v) {
+                  HapticFeedback.mediumImpact();
+                  lab.setOrbit(v);
+                },
+                title: const Text(
+                  'Sonido 8D',
+                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(
+                  'La música da vueltas alrededor de tu cabeza (mejor con audífonos)',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.55),
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+              if (lab.orbit)
+                _SliderRow(
+                  icon: Icons.threesixty_rounded,
+                  label: 'Rapidez del giro',
+                  value: (lab.orbitSpeed - 0.04) / 0.56,
+                  display: '${(1 / lab.orbitSpeed).toStringAsFixed(1)} s por vuelta',
+                  onChanged: (v) => lab.setOrbitSpeed(0.04 + v * 0.56),
+                ),
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  GhostAudioLab.fullEngine
+                      ? 'En Android la sala usa el reverb del teléfono: algunos modelos no lo traen.'
+                      : (GhostAudioLab.supportsSpatial
+                            ? 'Funciona con la música normal y descargada.'
+                            : 'En PC el audio se corta un instante al cambiar la sala.'),
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.4),
+                    fontSize: 11.5,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _RoomChip extends StatelessWidget {
+  const _RoomChip({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 10),
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          width: 76,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(22),
+            gradient: selected
+                ? const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0xFF6A11CB), Color(0xFF2575FC)],
+                  )
+                : null,
+            color: selected ? null : Colors.white.withValues(alpha: 0.06),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: selected ? 0.3 : 0.08),
+            ),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, color: Colors.white, size: 26),
+              const SizedBox(height: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Dibujito: tu cabeza en el centro, ondas de la sala y la música dando
+/// vueltas (cuando el 8D está prendido).
+class _OrbitView extends StatefulWidget {
+  const _OrbitView({
+    required this.spinning,
+    required this.speed,
+    required this.roomSize,
+  });
+
+  final bool spinning;
+  final double speed;
+  final double roomSize;
+
+  @override
+  State<_OrbitView> createState() => _OrbitViewState();
+}
+
+class _OrbitViewState extends State<_OrbitView> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 4),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 190,
+      height: 190,
+      child: AnimatedBuilder(
+        animation: _c,
+        builder: (context, _) {
+          final seconds = (_c.lastElapsedDuration?.inMicroseconds ?? 0) / 1e6;
+          return CustomPaint(
+            painter: _OrbitPainter(
+              phase: widget.spinning ? (seconds * widget.speed) % 1.0 : 0.0,
+              pulse: _c.value,
+              spinning: widget.spinning,
+              roomSize: widget.roomSize,
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _OrbitPainter extends CustomPainter {
+  _OrbitPainter({
+    required this.phase,
+    required this.pulse,
+    required this.spinning,
+    required this.roomSize,
+  });
+
+  final double phase;
+  final double pulse;
+  final bool spinning;
+  final double roomSize;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final radius = size.width / 2 - 12;
+    // Ondas de la sala (más grandes y lentas cuanto más grande la sala).
+    if (roomSize > 0) {
+      for (var i = 0; i < 3; i++) {
+        final t = (pulse + i / 3) % 1.0;
+        final r = 26 + t * (radius - 26) * (0.5 + roomSize * 0.5);
+        canvas.drawCircle(
+          center,
+          r,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.4
+            ..color = const Color(0xFF8E9BFF).withValues(alpha: (1 - t) * 0.45),
+        );
+      }
+    }
+    // Órbita.
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = Colors.white.withValues(alpha: spinning ? 0.18 : 0.08),
+    );
+    // Cabeza con audífonos.
+    canvas.drawCircle(center, 20, Paint()..color = const Color(0xFF1E1E2A));
+    canvas.drawCircle(
+      center,
+      20,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5
+        ..color = Colors.white24,
+    );
+    final band = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round
+      ..color = Colors.white70;
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: 24),
+      math.pi * 1.1,
+      math.pi * 0.8,
+      false,
+      band,
+    );
+    canvas.drawCircle(center + const Offset(-23, 2), 4.5, Paint()..color = Colors.white70);
+    canvas.drawCircle(center + const Offset(23, 2), 4.5, Paint()..color = Colors.white70);
+    if (!spinning) return;
+    // La música: un punto con estela que da vueltas (arriba = adelante).
+    for (var i = 8; i >= 0; i--) {
+      final a = (phase - i * 0.012) * 2 * math.pi - math.pi / 2;
+      final p = center + Offset(math.cos(a), math.sin(a)) * radius;
+      canvas.drawCircle(
+        p,
+        i == 0 ? 9 : 7 - i * 0.6,
+        Paint()
+          ..color = Color.lerp(
+            const Color(0xFF38EF7D),
+            const Color(0xFF2575FC),
+            i / 8,
+          )!.withValues(alpha: i == 0 ? 1 : 0.5 - i * 0.05),
+      );
+    }
+    final a = phase * 2 * math.pi - math.pi / 2;
+    final p = center + Offset(math.cos(a), math.sin(a)) * radius;
+    final icon = TextPainter(
+      text: const TextSpan(text: '♪', style: TextStyle(fontSize: 11, color: Colors.black)),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    icon.paint(canvas, p - Offset(icon.width / 2, icon.height / 2));
+  }
+
+  @override
+  bool shouldRepaint(_OrbitPainter old) => true;
+}
+
+
+/// Hoja de "Vibración al ritmo": un corazón que late con cada golpe.
+class _HapticSheet extends StatelessWidget {
+  const _HapticSheet();
+
+  @override
+  Widget build(BuildContext context) {
+    final lab = GhostAudioLab.instance;
+    return ListenableBuilder(
+      listenable: lab,
+      builder: (context, _) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const _Grabber(),
+          const _SheetTitle('Vibración al ritmo'),
+          Center(child: _BeatHeart(on: lab.hapticBeat)),
+          const SizedBox(height: 10),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            value: lab.hapticBeat,
+            onChanged: (v) async {
+              HapticFeedback.mediumImpact();
+              final ok = await lab.setHapticBeat(v);
+              if (!ok && context.mounted) {
+                ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                      'Para vibrar al ritmo, Android necesita el permiso de '
+                      'micrófono (solo escucha la música que suena, no graba nada).',
+                    ),
+                  ),
+                );
+              }
+            },
+            title: const Text(
+              'Vibrar con los bajos',
+              style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+            ),
+            subtitle: Text(
+              'El celular vibra con cada golpe de la canción',
+              style: TextStyle(color: Colors.white.withValues(alpha: 0.55), fontSize: 12),
+            ),
+          ),
+          if (lab.hapticBeat) ...[
+            _SliderRow(
+              icon: Icons.bolt_rounded,
+              label: 'Fuerza',
+              value: lab.hapticStrength,
+              display: '${(lab.hapticStrength * 100).round()}%',
+              onChanged: lab.setHapticStrength,
+            ),
+            _SliderRow(
+              icon: Icons.hearing_rounded,
+              label: 'Sensibilidad',
+              value: lab.hapticSensitivity,
+              display: lab.hapticSensitivity < 0.34
+                  ? 'Solo golpes fuertes'
+                  : (lab.hapticSensitivity < 0.67 ? 'Normal' : 'Muchos golpes'),
+              onChanged: lab.setHapticSensitivity,
+            ),
+          ],
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              defaultTargetPlatform == TargetPlatform.iOS
+                  ? 'En iPhone vibra con la app abierta (iOS no deja vibrar en '
+                        'el fondo). Va sincronizado aunque uses AirPods.'
+                  : 'En Android sigue vibrando aunque salgas de la app.',
+              style: TextStyle(color: Colors.white.withValues(alpha: 0.4), fontSize: 11.5),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BeatHeart extends StatefulWidget {
+  const _BeatHeart({required this.on});
+
+  final bool on;
+
+  @override
+  State<_BeatHeart> createState() => _BeatHeartState();
+}
+
+class _BeatHeartState extends State<_BeatHeart> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 380),
+  );
+  double _level = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    GhostAudioLab.instance.beat.addListener(_onBeat);
+  }
+
+  void _onBeat() {
+    if (!mounted || !widget.on) return;
+    _level = GhostAudioLab.instance.beat.value;
+    _c.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    GhostAudioLab.instance.beat.removeListener(_onBeat);
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 170,
+      height: 150,
+      child: AnimatedBuilder(
+        animation: _c,
+        builder: (context, _) {
+          final t = Curves.easeOut.transform(_c.value);
+          final kick = (1 - t) * (_c.isAnimating ? 1 : 0);
+          final scale = 1 + kick * (0.12 + _level * 0.22);
+          return Stack(
+            alignment: Alignment.center,
+            children: [
+              for (var i = 0; i < 2; i++)
+                Opacity(
+                  opacity: _c.isAnimating ? (1 - t) * (0.5 - i * 0.2) : 0,
+                  child: Container(
+                    width: 80 + t * (60 + i * 30),
+                    height: 80 + t * (60 + i * 30),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: const Color(0xFFFF416C), width: 2),
+                    ),
+                  ),
+                ),
+              Transform.scale(
+                scale: scale,
+                child: ShaderMask(
+                  shaderCallback: (r) => const LinearGradient(
+                    colors: [Color(0xFFFF416C), Color(0xFFFF4B2B)],
+                  ).createShader(r),
+                  child: Icon(
+                    Icons.favorite_rounded,
+                    size: 84,
+                    color: widget.on ? Colors.white : Colors.white24,
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+
+/// Hoja del Modo DJ: estilo del cambio y su dibujito.
+class _DjSheet extends ConsumerWidget {
+  const _DjSheet();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final dj = GhostDjMode.instance;
+    final settings = ref.watch(settingsControllerProvider).value;
+    final crossfadeOn = settings?.crossfadeEnabled ?? false;
+    final secs = settings?.crossfadeDuration.inSeconds ?? 5;
+    final controller = ref.read(settingsControllerProvider.notifier);
+    return ListenableBuilder(
+      listenable: dj,
+      builder: (context, _) => SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const _Grabber(),
+            const _SheetTitle('Modo DJ'),
+            Container(
+              height: 150,
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(12, 14, 12, 10),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(22),
+                color: Colors.white.withValues(alpha: 0.04),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+              ),
+              child: Column(
+                children: [
+                  Expanded(child: CustomPaint(painter: _DjCurvePainter(dj.style), size: Size.infinite)),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      const _DjLegend(color: Color(0xFFFC466B), text: 'La que se va'),
+                      const SizedBox(width: 14),
+                      const _DjLegend(color: Color(0xFF3FC5FB), text: 'La que entra'),
+                      const Spacer(),
+                      Text(
+                        '— volumen   ··· bajos',
+                        style: TextStyle(color: Colors.white.withValues(alpha: 0.45), fontSize: 11),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: dj.enabled,
+              onChanged: (v) async {
+                HapticFeedback.mediumImpact();
+                if (v && defaultTargetPlatform == TargetPlatform.android) {
+                  // Para medir el ritmo, Android pide el permiso de micrófono.
+                  final ok = await GhostAudioLab.instance.ensureRecordPermission();
+                  if (!ok && context.mounted) {
+                    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Sin el permiso de micrófono el Modo DJ igual mezcla, '
+                          'pero no puede medir el ritmo ni el final de la canción.',
+                        ),
+                      ),
+                    );
+                  }
+                }
+                dj.setEnabled(v);
+                if (v && !crossfadeOn) {
+                  // El Modo DJ vive dentro del crossfade: se prende con 8 s.
+                  unawaited(controller.setCrossfadeEnabled(true));
+                  unawaited(controller.setCrossfadeDuration(const Duration(seconds: 8)));
+                }
+              },
+              title: const Text(
+                'Mezclar como DJ',
+                style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+              ),
+              subtitle: Text(
+                crossfadeOn
+                    ? 'Cambios de ${secs}s entre canciones (lo cambiás en Transiciones)'
+                    : 'Al prenderlo se activa el crossfade de 8 s',
+                style: TextStyle(color: Colors.white.withValues(alpha: 0.55), fontSize: 12),
+              ),
+            ),
+            if (dj.enabled) ...[
+              Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(18),
+                  gradient: LinearGradient(
+                    colors: [
+                      const Color(0xFFFC466B).withValues(alpha: 0.16),
+                      const Color(0xFF3F5EFB).withValues(alpha: 0.16),
+                    ],
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.graphic_eq_rounded, color: Colors.white),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        !GhostDjMode.canDetectTempo
+                            ? 'En PC no se mide el ritmo; sí el final de la canción'
+                            : (dj.bpm == null
+                                  ? 'Escuchando el ritmo de esta canción…'
+                                  : 'Ritmo de esta canción'),
+                        style: const TextStyle(color: Colors.white70, fontSize: 13),
+                      ),
+                    ),
+                    if (dj.bpm != null)
+                      Text(
+                        '${dj.bpm!.round()} BPM',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    if (dj.outroDetected) ...[
+                      const SizedBox(width: 8),
+                      const Icon(Icons.trending_down_rounded, color: Color(0xFF3FC5FB)),
+                    ],
+                  ],
+                ),
+              ),
+              if (GhostDjMode.canDetectTempo)
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: dj.smartLength,
+                  onChanged: dj.setSmartLength,
+                  title: const Text('Largo según el ritmo', style: TextStyle(color: Colors.white)),
+                  subtitle: Text(
+                    dj.bpm == null
+                        ? 'El cambio dura 8 compases de la canción'
+                        : 'El cambio dura 8 compases: '
+                              '${(8 * 4 * 60 / dj.bpm!).clamp(6, 20).toStringAsFixed(0)} s a este ritmo',
+                    style: TextStyle(color: Colors.white.withValues(alpha: 0.55), fontSize: 12),
+                  ),
+                ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: dj.outroStart,
+                onChanged: dj.setOutroStart,
+                title: const Text('Mezclar desde el final', style: TextStyle(color: Colors.white)),
+                subtitle: Text(
+                  'Si la canción se apaga sola al final, la siguiente entra ahí',
+                  style: TextStyle(color: Colors.white.withValues(alpha: 0.55), fontSize: 12),
+                ),
+              ),
+            ],
+            for (final style in ghostDjStyles)
+              _ChoiceTile(
+                title: style.label,
+                subtitle: style.description,
+                selected: dj.style == style.id,
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  dj.setStyle(style.id);
+                },
+              ),
+            const SizedBox(height: 6),
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(18),
+                onTap: () {
+                  final nav = Navigator.of(context);
+                  nav.pop();
+                  unawaited(openGhostMixIt(nav.context));
+                },
+                child: Ink(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(18),
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFFFC466B), Color(0xFF3F5EFB)],
+                    ),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.tune_rounded, color: Colors.white),
+                      SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Mix It: elegí dónde entra y sale esta canción',
+                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                      Icon(Icons.chevron_right_rounded, color: Colors.white),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                'Tip: con 8–12 s de crossfade se luce más el cambio de bajos.',
+                style: TextStyle(color: Colors.white.withValues(alpha: 0.4), fontSize: 11.5),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DjLegend extends StatelessWidget {
+  const _DjLegend({required this.color, required this.text});
+
+  final Color color;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 6),
+        Text(text, style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
+      ],
+    );
+  }
+}
+
+/// Volumen (línea) y bajos (puntitos) de cada canción a lo largo del cambio.
+class _DjCurvePainter extends CustomPainter {
+  _DjCurvePainter(this.style);
+
+  final String style;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const outColor = Color(0xFFFC466B);
+    const inColor = Color(0xFF3FC5FB);
+    final w = size.width;
+    final h = size.height;
+    double yFor(double level) => h - level.clamp(0.0, 1.0) * (h - 4) - 2;
+
+    Path line(double Function(double p) f) {
+      final path = Path();
+      for (var i = 0; i <= 60; i++) {
+        final p = i / 60;
+        final pt = Offset(w * p, yFor(f(p)));
+        if (i == 0) {
+          path.moveTo(pt.dx, pt.dy);
+        } else {
+          path.lineTo(pt.dx, pt.dy);
+        }
+      }
+      return path;
+    }
+
+    void dotted(double Function(double p) f, Color color) {
+      final paint = Paint()..color = color.withValues(alpha: 0.85);
+      for (var i = 0; i <= 40; i++) {
+        final p = i / 40;
+        canvas.drawCircle(Offset(w * p, yFor(f(p))), 1.8, paint);
+      }
+    }
+
+    // Volumen: curva de potencia constante del crossfade.
+    double outVol(double p) => math.sqrt(1 - p);
+    double inVol(double p) => math.sqrt(p);
+    // Bajos: 0 dB = arriba del volumen, -14 dB = abajo.
+    double bassLevel(double vol, double db) => vol * (1 + db / 14).clamp(0.0, 1.0);
+
+    final stroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.6
+      ..strokeCap = StrokeCap.round;
+    canvas.drawPath(line(outVol), stroke..color = outColor);
+    canvas.drawPath(line(inVol), stroke..color = inColor);
+    if (style != 'smooth') {
+      dotted((p) => bassLevel(outVol(p), ghostDjTrimsFor(style, p).outLow), outColor);
+      dotted((p) => bassLevel(inVol(p), ghostDjTrimsFor(style, p).inLow), inColor);
+    }
+    // Línea de la mitad.
+    canvas.drawLine(
+      Offset(w / 2, 0),
+      Offset(w / 2, h),
+      Paint()
+        ..color = Colors.white12
+        ..strokeWidth = 1,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_DjCurvePainter old) => old.style != style;
+}
+
+
+/// Hoja del DAC USB bit-perfect.
+class _DacSheet extends StatelessWidget {
+  const _DacSheet();
+
+  @override
+  Widget build(BuildContext context) {
+    final dac = GhostUsbDac.instance;
+    final settings = GhostSoundSettings.instance;
+    final muted = TextStyle(color: Colors.white.withValues(alpha: 0.55), fontSize: 12);
+    return ListenableBuilder(
+      listenable: Listenable.merge([dac, settings]),
+      builder: (context, _) {
+        final android = GhostUsbDac.isAndroid;
+        return SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const _Grabber(),
+              const _SheetTitle('DAC USB bit-perfect'),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(20),
+                  gradient: LinearGradient(
+                    colors: [
+                      const Color(0xFFF2994A).withValues(alpha: 0.18),
+                      const Color(0xFFF2C94C).withValues(alpha: 0.10),
+                    ],
+                  ),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.usb_rounded, color: Color(0xFFF2C94C), size: 30),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            android
+                                ? (dac.deviceName ?? 'Conectá tu DAC USB')
+                                : (settings.outputDeviceName.isNotEmpty
+                                      ? settings.outputDeviceName
+                                      : 'Elegí tu DAC en Ajustes → Salida'),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 16,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            android
+                                ? (dac.active
+                                      ? 'Sale directo: ${(dac.activeRate / 1000).toStringAsFixed(1)} kHz · ${dac.activeBits}'
+                                            '${dac.exact ? '' : ' (lo más cercano)'}'
+                                      : (dac.deviceName == null
+                                            ? 'Android 14+ con un DAC por USB-C'
+                                            : 'Formatos directos: ${dac.bitPerfectFormats.isEmpty ? 'ninguno' : dac.bitPerfectFormats.take(4).join(', ')}'))
+                                : (settings.bitPerfect
+                                      ? 'Modo exclusivo, sin ecualizador ni efectos'
+                                      : 'Windows mezcla y remuestrea el audio'),
+                            style: muted,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: android ? dac.enabled : settings.bitPerfect,
+                onChanged: (v) {
+                  HapticFeedback.mediumImpact();
+                  if (android) {
+                    unawaited(dac.setEnabled(v));
+                  } else {
+                    settings.setBitPerfect(v);
+                  }
+                },
+                title: const Text(
+                  'Bit-perfect',
+                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(
+                  android
+                      ? 'El DAC recibe cada canción en su frecuencia exacta, sin que Android la mezcle'
+                      : 'Usa el DAC en exclusiva, sin filtros ni remuestreo',
+                  style: muted,
+                ),
+              ),
+              if (android && dac.enabled)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text(
+                    'Esta canción: ${(dac.songRate / 1000).toStringAsFixed(1)} kHz',
+                    style: const TextStyle(color: Colors.white70, fontSize: 13),
+                  ),
+                ),
+              if (dac.problem != null && android)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text(
+                    dac.problem!,
+                    style: const TextStyle(color: Color(0xFFFF8A80), fontSize: 12.5),
+                  ),
+                ),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(16),
+                  color: const Color(0xFFFF4B2B).withValues(alpha: 0.10),
+                ),
+                child: Text(
+                  android
+                      ? '⚠️ Bajá el volumen antes de prenderlo: en bit-perfect muchos DAC '
+                            'suenan al máximo y el volumen se controla en el DAC.\n'
+                            '• El ecualizador, la sala y los efectos del Audio Lab no se '
+                            'aplican (el audio va sin tocar).\n'
+                            '• Sale a 16 bits (lo que entrega el reproductor).\n'
+                            '• Se aplica desde la siguiente canción.\n'
+                            '• Mientras está activo, otras apps pueden quedar en silencio.'
+                      : '⚠️ Bajá el volumen antes de prenderlo.\n'
+                            '• Nada más GhostMusic suena por el DAC (modo exclusivo).\n'
+                            '• Se apagan el ecualizador, la sala, el Modo DJ y la velocidad.\n'
+                            '• Elegí tu DAC en Ajustes → Salida.',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.75),
+                    fontSize: 12,
+                    height: 1.45,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
 }

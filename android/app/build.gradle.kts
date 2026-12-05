@@ -100,6 +100,11 @@ flutter {
 
 dependencies {
     implementation("androidx.mediarouter:mediarouter:1.8.1")
+    // GhostMusic: armar el video para compartir. Misma versión de Media3 que
+    // el reproductor (just_audio y video_player están fijos en 1.4.1).
+    implementation("androidx.media3:media3-transformer:1.4.1")
+    implementation("androidx.media3:media3-effect:1.4.1")
+    implementation("androidx.media3:media3-common:1.4.1")
     implementation("com.google.android.gms:play-services-cast-framework:22.3.1")
     testImplementation(kotlin("test"))
 }
