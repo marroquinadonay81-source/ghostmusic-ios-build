@@ -6520,6 +6520,10 @@ class _PlayerMenu extends ConsumerWidget {
                       title: snapshot.title,
                       artist: snapshot.artist,
                     ),
+                    translateOn:
+                        ref.read(settingsControllerProvider).value
+                            ?.lyricsTranslationEnabled ??
+                        false,
                   ),
                 );
                 // Keep the original player context: the menu has already closed
@@ -6570,6 +6574,26 @@ class _PlayerMenu extends ConsumerWidget {
                     return;
                   case 'studio':
                     unawaited(openGhostPlayerStudio(actionContext));
+                    return;
+                  case 'translate':
+                    final on = !(ref.read(settingsControllerProvider).value
+                            ?.lyricsTranslationEnabled ??
+                        false);
+                    unawaited(
+                      ref
+                          .read(settingsControllerProvider.notifier)
+                          .setLyricsTranslationEnabled(on),
+                    );
+                    ScaffoldMessenger.maybeOf(actionContext)?.showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          on
+                              ? strings.choose('Traducción de la letra activada', 'Lyrics translation on')
+                              : strings.choose('Traducción desactivada', 'Translation off'),
+                        ),
+                        duration: const Duration(seconds: 2),
+                      ),
+                    );
                     return;
                   case 'video':
                     unawaited(
@@ -6734,9 +6758,11 @@ class _PlayerOptionsMenu extends StatelessWidget {
     required this.canCancelDownload,
     required this.isFavorite,
     this.isDisliked = false,
+    this.translateOn = false,
   });
 
   final bool isDisliked;
+  final bool translateOn;
   final AppStrings strings;
   final bool canShare;
   final bool canOpenArtist;
@@ -6889,6 +6915,14 @@ class _PlayerOptionsMenu extends StatelessWidget {
               value: 'video',
               icon: Icons.smart_display_rounded,
               label: strings.choose('Video de esta canción', 'Video for this song'),
+            ),
+            action(
+              key: 'player-menu-translate',
+              value: 'translate',
+              icon: Icons.translate_rounded,
+              label: translateOn
+                  ? strings.choose('Desactivar traducción de la letra', 'Turn off lyrics translation')
+                  : strings.choose('Traducir la letra', 'Translate lyrics'),
             ),
             action(
               key: 'player-menu-studio',

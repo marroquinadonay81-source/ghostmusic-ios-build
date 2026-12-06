@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import '../themes/ghost_player_controls.dart';
 import 'ghost_audio_lab.dart';
 import 'ghost_audio_lab_page.dart';
+import 'ghost_audio_sources.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -806,48 +807,8 @@ class GhostSoundSettingsSection extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _Tile(
-              icon: Icons.music_video_rounded,
-              color: const Color(0xFF00E5A3),
-              title: 'Modo de audio: HiFi o YouTube',
-              subtitle: settings.hifiMultiSource &&
-                      settings.quality == GhostAudioQuality.hifi
-                  ? 'HiFi / FLAC activo (24-bit · 44.1/96 kHz). Si la canción no está en HiFi, sale la de YouTube'
-                  : 'Calidad YouTube activa (16-bit · 48 kHz directo de YouTube)',
-              bottom: Align(
-                alignment: Alignment.centerLeft,
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: SegmentedButton<bool>(
-                    showSelectedIcon: false,
-                    segments: const [
-                      ButtonSegment<bool>(
-                        value: true,
-                        label: Text('HiFi / FLAC'),
-                      ),
-                      ButtonSegment<bool>(
-                        value: false,
-                        label: Text('YouTube'),
-                      ),
-                    ],
-                    selected: {
-                      settings.hifiMultiSource &&
-                          settings.quality == GhostAudioQuality.hifi,
-                    },
-                    onSelectionChanged: (value) {
-                      final useHifi = value.first;
-                      if (useHifi) {
-                        settings.setQuality(GhostAudioQuality.hifi);
-                        settings.setHifiMultiSource(true);
-                      } else {
-                        settings.setHifiMultiSource(false);
-                        settings.setQuality(GhostAudioQuality.high);
-                      }
-                    },
-                  ),
-                ),
-              ),
-            ),
+            // El modo de audio (HiFi o YouTube) y el bit-perfect se
+            // eligen en el Audio Lab (antes estaban repetidos aquí).
             // En Android la calidad se elige en el Audio Lab.
             if (!GhostAudioLab.available)
             _Tile(
@@ -885,13 +846,12 @@ class GhostSoundSettingsSection extends StatelessWidget {
               ),
             ),
             _Tile(
-              icon: Icons.album_rounded,
+              icon: Icons.extension_rounded,
               color: const Color(0xFF00E5A3),
-              title: 'Servidor FLAC (opcional)',
-              subtitle: settings.flacEndpoint.isNotEmpty
-                  ? settings.flacEndpoint
-                  : 'Usá tu propio servidor Tidal/Qobuz para FLAC 24-bit',
-              onTap: () => _configureFlacEndpoint(context),
+              title: 'Fuentes de audio',
+              subtitle:
+                  'De dónde sale el FLAC: Monochrome, JioSaavn y las que agregues por si una falla',
+              onTap: () => openGhostAudioSources(context),
             ),
               _Tile(
               icon: Icons.mic_off_rounded,
@@ -915,91 +875,11 @@ class GhostSoundSettingsSection extends StatelessWidget {
                   : settings.outputDevice,
               onTap: () => _desktop ? _pickDevice(context) : _mobileOutputInfo(context),
             ),
-            if (_desktop)
-              _Tile(
-              icon: Icons.graphic_eq_rounded,
-              color: const Color(0xFF66E0E0),
-              title: 'Modo exclusivo (bit-perfect)',
-              subtitle:
-                  'La app usa el DAC sola, sin mezclar con Windows (apaga el crossfade). Otros sonidos se silencian',
-              trailing: Consumer(
-                builder: (context, ref, _) => Switch(
-                  value: settings.exclusive,
-                  onChanged: (on) {
-                    settings.setExclusive(on);
-                    if (on) {
-                      // En modo exclusivo solo un reproductor puede usar el
-                      // DAC: el crossfade (dos a la vez) lo hace distorsionar.
-                      ref
-                          .read(settingsControllerProvider.notifier)
-                          .setCrossfadeEnabled(false);
-                      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'Modo exclusivo activado: se apagó el crossfade para que el DAC no distorsione.',
-                          ),
-                        ),
-                      );
-                    }
-                  },
-                ),
-              ),
-            ),
             ...extra,
           ],
         );
       },
     );
-  }
-
-  Future<void> _configureFlacEndpoint(BuildContext context) async {
-    final settings = GhostSoundSettings.instance;
-    final controller = TextEditingController(text: settings.flacEndpoint);
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Motor HiFi Mornye (FLAC / 320 kbps)'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'El motor HiFi busca automáticamente la canción en catálogo '
-              'Qobuz/JioSaavn (320 kbps Master con desencriptación DES-ECB). '
-              'Si tienes un servidor compatible con hifi-api (Tidal FLAC) o '
-              'qobuz-rest-api (Qobuz 24-bit FLAC), escríbelo abajo:',
-              style: TextStyle(fontSize: 13),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: controller,
-              decoration: const InputDecoration(
-                labelText: 'URL Servidor FLAC (opcional)',
-                hintText: 'https://tu-servidor-hifi.ejemplo.com',
-                border: OutlineInputBorder(),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              settings.setFlacEndpoint('');
-              Navigator.pop(dialogContext);
-            },
-            child: const Text('Limpiar'),
-          ),
-          FilledButton(
-            onPressed: () {
-              settings.setFlacEndpoint(controller.text);
-              Navigator.pop(dialogContext);
-            },
-            child: const Text('Guardar'),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
   }
 
   Future<void> _mobileOutputInfo(BuildContext context) {

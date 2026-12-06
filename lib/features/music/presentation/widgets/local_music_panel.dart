@@ -15,6 +15,7 @@ import '../../../sound/ghost_sound_widgets.dart';
 import '../../domain/entities/device_audio_track.dart';
 import '../providers/music_providers.dart';
 import 'ghost_library_browser.dart';
+import 'ghost_local_folders.dart';
 import 'scrolled_under_tab_frame.dart';
 import 'source_image.dart';
 
@@ -87,6 +88,7 @@ class _LocalMusicPanelState extends ConsumerState<LocalMusicPanel>
     with WidgetsBindingObserver {
   late _LocalMusicRoute _route;
   bool _catalogActionBusy = false;
+  bool _askedFoldersThisSession = false;
 
   bool get _canPop => _route.type != _LocalMusicRouteType.root;
 
@@ -99,6 +101,20 @@ class _LocalMusicPanelState extends ConsumerState<LocalMusicPanel>
     if (AppPlatform.isIOS) {
       WidgetsBinding.instance.addObserver(this);
     }
+    unawaited(GhostLocalFolders.instance.ensureLoaded());
+  }
+
+  /// La primera vez que hay música (al dar el permiso), pregunta qué
+  /// carpetas mostrar.
+  void _maybeAskFolders(List<DeviceAudioFolder> folders) {
+    final store = GhostLocalFolders.instance;
+    if (_askedFoldersThisSession || store.asked || folders.length < 2) return;
+    _askedFoldersThisSession = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await store.ensureLoaded();
+      if (!mounted || store.asked) return;
+      unawaited(showGhostLocalFolderPicker(context, folders));
+    });
   }
 
   @override
@@ -210,14 +226,24 @@ class _LocalMusicPanelState extends ConsumerState<LocalMusicPanel>
           );
         }
 
-        final tracks = result.tracks;
-        final folders = result.folders;
+        final allFolders = result.folders;
+        _maybeAskFolders(allFolders);
+        return ListenableBuilder(
+          listenable: GhostLocalFolders.instance,
+          builder: (context, _) {
+        // Solo las carpetas que el usuario eligió (o todas).
+        final tracks = GhostLocalFolders.instance.filterTracks(result.tracks);
+        final folders = GhostLocalFolders.instance.filterFolders(allFolders);
         return switch (_route.type) {
           _LocalMusicRouteType.root => _LocalMusicRootView(
             bottomContentPadding: widget.bottomContentPadding,
             tracks: tracks,
             folders: folders,
             refreshBusy: _catalogActionBusy,
+            onPickFolders: allFolders.isEmpty
+                ? null
+                : () => unawaited(showGhostLocalFolderPicker(context, allFolders)),
+            filtering: GhostLocalFolders.instance.isFiltering,
             onRefresh: () => _refresh(query),
             onOpenAll: tracks.isEmpty
                 ? null
@@ -238,6 +264,8 @@ class _LocalMusicPanelState extends ConsumerState<LocalMusicPanel>
             widget.bottomContentPadding,
           ),
         };
+          },
+        );
       },
     );
   }
@@ -318,11 +346,15 @@ class _LocalMusicRootView extends ConsumerWidget {
     required this.onRefresh,
     required this.onOpenAll,
     required this.onOpenFolder,
+    this.onPickFolders,
+    this.filtering = false,
   });
 
   final double bottomContentPadding;
   final List<DeviceAudioTrack> tracks;
   final List<DeviceAudioFolder> folders;
+  final VoidCallback? onPickFolders;
+  final bool filtering;
   final bool refreshBusy;
   final VoidCallback onRefresh;
   final VoidCallback? onOpenAll;
@@ -344,6 +376,17 @@ class _LocalMusicRootView extends ConsumerWidget {
               style: appTabTitleStyle(context),
             ),
           ),
+          if (onPickFolders != null)
+            IconButton(
+              key: const ValueKey('local-pick-folders'),
+              tooltip: 'Elegir carpetas',
+              onPressed: onPickFolders,
+              icon: Badge(
+                isLabelVisible: filtering,
+                smallSize: 8,
+                child: const Icon(Icons.folder_special_rounded),
+              ),
+            ),
           IconButton(
             key: const ValueKey('local-refresh'),
             tooltip: strings.refresh,

@@ -36,6 +36,7 @@ class GhostShortcut {
 }
 
 List<GhostShortcut> ghostShortcutsCatalog() => [
+  const GhostShortcut('translate', 'Traducir', Icons.translate_rounded, Color(0xFF00C9FF)),
   const GhostShortcut('lab', 'Audio Lab', Icons.science_rounded, Color(0xFF9C7BFF)),
   const GhostShortcut('tuning', 'Esta canción', Icons.tune_rounded, Color(0xFF4776E6)),
   const GhostShortcut('timer', 'Temporizador', Icons.bedtime_rounded, Color(0xFF64B5F6)),
@@ -60,6 +61,10 @@ class GhostPlayerStudio extends ChangeNotifier {
   bool hideVolume = false;
   bool _loaded = false;
 
+  /// La traducción se agregó a todos los reproductores (una sola vez; si
+  /// después la quitás del Estudio, no vuelve a aparecer).
+  bool _translateAdded = false;
+
   Future<void> load() async {
     if (_loaded) return;
     _loaded = true;
@@ -75,6 +80,14 @@ class GhostPlayerStudio extends ChangeNotifier {
         ];
         showLabels = d['showLabels'] as bool? ?? true;
         hideVolume = d['hideVolume'] == true;
+        _translateAdded = d['translateAdded'] == true;
+      }
+      if (!_translateAdded) {
+        _translateAdded = true;
+        if (!shortcuts.contains('translate') && shortcuts.length < maxShortcuts) {
+          shortcuts = ['translate', ...shortcuts];
+        }
+        unawaited(_save());
       }
     } catch (_) {}
     notifyListeners();
@@ -89,6 +102,7 @@ class GhostPlayerStudio extends ChangeNotifier {
           'shortcuts': shortcuts,
           'showLabels': showLabels,
           'hideVolume': hideVolume,
+          'translateAdded': _translateAdded,
         }),
       );
     } catch (_) {}
@@ -137,7 +151,8 @@ class GhostPlayerStudio extends ChangeNotifier {
 }
 
 /// ¿Está "prendido" el atajo? (para los que son interruptores).
-bool _shortcutActive(String id) => switch (id) {
+bool _shortcutActive(String id, {bool translate = false}) => switch (id) {
+  'translate' => translate,
   'dj' => GhostDjMode.instance.enabled,
   'haptic' => GhostAudioLab.instance.hapticBeat,
   _ => false,
@@ -147,6 +162,17 @@ Future<void> _runShortcut(BuildContext context, WidgetRef ref, String id) async 
   HapticFeedback.selectionClick();
   final snap = ref.read(playerControllerProvider).value;
   switch (id) {
+    case 'translate':
+      final on = !(ref.read(settingsControllerProvider).value?.lyricsTranslationEnabled ?? false);
+      await ref.read(settingsControllerProvider.notifier).setLyricsTranslationEnabled(on);
+      if (context.mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            content: Text(on ? 'Traducción de la letra activada' : 'Traducción desactivada'),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      }
     case 'lab':
       await openGhostAudioLab(context);
     case 'tuning':
@@ -206,6 +232,11 @@ class GhostPlayerQuickRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final studio = GhostPlayerStudio.instance;
     unawaited(studio.load());
+    final translateOn = ref.watch(
+      settingsControllerProvider.select(
+        (s) => s.value?.lyricsTranslationEnabled ?? false,
+      ),
+    );
     return ListenableBuilder(
       listenable: Listenable.merge([studio, GhostDjMode.instance, GhostAudioLab.instance]),
       builder: (context, _) {
@@ -217,6 +248,7 @@ class GhostPlayerQuickRow extends ConsumerWidget {
           padding: const EdgeInsets.only(top: 10),
           child: _QuickRowBody(
             items: items,
+            translateOn: translateOn,
             labels: studio.showLabels,
             foreground: foreground ?? Colors.white,
             onTap: (s) => unawaited(_runShortcut(context, ref, s.id)),
@@ -230,12 +262,14 @@ class GhostPlayerQuickRow extends ConsumerWidget {
 class _QuickRowBody extends StatelessWidget {
   const _QuickRowBody({
     required this.items,
+    this.translateOn = false,
     required this.labels,
     required this.foreground,
     required this.onTap,
   });
 
   final List<GhostShortcut> items;
+  final bool translateOn;
   final bool labels;
   final Color foreground;
   final ValueChanged<GhostShortcut> onTap;
@@ -250,7 +284,7 @@ class _QuickRowBody extends StatelessWidget {
             child: _QuickButton(
               shortcut: s,
               label: labels,
-              active: _shortcutActive(s.id),
+              active: _shortcutActive(s.id, translate: translateOn),
               foreground: foreground,
               onTap: () => onTap(s),
             ),

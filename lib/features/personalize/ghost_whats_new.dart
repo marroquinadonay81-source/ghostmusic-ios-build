@@ -24,6 +24,38 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.66',
+    date: '6 dic 2026',
+    improvements: <String>[
+      'El modo de audio ahora dice "HiFi / FLAC" u "Opus" (antes decía '
+          'YouTube).',
+    ],
+    fixes: <String>[],
+  ),
+  GhostRelease(
+    version: '1.6.65',
+    date: '6 dic 2026',
+    improvements: <String>[
+      'Fuentes de audio: Monochrome FLAC y JioSaavn vienen incluidas y podés '
+          'agregar más servidores por si uno falla. Se prueban en el orden que '
+          'elijas (arrastrando), con interruptor, botón para probar cada una y '
+          'un puntito verde o rojo. La app detecta sola el tipo de servidor.',
+      'Local: al dar el permiso elegís qué carpetas se muestran (o todas). '
+          'Lo cambiás cuando querás con el botón de carpeta en Local.',
+      'Traducir la letra en todos los reproductores: botón "Traducir" en la '
+          'fila de atajos y en el menú ⋯ para activarla o desactivarla.',
+      'El modo de audio (HiFi u Opus) y el bit-perfect ahora están solo '
+          'en el Audio Lab (antes estaban repetidos en Sonido y calidad).',
+    ],
+    fixes: <String>[
+      'HiFi: vuelve a sonar en FLAC con Monochrome (incluso Hi-Res 24-bit). '
+          'Si un servidor no responde, se pasa de una vez al siguiente o a '
+          'Opus, sin quedarse esperando.',
+      'Se quitó un servidor HiFi que ya no existe y hacía esperar unos '
+          'segundos antes del respaldo.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.64',
     date: '5 dic 2026',
     improvements: <String>[

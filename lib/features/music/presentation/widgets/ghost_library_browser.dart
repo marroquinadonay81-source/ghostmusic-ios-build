@@ -20,6 +20,7 @@ import '../../../../services/player/player_service.dart';
 import '../../domain/entities/device_audio_track.dart';
 import '../../domain/entities/local_track.dart';
 import '../providers/music_providers.dart';
+import 'ghost_local_folders.dart';
 import 'source_image.dart';
 
 // ---------------------------------------------------------------- datos ----
@@ -678,7 +679,12 @@ class GhostLibraryShowcase extends ConsumerWidget {
                   .value
                   ?.tracks ??
               const <DeviceAudioTrack>[]);
-    final lib = GhostLibrary.build(device, downloads, strings.unknownArtist);
+    // Solo las carpetas que el usuario eligió en Local.
+    final lib = GhostLibrary.build(
+      GhostLocalFolders.instance.filterTracks(device),
+      downloads,
+      strings.unknownArtist,
+    );
 
     void open(Widget page) => Navigator.of(context).push<void>(
       MaterialPageRoute<void>(builder: (_) => page),

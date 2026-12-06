@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../features/music/domain/entities/track_info.dart';
 import '../../services/downloader/audio_stream_resolver.dart';
+import 'ghost_audio_sources.dart';
 import 'ghost_license.dart';
 import 'ghost_sound.dart';
 
@@ -113,17 +114,21 @@ class GhostFlacResolver extends ChangeNotifier {
 
   static final GhostFlacResolver instance = GhostFlacResolver._();
 
-  static const String monochromeBaseUrl = 'https://tracks.monochrome.st';
+  /// Servidor tipo Monochrome principal: el primero activo en Fuentes de
+  /// audio (por defecto tracks.monochrome.st).
+  static String get monochromeBaseUrl =>
+      GhostAudioSources.instance.primaryMonochromeUrl;
 
   /// Servidores HiFi (`hifi-api`), los mismos que usa Monochrome hoy
   /// (github.com/monochrome-music/monochrome, INSTANCES.md y storage.js).
   /// Son el RESPALDO: primero se usa la ruta clásica de tracks.monochrome.st
   /// (archivo FLAC completo, a veces Hi-Res 24 bits). Los qqdl.site se
   /// quitaron: redirigían a páginas ajenas.
-  static const List<String> hifiApiInstances = <String>[
-    'https://api.monochrome.tf',
-    'https://tracks.monochrome.st',
-  ];
+  /// (dic 2026) api.monochrome.tf dejó de responder y tracks.monochrome.st
+  /// no es hifi-api, así que ya no van aquí: solo los servidores hifi-api
+  /// que el usuario agregue en Fuentes de audio.
+  static List<String> get hifiApiInstances =>
+      GhostAudioSources.instance.enabledHiFiApiUrls;
 
   String? _preferredHiFiInstance;
   final Map<String, DateTime> _hifiInstanceRestUntil = <String, DateTime>{};
@@ -144,11 +149,13 @@ class GhostFlacResolver extends ChangeNotifier {
   }
 
   void _hifiInstanceWorked(String base) {
+    _baseWorked(base);
     _preferredHiFiInstance = base;
     _hifiInstanceRestUntil.remove(base);
   }
 
   void _hifiInstanceFailed(String base) {
+    _baseFailed(base);
     _hifiInstanceRestUntil[base] = DateTime.now().add(
       const Duration(minutes: 3),
     );
@@ -398,10 +405,12 @@ class GhostFlacResolver extends ChangeNotifier {
 
   static String? extractMonochromeTrackIdFromUrl(String url) {
     final clean = url.trim();
-    const prefix = '$monochromeBaseUrl/track/';
-    if (clean.startsWith(prefix)) {
-      final rest = clean.substring(prefix.length).split('?').first.trim();
-      if (rest.isNotEmpty) return rest;
+    for (final base in GhostAudioSources.instance.allMonochromeUrls) {
+      final prefix = '$base/track/';
+      if (clean.startsWith(prefix)) {
+        final rest = clean.substring(prefix.length).split('?').first.trim();
+        if (rest.isNotEmpty) return rest;
+      }
     }
     return null;
   }
@@ -913,9 +922,12 @@ class GhostFlacResolver extends ChangeNotifier {
 
     _playbackResolving++;
     try {
+      await GhostAudioSources.instance.ensureLoaded();
       await _ensureIosProxyServer();
       // Un solo intento de hasta 7 s: más espera trababa el cambio de
-      // canción (adelantar no cargaba la siguiente).
+      // canción (adelantar no cargaba la siguiente). Cada fuente tiene su
+      // propio tope, así una caída no se come todo el tiempo y se pasa de
+      // una vez a la siguiente (o a YouTube).
       Future<GhostHiFiResolvedStream?> attempt() => directMonoId != null
           ? _resolveMonochromeById(
               rawTrackId: directMonoId,
@@ -927,7 +939,7 @@ class GhostFlacResolver extends ChangeNotifier {
               durationSeconds: track.duration?.inSeconds ?? 0,
               customEndpoint: settings.flacEndpoint.trim(),
               shouldContinue: shouldContinue,
-            ).timeout(const Duration(seconds: 7));
+            ).timeout(const Duration(seconds: 8));
       final resolved = await attempt();
 
       if (resolved == null) {
@@ -1006,79 +1018,121 @@ class GhostFlacResolver extends ChangeNotifier {
     required String customEndpoint,
     bool Function()? shouldContinue,
   }) async {
-    // 1. Ruta clásica de tracks.monochrome.st: FLAC completo, a veces Hi-Res
-    // de 24 bits (la que daba los 24 bits antes de la 1.6.7).
-    if (!_isMonochromeDegraded) {
-      final classic = await _resolveMonochromeFlac(
-        title: title,
-        artist: artist,
-        durationSeconds: durationSeconds,
-      );
-      if (classic != null) return classic;
-      if (shouldContinue != null && !shouldContinue()) return null;
-    }
-
-    // 2. Respaldo: servidores hifi-api.
-    final apiStream = await _resolveViaHiFiApi(
-      title: title,
-      artist: artist,
-      durationSeconds: durationSeconds,
-      shouldContinue: shouldContinue,
-    );
-    if (apiStream != null) return apiStream;
-    if (shouldContinue != null && !shouldContinue()) return null;
-
-    // 2 y 3. Solo consultar catálogo Qobuz si hay endpoint personalizado configurado.
-    _QobuzTrackMatch? qobuzMatch;
+    final store = GhostAudioSources.instance;
+    await store.ensureLoaded();
+    // El "Servidor FLAC (opcional)" viejo ahora vive en Fuentes de audio.
     if (customEndpoint.isNotEmpty) {
-      qobuzMatch = await _searchQobuzCatalog(
-        title: title,
-        artist: artist,
-        durationSeconds: durationSeconds,
-      );
+      unawaited(store.migrateLegacyEndpoint(customEndpoint));
+    }
+
+    // Se prueban las fuentes activas en el orden que eligió el usuario.
+    for (final source in store.enabledInOrder) {
       if (shouldContinue != null && !shouldContinue()) return null;
-
-      if (qobuzMatch != null) {
-        final qobuzFlac = await _tryQobuzRestEndpoint(
-          baseUrl: customEndpoint,
-          trackId: qobuzMatch.id,
-          bitDepth: qobuzMatch.bitDepth,
-          sampleRate: qobuzMatch.sampleRate,
-          isrc: qobuzMatch.isrc,
-        );
-        if (qobuzFlac != null) return qobuzFlac;
+      GhostHiFiResolvedStream? stream;
+      try {
+        switch (source.kind) {
+          case GhostSourceKind.monochrome:
+            if (_isBaseResting(source.url)) continue;
+            stream = await _resolveMonochromeFlac(
+              base: source.url,
+              title: title,
+              artist: artist,
+              durationSeconds: durationSeconds,
+            ).timeout(const Duration(milliseconds: 5200), onTimeout: () => null);
+          case GhostSourceKind.hifiApi:
+            if (_isBaseResting(source.url)) continue;
+            stream = await _resolveViaHiFiApi(
+              title: title,
+              artist: artist,
+              durationSeconds: durationSeconds,
+              shouldContinue: shouldContinue,
+              bases: <String>[source.url],
+            ).timeout(const Duration(milliseconds: 3500), onTimeout: () => null);
+          case GhostSourceKind.custom:
+            if (_isBaseResting(source.url)) continue;
+            stream = await _resolveCustomServer(
+              baseUrl: source.url,
+              title: title,
+              artist: artist,
+              durationSeconds: durationSeconds,
+            ).timeout(const Duration(milliseconds: 4000), onTimeout: () => null);
+          case GhostSourceKind.jiosaavn:
+            // Respaldo rápido 320 kbps (tope 1.8 s para no atrasar YouTube).
+            stream = await _resolveJioSaavn320(
+              title: title,
+              artist: artist,
+              durationSeconds: durationSeconds,
+            ).timeout(const Duration(milliseconds: 1800), onTimeout: () => null);
+        }
+      } catch (_) {
+        stream = null;
       }
-      final tidalFlac = await _tryTidalHiFiEndpoint(
-        baseUrl: customEndpoint,
-        title: title,
-        artist: artist,
-        durationSeconds: durationSeconds,
-        isrc: qobuzMatch?.isrc,
-      );
-      if (tidalFlac != null) return tidalFlac;
+      if (stream != null) {
+        store.report(source.id, ok: true, note: null);
+        return stream;
+      }
     }
-
-    if (shouldContinue != null && !shouldContinue()) return null;
-
-    // 4. Respaldo rápido 320 kbps Master AAC (tope 1.8s para no atrasar YouTube)
-    final jioStream = await _resolveJioSaavn320(
-      title: title,
-      artist: artist,
-      durationSeconds: durationSeconds,
-      expectedIsrc: qobuzMatch?.isrc,
-      catalogBitDepth: qobuzMatch?.bitDepth ?? 24,
-    ).timeout(
-      const Duration(milliseconds: 1800),
-      onTimeout: () => null,
-    );
-    if (jioStream != null) {
-      return jioStream;
-    }
-
     return null;
   }
 
+  /// Servidor propio sin detectar: se prueba como Qobuz y como Tidal.
+  Future<GhostHiFiResolvedStream?> _resolveCustomServer({
+    required String baseUrl,
+    required String title,
+    required String artist,
+    required int durationSeconds,
+  }) async {
+    final qobuzMatch = await _searchQobuzCatalog(
+      title: title,
+      artist: artist,
+      durationSeconds: durationSeconds,
+    );
+    if (qobuzMatch != null) {
+      final qobuzFlac = await _tryQobuzRestEndpoint(
+        baseUrl: baseUrl,
+        trackId: qobuzMatch.id,
+        bitDepth: qobuzMatch.bitDepth,
+        sampleRate: qobuzMatch.sampleRate,
+        isrc: qobuzMatch.isrc,
+      );
+      if (qobuzFlac != null) return qobuzFlac;
+    }
+    return _tryTidalHiFiEndpoint(
+      baseUrl: baseUrl,
+      title: title,
+      artist: artist,
+      durationSeconds: durationSeconds,
+      isrc: qobuzMatch?.isrc,
+    );
+  }
+
+  /// Servidores que fallaron 3 veces seguidas descansan 1 minuto (cada uno
+  /// por su lado): así uno caído no hace esperar en cada canción.
+  final Map<String, int> _baseFailures = <String, int>{};
+  final Map<String, DateTime> _baseRestUntil = <String, DateTime>{};
+
+  bool _isBaseResting(String base) {
+    final until = _baseRestUntil[base];
+    return until != null && DateTime.now().isBefore(until);
+  }
+
+  void _baseWorked(String base) {
+    _baseFailures.remove(base);
+    _baseRestUntil.remove(base);
+  }
+
+  void _baseFailed(String base) {
+    final count = (_baseFailures[base] ?? 0) + 1;
+    if (count >= 3) {
+      _baseFailures.remove(base);
+      _baseRestUntil[base] = DateTime.now().add(const Duration(minutes: 1));
+    } else {
+      _baseFailures[base] = count;
+    }
+  }
+
   Future<GhostHiFiResolvedStream?> _resolveMonochromeFlac({
+    String? base,
     required String title,
     required String artist,
     required int durationSeconds,
@@ -1094,7 +1148,7 @@ class GhostFlacResolver extends ChangeNotifier {
 
       for (final query in queries) {
         final searchUri = Uri.parse(
-          '$monochromeBaseUrl/search/tracks?q=${Uri.encodeQueryComponent(query)}&limit=10',
+          '${base ?? monochromeBaseUrl}/search/tracks?q=${Uri.encodeQueryComponent(query)}&limit=10',
         );
         final json = await _getJson(
           searchUri,
@@ -1102,9 +1156,15 @@ class GhostFlacResolver extends ChangeNotifier {
             'Accept': 'application/json',
             'User-Agent': _userAgent,
           },
-          timeout: const Duration(milliseconds: 3500),
+          timeout: const Duration(milliseconds: 3000),
         );
-        final tracks = json?['tracks'];
+        if (json == null) {
+          // El servidor no respondió: no vale la pena la segunda búsqueda.
+          _baseFailed(base ?? monochromeBaseUrl);
+          return null;
+        }
+        _baseWorked(base ?? monochromeBaseUrl);
+        final tracks = json['tracks'];
         if (tracks is! List || tracks.isEmpty) continue;
 
         for (final checkDuration in const [true, false]) {
@@ -1139,6 +1199,7 @@ class GhostFlacResolver extends ChangeNotifier {
 
             final isrc = '${raw['isrc'] ?? ''}'.trim().toUpperCase();
             final stream = await _resolveMonochromeLegacyById(
+              base: base,
               rawTrackId: rawId,
               durationSeconds: foundDurationSec > 0
                   ? foundDurationSec
@@ -1172,12 +1233,13 @@ class GhostFlacResolver extends ChangeNotifier {
   }
 
   Future<GhostHiFiResolvedStream?> _resolveMonochromeLegacyById({
+    String? base,
     required String rawTrackId,
     required int durationSeconds,
     String? isrc,
   }) async {
-    if (_isMonochromeDegraded) return null;
-    final streamUri = Uri.parse('$monochromeBaseUrl/track/$rawTrackId');
+    if (base == null && _isMonochromeDegraded) return null;
+    final streamUri = Uri.parse('${base ?? monochromeBaseUrl}/track/$rawTrackId');
     final inspected = await _inspectBinaryStreamHeader(
       streamUri,
       durationSeconds: durationSeconds,
@@ -1593,13 +1655,14 @@ class GhostFlacResolver extends ChangeNotifier {
     required String artist,
     required int durationSeconds,
     bool Function()? shouldContinue,
+    List<String>? bases,
   }) async {
     final cleanTitle = _cleanSearchQueryTitle(title, artist);
     final cleanArtist = _cleanSearchQueryArtist(artist);
     final query = '${cleanTitle.isEmpty ? title : cleanTitle} '
             '${cleanArtist.isEmpty ? artist : cleanArtist}'
         .trim();
-    for (final base in _hifiInstancesInOrder().take(1)) {
+    for (final base in bases ?? _hifiInstancesInOrder().take(1)) {
       if (shouldContinue != null && !shouldContinue()) return null;
       final items = await _hifiSearchItems(base, query);
       if (items == null) {

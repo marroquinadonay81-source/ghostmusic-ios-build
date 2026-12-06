@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../music/presentation/providers/music_providers.dart';
 import 'ghost_audio_lab.dart';
+import 'ghost_audio_sources.dart';
 import 'ghost_autoeq.dart';
 import 'ghost_dj.dart';
 import 'ghost_mix_it.dart';
@@ -248,7 +249,7 @@ class GhostAudioLabPage extends ConsumerWidget {
                   },
                 ),
               _LabCard(
-                title: 'Calidad de audio',
+                title: 'Modo y calidad de audio',
                 icon: Icons.graphic_eq_rounded,
                 colors: const [Color(0xFF00E5A3), Color(0xFF00B4DB)],
                 status: GhostSoundSettings.instance.hifiMultiSource
@@ -480,7 +481,84 @@ class GhostAudioLabPage extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const _Grabber(),
-            const _SheetTitle('Calidad de audio'),
+            const _SheetTitle('Modo y calidad de audio'),
+            // Modo de audio: HiFi (FLAC primero) o solo YouTube.
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Row(
+                children: [
+                  for (final hifi in const [true, false])
+                    Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.only(right: hifi ? 8 : 0),
+                        child: GestureDetector(
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            if (hifi) {
+                              settings.setQuality(GhostAudioQuality.hifi);
+                              settings.setHifiMultiSource(true);
+                            } else {
+                              settings.setHifiMultiSource(false);
+                              settings.setQuality(GhostAudioQuality.high);
+                            }
+                          },
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 200),
+                            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(16),
+                              color: settings.hifiMultiSource == hifi
+                                  ? const Color(0xFF00E5A3).withValues(alpha: 0.22)
+                                  : Colors.white.withValues(alpha: 0.06),
+                              border: Border.all(
+                                color: settings.hifiMultiSource == hifi
+                                    ? const Color(0xFF00E5A3)
+                                    : Colors.transparent,
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  hifi ? 'HiFi / FLAC' : 'Opus',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  hifi
+                                      ? 'FLAC primero; si no está, Opus de una vez'
+                                      : 'Siempre en Opus',
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.6),
+                                    fontSize: 11.5,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.extension_rounded, color: Color(0xFF00E5A3)),
+              title: const Text(
+                'Fuentes de audio',
+                style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+              ),
+              subtitle: Text(
+                'Monochrome, JioSaavn y las que agregues',
+                style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 12),
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded, color: Colors.white54),
+              onTap: () => unawaited(openGhostAudioSources(context)),
+            ),
             for (final q in GhostAudioQuality.values)
               _ChoiceTile(
                 title: q.label,
@@ -2269,6 +2347,18 @@ class _DacSheet extends StatelessWidget {
                     unawaited(dac.setEnabled(v));
                   } else {
                     settings.setBitPerfect(v);
+                    // Era el "Modo exclusivo" de Sonido y calidad: ahora es
+                    // uno solo aquí.
+                    if (!v && settings.exclusive) settings.setExclusive(false);
+                    if (v) {
+                      // En exclusivo solo un reproductor usa el DAC: el
+                      // crossfade (dos a la vez) lo hace distorsionar.
+                      unawaited(
+                        ProviderScope.containerOf(context, listen: false)
+                            .read(settingsControllerProvider.notifier)
+                            .setCrossfadeEnabled(false),
+                      );
+                    }
                   }
                 },
                 title: const Text(
