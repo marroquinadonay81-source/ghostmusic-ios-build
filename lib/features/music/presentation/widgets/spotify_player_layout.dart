@@ -135,7 +135,11 @@ class _SpotifyPlayerLayoutState extends ConsumerState<_SpotifyPlayerLayout> {
               slivers: [
                 for (final sliver in <Widget>[
                 SliverToBoxAdapter(
-                  child: SizedBox(
+                  // Toda la zona de la portada (también con el Canvas de
+                  // fondo) se puede deslizar para cambiar de canción.
+                  child: GhostSwipeToSkip(
+                    enabled: widget.hasTrack,
+                    child: SizedBox(
                     height: heroSpace,
                     child: Align(
                       alignment: Alignment.topCenter,
@@ -150,6 +154,7 @@ class _SpotifyPlayerLayoutState extends ConsumerState<_SpotifyPlayerLayout> {
                         ),
                       ),
                     ),
+                  ),
                   ),
                 ),
                 SliverToBoxAdapter(

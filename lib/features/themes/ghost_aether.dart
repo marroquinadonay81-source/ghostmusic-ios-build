@@ -24,6 +24,7 @@ import '../music/domain/entities/lyrics_document.dart';
 import '../music/presentation/providers/music_providers.dart';
 import '../music/presentation/widgets/source_image.dart';
 import '../sound/ghost_ios_back.dart';
+import '../sound/ghost_lyrics_translate_kit.dart';
 import '../sound/ghost_license.dart';
 import '../sound/ghost_speed.dart';
 import 'ghost_themes.dart';
@@ -1649,8 +1650,11 @@ class _TreatmentPainter extends CustomPainter {
 // ---------------------------------------------------------------------------
 
 class _TimedLine {
-  _TimedLine(this.text, this.startMs, this.endMs, this.words);
+  _TimedLine(this.text, this.startMs, this.endMs, this.words, {this.src = -1});
   final String text;
+
+  /// Línea original de la letra (para su traducción).
+  final int src;
   final int startMs;
   final int endMs;
   final List<_TimedWord> words;
@@ -1682,7 +1686,7 @@ List<_TimedLine> _timeLines(LyricsDocument doc) {
       words.add(_TimedWord(w, start + (span * acc / totalChars).round()));
       acc += w.length + 1;
     }
-    out.add(_TimedLine(text, start, end, words));
+    out.add(_TimedLine(text, start, end, words, src: i));
   }
   return out;
 }
@@ -1710,6 +1714,24 @@ class _GhostAetherLyricsPageState extends ConsumerState<GhostAetherLyricsPage> {
     final playing = snapshot?.status == PlayerStatus.playing;
     final position = snapshot?.position ?? Duration.zero;
     final padding = MediaQuery.paddingOf(context);
+    final translated = ghostWatchTranslation(ref);
+    // Traducción de la línea que se está cantando.
+    String? currentTranslation;
+    if (translated != null && _lines.isNotEmpty) {
+      final ms = position.inMilliseconds;
+      _TimedLine? current;
+      for (final l in _lines) {
+        if (l.startMs <= ms) {
+          current = l;
+        } else {
+          break;
+        }
+      }
+      if (current != null) {
+        final t = ghostTranslatedLine(translated, current.src);
+        if (t != null && t != current.text.trim()) currentTranslation = t;
+      }
+    }
 
     Widget body;
     if (doc == null) {
@@ -1726,7 +1748,10 @@ class _GhostAetherLyricsPageState extends ConsumerState<GhostAetherLyricsPage> {
       final plain = (doc.plainLyrics ?? '').trim();
       body = plain.isEmpty
           ? const _Quiet(title: 'Sin letra', body: 'No encontramos letra para esta canción.')
-          : _PlainLyrics(text: plain);
+          : _PlainLyrics(
+              text: plain,
+              translation: translated?.plainLyrics?.trim(),
+            );
     } else {
       body = ValueListenableBuilder<GhostLyricsStyle>(
         valueListenable: GhostAetherPrefs.lyrics,
@@ -1793,6 +1818,39 @@ class _GhostAetherLyricsPageState extends ConsumerState<GhostAetherLyricsPage> {
                 ],
               ),
             ),
+            // Traducción de la línea actual, como subtítulo.
+            if (currentTranslation != null)
+              Positioned(
+                left: 28,
+                right: 28,
+                bottom: padding.bottom + 96,
+                child: IgnorePointer(
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 320),
+                    child: Text(
+                      currentTranslation,
+                      key: ValueKey(currentTranslation),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: _serif,
+                        fontStyle: FontStyle.italic,
+                        fontSize: 18,
+                        height: 1.35,
+                        color: Colors.white.withValues(alpha: 0.82),
+                        shadows: const [
+                          Shadow(color: Colors.black, blurRadius: 12),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (doc != null)
+              Positioned(
+                right: 16,
+                bottom: padding.bottom + 36,
+                child: const GhostTranslateFab(),
+              ),
             if (doc != null)
               Positioned(
                 left: 0,
@@ -1849,22 +1907,44 @@ class _Quiet extends StatelessWidget {
 }
 
 class _PlainLyrics extends StatelessWidget {
-  const _PlainLyrics({required this.text});
+  const _PlainLyrics({required this.text, this.translation});
   final String text;
+  final String? translation;
 
   @override
   Widget build(BuildContext context) {
+    final style = TextStyle(
+      fontFamily: _serif,
+      fontSize: 21,
+      height: 1.45,
+      color: Colors.white.withValues(alpha: 0.85),
+    );
+    final other = translation;
+    if (other == null || other.isEmpty) {
+      return SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(32, 110, 32, 110),
+        child: Text(text, textAlign: TextAlign.center, style: style),
+      );
+    }
+    final a = text.split('\n');
+    final b = other.split('\n');
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(32, 110, 32, 110),
-      child: Text(
-        text,
-        textAlign: TextAlign.center,
-        style: TextStyle(
-          fontFamily: _serif,
-          fontSize: 21,
-          height: 1.45,
-          color: Colors.white.withValues(alpha: 0.85),
-        ),
+      padding: const EdgeInsets.fromLTRB(32, 110, 32, 150),
+      child: Column(
+        children: [
+          for (var k = 0; k < a.length; k += 1) ...[
+            Text(a[k], textAlign: TextAlign.center, style: style),
+            if (k < b.length &&
+                b[k].trim().isNotEmpty &&
+                b[k].trim() != a[k].trim())
+              GhostTranslatedText(
+                b[k].trim(),
+                fontSize: 16,
+                textAlign: TextAlign.center,
+              ),
+            const SizedBox(height: 6),
+          ],
+        ],
       ),
     );
   }

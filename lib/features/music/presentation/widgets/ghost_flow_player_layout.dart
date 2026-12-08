@@ -321,7 +321,11 @@ class _GhostFlowPlayerLayoutState extends ConsumerState<_GhostFlowPlayerLayout>
                           : (d) => _onDragUpdate(d, bigArt.height * 0.85),
                       onVerticalDragEnd: im > 0 ? null : _onDragEnd,
                       onVerticalDragCancel: im > 0 ? null : _onDragCancel,
-                      child: _FlowArtwork(
+                      // Deslizar a los lados cambia de canción (solo con la
+                      // portada grande, no con la letra abierta).
+                      child: GhostSwipeToSkip(
+                        enabled: t < 0.3 && im < 0.02,
+                        child: _FlowArtwork(
                         source: widget.artworkSource,
                         fallbackSource: widget.artworkFallbackSource,
                         identity: widget.visualIdentity,
@@ -336,6 +340,7 @@ class _GhostFlowPlayerLayoutState extends ConsumerState<_GhostFlowPlayerLayout>
                         lienzoFade: _lienzo ? (1 - t) * chrome : 0,
                         shadow: !_lienzo && t < 0.98,
                         trackTransitionsEnabled: widget.trackTransitionsEnabled,
+                      ),
                       ),
                     ),
                   ),
@@ -1144,8 +1149,18 @@ class _FlowSlotButton extends ConsumerWidget {
 // ---------------------------------------------------------------------------
 
 class _FlowLine {
-  _FlowLine(this.text, this.startMs, this.endMs, this.words, {this.gap = false});
+  _FlowLine(
+    this.text,
+    this.startMs,
+    this.endMs,
+    this.words, {
+    this.gap = false,
+    this.src = -1,
+  });
   final String text;
+
+  /// Línea original de la letra (para buscar su traducción).
+  final int src;
   final int startMs;
   final int endMs;
 
@@ -1182,7 +1197,7 @@ List<_FlowLine> _flowLines(LyricsDocument doc) {
     if (out.isEmpty && start > 6000) {
       out.add(_FlowLine('', 0, start, const [], gap: true));
     }
-    out.add(_FlowLine(text, start, singEnd, words));
+    out.add(_FlowLine(text, start, singEnd, words, src: i));
     // Hueco largo antes de la siguiente línea: puntos de pausa.
     if (end - singEnd > 4500) {
       out.add(_FlowLine('', singEnd, end, const [], gap: true));
@@ -1306,6 +1321,22 @@ class _GhostFlowLyricsState extends ConsumerState<_GhostFlowLyrics>
 
   @override
   Widget build(BuildContext context) {
+    // Botón "Traducir" flotante, como en la página de Letras.
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        _buildLyricsBody(context),
+        const Positioned(
+          right: 16,
+          bottom: 6,
+          child: GhostTranslateFab(),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildLyricsBody(BuildContext context) {
+    final translated = ghostWatchTranslation(ref);
     ref.listen(
       playerControllerProvider.select(
         (p) => (
@@ -1360,20 +1391,46 @@ class _GhostFlowLyricsState extends ConsumerState<_GhostFlowLyrics>
           text: 'No encontramos letra para esta canción',
         );
       }
+      final plainStyle = const TextStyle(
+        color: Colors.white,
+        fontSize: 22,
+        height: 1.45,
+        fontWeight: FontWeight.w700,
+      );
+      final translatedPlain = translated?.plainLyrics?.trim();
+      final Widget plainBody;
+      if (translatedPlain == null || translatedPlain.isEmpty) {
+        plainBody = Text(plain, style: plainStyle);
+      } else {
+        // Cada línea con su traducción debajo.
+        final original = plain.split('\n');
+        final other = translatedPlain.split('\n');
+        plainBody = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var k = 0; k < original.length; k += 1)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(original[k], style: plainStyle),
+                    if (k < other.length &&
+                        other[k].trim().isNotEmpty &&
+                        other[k].trim() != original[k].trim())
+                      GhostTranslatedText(other[k].trim(), fontSize: 16),
+                  ],
+                ),
+              ),
+          ],
+        );
+      }
       return ShaderMask(
         blendMode: BlendMode.dstIn,
         shaderCallback: _edgeFade,
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(24, 30, 24, 80),
-          child: Text(
-            plain,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 22,
-              height: 1.45,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
+          child: plainBody,
         ),
       );
     }
@@ -1421,21 +1478,58 @@ class _GhostFlowLyricsState extends ConsumerState<_GhostFlowLyrics>
                         endMs: line.endMs,
                       );
                     }
+                    final translation = ghostTranslatedLine(
+                      translated,
+                      line.src,
+                    );
+                    final lineWidget = widget.karaoke
+                        ? _KaraokeLine(
+                            line: line,
+                            active: i == current,
+                            past: i < current,
+                            ms: _ms,
+                          )
+                        : _GlowLine(
+                            text: line.text,
+                            active: i == current,
+                            past: i < current,
+                            distance: distance,
+                          );
                     return GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onTap: () => _seek(line.startMs),
-                      child: widget.karaoke
-                          ? _KaraokeLine(
-                              line: line,
-                              active: i == current,
-                              past: i < current,
-                              ms: _ms,
-                            )
-                          : _GlowLine(
-                              text: line.text,
-                              active: i == current,
-                              past: i < current,
-                              distance: distance,
+                      child: translation == null ||
+                              translation == line.text.trim()
+                          ? lineWidget
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                lineWidget,
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    24,
+                                    0,
+                                    24,
+                                    6,
+                                  ),
+                                  child: AnimatedOpacity(
+                                    duration: const Duration(
+                                      milliseconds: 320,
+                                    ),
+                                    opacity: i == current
+                                        ? 1
+                                        : i < current
+                                        ? 0.35
+                                        : 0.6,
+                                    child: GhostTranslatedText(
+                                      translation,
+                                      fontSize: 17,
+                                      opacity: 0.8,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                     );
                   },

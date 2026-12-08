@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_dialog.dart';
 import '../../../../services/app_update/ghost_apk_updater.dart';
+import '../../../../services/app_update/ghost_desktop_updater.dart';
 import '../../../../services/app_update/github_release_checker.dart';
 import '../../../../services/app_update/release_notes_service.dart';
 import '../providers/app_strings.dart';
@@ -191,6 +192,22 @@ class _AppUpdateAvailableDialogState extends State<_AppUpdateAvailableDialog> {
               rootNavigator: true,
             ).context;
             Navigator.of(context).pop();
+            // En PC y Linux también se baja y se instala desde la app.
+            final desktopUrl = release.desktopUrl;
+            final desktopName = release.desktopAssetName;
+            if (ghostDesktopCanSelfUpdate &&
+                desktopUrl != null &&
+                desktopName != null) {
+              unawaited(
+                showGhostDesktopUpdate(
+                  rootContext,
+                  url: desktopUrl,
+                  assetName: desktopName,
+                  version: release.latestVersion,
+                ),
+              );
+              return;
+            }
             // En Android se baja y se instala desde la misma app.
             if (Platform.isAndroid && apkUrl != null) {
               unawaited(
@@ -205,7 +222,8 @@ class _AppUpdateAvailableDialogState extends State<_AppUpdateAvailableDialog> {
             unawaited(widget.onDownload());
           },
           child: Text(
-            Platform.isAndroid && release.apkUrl != null
+            (Platform.isAndroid && release.apkUrl != null) ||
+                    (ghostDesktopCanSelfUpdate && release.desktopUrl != null)
                 ? 'Actualizar ahora'
                 : strings.download,
           ),

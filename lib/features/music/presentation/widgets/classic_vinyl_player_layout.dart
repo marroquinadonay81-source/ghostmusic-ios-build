@@ -251,10 +251,14 @@ class _ClassicVinylPlayerLayout extends StatelessWidget {
               onOpenAlbum: onOpenAlbum,
               strings: strings,
             );
+            // Deslizar el disco cambia de canción.
             final deck = SizedBox.square(
               key: const ValueKey('classic-vinyl-player-deck-slot'),
               dimension: deckExtent,
-              child: _ArtworkAudioQualityOverlay(
+              child: GhostSwipeToSkip(
+                enabled: hasTrack,
+                tilt: false,
+                child: _ArtworkAudioQualityOverlay(
                 child: _ClassicVinylPlaybackDeck(
                   artworkSource: artworkSource,
                   artworkFallbackSource: artworkFallbackSource,
@@ -268,6 +272,7 @@ class _ClassicVinylPlayerLayout extends StatelessWidget {
                   expanded: deckUsesExpandedGeometry,
                   portraitLayout: !twoColumn,
                 ),
+              ),
               ),
             );
 

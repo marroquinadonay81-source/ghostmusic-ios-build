@@ -36,7 +36,6 @@ class GhostShortcut {
 }
 
 List<GhostShortcut> ghostShortcutsCatalog() => [
-  const GhostShortcut('translate', 'Traducir', Icons.translate_rounded, Color(0xFF00C9FF)),
   const GhostShortcut('lab', 'Audio Lab', Icons.science_rounded, Color(0xFF9C7BFF)),
   const GhostShortcut('tuning', 'Esta canción', Icons.tune_rounded, Color(0xFF4776E6)),
   const GhostShortcut('timer', 'Temporizador', Icons.bedtime_rounded, Color(0xFF64B5F6)),
@@ -61,8 +60,7 @@ class GhostPlayerStudio extends ChangeNotifier {
   bool hideVolume = false;
   bool _loaded = false;
 
-  /// La traducción se agregó a todos los reproductores (una sola vez; si
-  /// después la quitás del Estudio, no vuelve a aparecer).
+  /// Bandera vieja (1.6.65): se conserva para no perder el dato guardado.
   bool _translateAdded = false;
 
   Future<void> load() async {
@@ -82,13 +80,8 @@ class GhostPlayerStudio extends ChangeNotifier {
         hideVolume = d['hideVolume'] == true;
         _translateAdded = d['translateAdded'] == true;
       }
-      if (!_translateAdded) {
-        _translateAdded = true;
-        if (!shortcuts.contains('translate') && shortcuts.length < maxShortcuts) {
-          shortcuts = ['translate', ...shortcuts];
-        }
-        unawaited(_save());
-      }
+      // 1.6.67: "Traducir" ya no va en el reproductor (solo en Letras). Al
+      // no estar en el catálogo, se cae solo de la lista de atajos.
     } catch (_) {}
     notifyListeners();
   }
@@ -162,17 +155,6 @@ Future<void> _runShortcut(BuildContext context, WidgetRef ref, String id) async 
   HapticFeedback.selectionClick();
   final snap = ref.read(playerControllerProvider).value;
   switch (id) {
-    case 'translate':
-      final on = !(ref.read(settingsControllerProvider).value?.lyricsTranslationEnabled ?? false);
-      await ref.read(settingsControllerProvider.notifier).setLyricsTranslationEnabled(on);
-      if (context.mounted) {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          SnackBar(
-            content: Text(on ? 'Traducción de la letra activada' : 'Traducción desactivada'),
-            duration: const Duration(seconds: 2),
-          ),
-        );
-      }
     case 'lab':
       await openGhostAudioLab(context);
     case 'tuning':

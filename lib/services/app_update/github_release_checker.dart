@@ -3,6 +3,7 @@ import 'dart:io';
 import '../../core/constants/app_constants.dart';
 import '../../core/utils/background_work.dart';
 import '../../core/utils/bounded_byte_stream.dart';
+import 'ghost_desktop_updater.dart';
 
 typedef GitHubLatestReleaseFetcher =
     Future<Map<String, Object?>> Function(Uri endpoint);
@@ -14,6 +15,8 @@ class AppReleaseCheckResult {
     required this.releaseTag,
     this.releaseNotes = '',
     this.apkUrl,
+    this.desktopUrl,
+    this.desktopAssetName,
   });
 
   final String currentVersion;
@@ -24,6 +27,11 @@ class AppReleaseCheckResult {
   /// Link directo del APK del Release (para actualizar desde la app en
   /// Android). Null si el Release no trae APK.
   final String? apkUrl;
+
+  /// Instalador de PC o archivo de Linux de este Release (para actualizar
+  /// desde la app). Null si el Release no lo trae.
+  final String? desktopUrl;
+  final String? desktopAssetName;
 
   bool get updateAvailable =>
       compareAppVersions(latestVersion, currentVersion) > 0;
@@ -42,9 +50,10 @@ class GitHubReleaseChecker {
       Uri.https('api.github.com', '/repos/$repository/releases/latest');
 
   Future<AppReleaseCheckResult> check({required String currentVersion}) async {
-    // Sin repositorio configurado no hay nada que revisar. El repo público
-    // solo trae el APK de Android: en iPhone y PC no se avisa.
-    if (repository.trim().isEmpty || !Platform.isAndroid) {
+    // Sin repositorio configurado no hay nada que revisar. Se avisa en
+    // Android, PC (Windows) y Linux; en iPhone no se puede actualizar así.
+    final desktop = ghostDesktopCanSelfUpdate;
+    if (repository.trim().isEmpty || !(Platform.isAndroid || desktop)) {
       return AppReleaseCheckResult(
         currentVersion: currentVersion,
         latestVersion: currentVersion,
@@ -61,6 +70,29 @@ class GitHubReleaseChecker {
     final tag = rawTag.trim();
     final latestVersion = _AppVersion.parse(tag).normalized;
     final normalizedCurrent = _AppVersion.parse(currentVersion).normalized;
+    if (desktop) {
+      final assets = _assetUrls(payload['assets']);
+      final name = ghostDesktopAssetName(assets.keys);
+      // Si el Release todavía no trae el archivo de esta computadora, no se
+      // avisa (la versión de Android a veces sale primero).
+      if (name == null) {
+        return AppReleaseCheckResult(
+          currentVersion: normalizedCurrent,
+          latestVersion: normalizedCurrent,
+          releaseTag: tag,
+        );
+      }
+      return AppReleaseCheckResult(
+        currentVersion: normalizedCurrent,
+        latestVersion: latestVersion,
+        releaseTag: tag,
+        releaseNotes: payload['body'] is String
+            ? (payload['body']! as String).replaceAll('\u0000', '').trim()
+            : '',
+        desktopUrl: assets[name],
+        desktopAssetName: name,
+      );
+    }
     return AppReleaseCheckResult(
       currentVersion: normalizedCurrent,
       latestVersion: latestVersion,
@@ -70,6 +102,18 @@ class GitHubReleaseChecker {
           : '',
       apkUrl: _apkUrl(payload['assets']),
     );
+  }
+
+  static Map<String, String> _assetUrls(Object? assets) {
+    final out = <String, String>{};
+    if (assets is! List) return out;
+    for (final asset in assets) {
+      if (asset is! Map) continue;
+      final name = asset['name'];
+      final url = asset['browser_download_url'];
+      if (name is String && url is String) out[name] = url;
+    }
+    return out;
   }
 
   static String? _apkUrl(Object? assets) {

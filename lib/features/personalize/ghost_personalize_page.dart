@@ -133,7 +133,7 @@ class _GhostPersonalizePageState extends ConsumerState<GhostPersonalizePage> {
       setState(() {
         _exportStatus = saved == 0
             ? 'No se pudo copiar. Revisa el espacio del teléfono.'
-            : '$saved canciones guardadas en Música › GhostMusic';
+            : '$saved canciones guardadas en ${PhoneMusicExporter.instance.friendlyFolder}';
       });
     } on Object catch (error) {
       CrashGuard.instance.record(error, null);
@@ -356,9 +356,10 @@ class _GhostPersonalizePageState extends ConsumerState<GhostPersonalizePage> {
                   builder: (context, enabled, _) => SwitchListTile(
                     secondary: const Icon(Icons.sd_storage_rounded),
                     title: const Text('Guardar en el almacenamiento'),
-                    subtitle: const Text(
+                    subtitle: Text(
                       'Cada canción que descargues se copia también a '
-                      'Música › GhostMusic del teléfono',
+                      '${exporter.friendlyFolder}. Ojo: en HiFi / FLAC '
+                      'cada canción pesa bastante.',
                     ),
                     value: enabled,
                     onChanged: exporter.setEnabled,

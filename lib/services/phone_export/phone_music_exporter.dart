@@ -29,7 +29,16 @@ class PhoneMusicExporter {
 
   bool _loaded = false;
 
-  bool get supported => !kIsWeb && Platform.isAndroid;
+  bool get supported => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+
+  /// iPhone: carpeta "Música › Guardadas de GhostMusic" de GhostMusic en
+  /// la app Archivos (En mi iPhone → GhostMusic).
+  static const iosFolderName = 'Guardadas de GhostMusic';
+
+  /// Dónde quedan las canciones, para mostrarlo en Ajustes.
+  String get friendlyFolder => !kIsWeb && Platform.isIOS
+      ? 'Archivos › En mi iPhone › GhostMusic › Música › $iosFolderName'
+      : 'Música › GhostMusic';
 
   Future<void> load() async {
     if (_loaded) return;
@@ -82,7 +91,7 @@ class PhoneMusicExporter {
     if (!supported) return null;
     final source = File(sourcePath);
     if (!await source.exists()) return null;
-    if (_isAlreadyShared(sourcePath)) return sourcePath;
+    if (Platform.isAndroid && _isAlreadyShared(sourcePath)) return sourcePath;
 
     var extension = p.extension(sourcePath).toLowerCase();
     if (extension.isEmpty) extension = '.m4a';
@@ -92,24 +101,34 @@ class PhoneMusicExporter {
     );
     final sourceLength = await source.length();
 
-    final targets = <({String folder, String extension})>[
+    final targets = <({String folder, String extension})>[];
+    if (Platform.isIOS) {
+      // iPhone: queda en la app Archivos, dentro de la carpeta Música de
+      // GhostMusic (también aparece en Música local).
+      final documents = await getApplicationDocumentsDirectory();
+      targets.add((
+        folder: p.join(documents.path, 'Música', iosFolderName),
+        extension: extension,
+      ));
+    } else {
       // Música solo acepta formatos de audio; webm se guarda como weba.
-      (
-        folder: musicFolder,
-        extension: extension == '.webm' ? '.weba' : extension,
-      ),
-      (folder: downloadFolder, extension: extension),
-    ];
-    try {
-      final external = await getExternalStorageDirectory();
-      if (external != null) {
-        targets.add((
-          folder: p.join(external.path, 'GhostMusic'),
-          extension: extension,
-        ));
+      targets
+        ..add((
+          folder: musicFolder,
+          extension: extension == '.webm' ? '.weba' : extension,
+        ))
+        ..add((folder: downloadFolder, extension: extension));
+      try {
+        final external = await getExternalStorageDirectory();
+        if (external != null) {
+          targets.add((
+            folder: p.join(external.path, 'GhostMusic'),
+            extension: extension,
+          ));
+        }
+      } on Object {
+        // No hay almacenamiento externo de la app.
       }
-    } on Object {
-      // No hay almacenamiento externo de la app.
     }
 
     for (final target in targets) {
@@ -171,6 +190,7 @@ class PhoneMusicExporter {
   }
 
   static String _friendly(String folder) {
+    if (folder.endsWith(iosFolderName)) return 'Archivos › GhostMusic › Música';
     if (folder == musicFolder) return 'Música › GhostMusic';
     if (folder == downloadFolder) return 'Descargas › GhostMusic';
     return folder;

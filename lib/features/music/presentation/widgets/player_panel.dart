@@ -7,6 +7,8 @@ import '../../../sound/ghost_video_choice.dart';
 import '../../../sound/ghost_song_tuning.dart';
 import '../../../sound/ghost_qr.dart';
 import '../../../sound/ghost_ios_back.dart';
+import '../../../sound/ghost_lyrics_translate_kit.dart';
+import '../../../sound/ghost_swipe_skip.dart';
 import '../../../themes/ghost_aether.dart';
 import '../../../sound/ghost_speed.dart';
 import '../../../sound/ghost_share_card.dart';
@@ -836,8 +838,10 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
                             onOpenLyrics: () =>
                                 unawaited(openGhostAetherLyrics(context)),
                             onOpenArtist: onOpenArtist,
-                            artworkWrapper: (child) =>
-                                _ArtworkAudioQualityOverlay(child: child),
+                            artworkWrapper: (child) => GhostSwipeToSkip(
+                              enabled: hasTrack,
+                              child: _ArtworkAudioQualityOverlay(child: child),
+                            ),
                           )
                         : widget.style.isFlowLayout && !mobileLandscape
                         ? _GhostFlowPlayerLayout(
@@ -1204,7 +1208,10 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
                                                   artworkCanvasWidth,
                                                   artworkExtent * 1.18,
                                                 );
-                                          final artwork = Center(
+                                          // Deslizar la portada cambia de canción.
+                                          final Widget artwork = GhostSwipeToSkip(
+                                            enabled: hasTrack,
+                                            child: Center(
                                             child: useExpandedArtworkHero
                                                 ? _ExpandedArtworkPlaceholder(
                                                     maxExtent: artworkExtent,
@@ -1244,6 +1251,7 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
                                                     shadowHorizontalClearance:
                                                         artworkHorizontalClearance,
                                                   )),
+                                          ),
                                           );
                                           final gap = mobile
                                               ? lerpDouble(
@@ -2301,7 +2309,10 @@ class _AppleMusicPlayerLayout extends StatelessWidget {
                 : mobileLandscape
                 ? twoColumnArtworkVisualExtent
                 : math.min(artworkCanvasWidth, artworkExtent * 1.18);
-            final artwork = Center(
+            // Deslizar la portada cambia de canción.
+            final Widget artwork = GhostSwipeToSkip(
+              enabled: hasTrack,
+              child: Center(
               child: useExpandedArtworkHero
                   ? _ExpandedArtworkPlaceholder(
                       maxExtent: artworkExtent,
@@ -2332,6 +2343,7 @@ class _AppleMusicPlayerLayout extends StatelessWidget {
                       ),
                       borderRadius: 10,
                     )),
+            ),
             );
             final controls = _AppleMusicControls(
               snapshot: snapshot,
@@ -6915,14 +6927,6 @@ class _PlayerOptionsMenu extends StatelessWidget {
               value: 'video',
               icon: Icons.smart_display_rounded,
               label: strings.choose('Video de esta canción', 'Video for this song'),
-            ),
-            action(
-              key: 'player-menu-translate',
-              value: 'translate',
-              icon: Icons.translate_rounded,
-              label: translateOn
-                  ? strings.choose('Desactivar traducción de la letra', 'Turn off lyrics translation')
-                  : strings.choose('Traducir la letra', 'Translate lyrics'),
             ),
             action(
               key: 'player-menu-studio',

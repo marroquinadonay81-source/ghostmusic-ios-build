@@ -1,9 +1,15 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/constants/app_constants.dart';
+import '../../services/phone_export/phone_music_exporter.dart';
+import '../sound/ghost_sound.dart';
+import 'ghost_personalize_page.dart';
 
 /// Una versión con sus mejoras y bugs arreglados.
 class GhostRelease {
@@ -12,7 +18,11 @@ class GhostRelease {
     required this.date,
     required this.improvements,
     required this.fixes,
+    this.intro,
   });
+
+  /// Unas palabras antes de la lista (opcional).
+  final String? intro;
 
   final String version;
   final String date;
@@ -23,6 +33,37 @@ class GhostRelease {
 /// Historial de cambios. La primera es la versión actual: al subir la versión
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
+  GhostRelease(
+    version: '1.6.67',
+    date: '8 dic 2026',
+    intro:
+        '¡Hola! Esta vez vienen varias cositas que me pidieron bastante. '
+        'Aquí te cuento:',
+    improvements: <String>[
+      'Ahora podés cambiar de canción deslizando la portada: para la '
+          'izquierda pasás a la siguiente y para la derecha regresás a la '
+          'anterior. Funciona en todos los reproductores, también con el '
+          'Canvas puesto, y en la PC con el mouse.',
+      'La traducción de la letra se movió adonde tiene sentido: dentro de '
+          'Letras, con el botoncito flotante de abajo. Y ya traduce en todos '
+          'los reproductores, incluidos Ghost, Ghost 2 y Constelación.',
+      'En la PC y en Linux la app ya se actualiza sola, igual que en '
+          'Android: cuando salga una versión nueva te va a avisar, la baja y '
+          'se vuelve a abrir ya actualizada.',
+      'Al abrir esta versión te voy a preguntar cómo te gusta escuchar la '
+          'música (HiFi / FLAC u Opus), para dejarla configurada a tu gusto. '
+          'Lo cambiás cuando querás en el Audio Lab.',
+      'iPhone: ya podés guardar tus descargas en el teléfono, igual que en '
+          'Android. Se activa en Ajustes › Personalizar › Descargas en el '
+          'teléfono y quedan en la app Archivos.',
+    ],
+    fixes: <String>[
+      'Se quitó el botón de Traducir que salía en el reproductor y en el '
+          'menú ⋯ (estorbaba y en algunos reproductores no hacía nada).',
+      'En Ghost, Ghost 2 y Constelación la letra no se traducía aunque '
+          'estuviera activada.',
+    ],
+  ),
   GhostRelease(
     version: '1.6.66',
     date: '6 dic 2026',
@@ -1221,6 +1262,7 @@ class GhostWhatsNewGate extends StatefulWidget {
 
 class _GhostWhatsNewGateState extends State<GhostWhatsNewGate> {
   static const _seenKey = 'ghost_whats_new_seen_v1';
+  static const _qualityAskedKey = 'ghost_listening_choice_asked_v1';
 
   @override
   void initState() {
@@ -1239,6 +1281,13 @@ class _GhostWhatsNewGateState extends State<GhostWhatsNewGate> {
       await prefs.setString(_seenKey, current);
       if (!mounted) return;
       await showGhostWhatsNew(context);
+      if (!mounted) return;
+      // Una sola vez: cómo le gusta escuchar la música.
+      if (prefs.getBool(_qualityAskedKey) != true) {
+        await prefs.setBool(_qualityAskedKey, true);
+        if (!mounted) return;
+        await showGhostListeningChoice(context);
+      }
     } catch (error) {
       debugPrint('[GhostWhatsNew] $error');
     }
@@ -1319,6 +1368,10 @@ Future<void> showGhostWhatsNew(BuildContext context) {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (release.intro != null) ...[
+                  Text(release.intro!, style: const TextStyle(height: 1.4)),
+                  const SizedBox(height: 14),
+                ],
                 section('Mejoras', Icons.auto_awesome_rounded, scheme.primary,
                     release.improvements),
                 if (release.fixes.isNotEmpty) ...[
@@ -1339,4 +1392,290 @@ Future<void> showGhostWhatsNew(BuildContext context) {
       );
     },
   );
+}
+
+// ---------------------------------------------------------------------------
+// ¿Qué tipo de oyente sos? (HiFi / FLAC u Opus)
+// ---------------------------------------------------------------------------
+
+/// Pregunta cómo le gusta escuchar la música y deja la calidad guardada.
+/// Después se cambia en el Audio Lab.
+Future<void> showGhostListeningChoice(BuildContext context) async {
+  final sound = GhostSoundSettings.instance;
+  await sound.load();
+  if (!context.mounted) return;
+  final hifi = await showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (context) => const _ListeningChoiceDialog(),
+  );
+  if (hifi == null) return;
+  if (hifi) {
+    sound.setQuality(GhostAudioQuality.hifi);
+    sound.setHifiMultiSource(true);
+  } else {
+    sound.setHifiMultiSource(false);
+    sound.setQuality(GhostAudioQuality.high);
+  }
+  if (!context.mounted) return;
+  if (hifi) {
+    await _showHifiHeadsUp(context);
+  } else {
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Listo, quedó en Opus: rápido y liviano. Si un día querés más '
+          'calidad, cambialo en el Audio Lab.',
+        ),
+        duration: Duration(seconds: 4),
+      ),
+    );
+  }
+}
+
+class _ListeningChoiceDialog extends StatelessWidget {
+  const _ListeningChoiceDialog();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return AlertDialog(
+      title: const Text('¿Cómo te gusta escuchar tu música?'),
+      content: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 480,
+          maxHeight: MediaQuery.sizeOf(context).height * 0.65,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Hay dos tipos de personas: las que se fijan en cada detalle '
+                'del sonido y las que solo quieren darle play y disfrutar. '
+                'Las dos están bien 😄 Decime cuál sos vos y dejo la app '
+                'lista para eso.',
+                style: TextStyle(height: 1.4, color: scheme.onSurfaceVariant),
+              ),
+              const SizedBox(height: 16),
+              _ChoiceCard(
+                icon: Icons.graphic_eq_rounded,
+                color: const Color(0xFF00E5A3),
+                title: 'Me gusta la alta calidad',
+                tag: 'HiFi / FLAC',
+                body: 'Sonido sin pérdida, como sale del estudio. Se nota '
+                    'más con buenos audífonos, parlantes o un DAC. Gasta más '
+                    'datos y las canciones pesan más.',
+                onTap: () => Navigator.of(context).pop(true),
+              ),
+              const SizedBox(height: 10),
+              _ChoiceCard(
+                icon: Icons.headphones_rounded,
+                color: const Color(0xFF7C9CFF),
+                title: 'Solo quiero disfrutar',
+                tag: 'Opus',
+                body: 'Suena muy bien, empieza al instante y gasta poquitos '
+                    'datos. Perfecto para el día a día, el bus o el carro.',
+                onTap: () => Navigator.of(context).pop(false),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Lo podés cambiar cuando querás en el Audio Lab › Modo y '
+                'calidad de audio.',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ChoiceCard extends StatelessWidget {
+  const _ChoiceCard({
+    required this.icon,
+    required this.color,
+    required this.title,
+    required this.tag,
+    required this.body,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String title;
+  final String tag;
+  final String body;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: color.withValues(alpha: 0.12),
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: color.withValues(alpha: 0.55)),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, color: color, size: 30),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 16,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Elegir $tag',
+                      style: TextStyle(
+                        color: color,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      body,
+                      style: TextStyle(
+                        height: 1.35,
+                        fontSize: 13,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> _showHifiHeadsUp(BuildContext context) async {
+  final exporter = PhoneMusicExporter.instance;
+  await exporter.load();
+  if (!context.mounted) return;
+  final phone = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+  final saving = exporter.enabled.value;
+  final activate = await showDialog<bool>(
+    context: context,
+    builder: (context) {
+      Widget point(String text) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.only(top: 6),
+              child: Icon(Icons.circle, size: 7, color: Color(0xFF00E5A3)),
+            ),
+            const SizedBox(width: 10),
+            Expanded(child: Text(text, style: const TextStyle(height: 1.4))),
+          ],
+        ),
+      );
+      return AlertDialog(
+        title: const Text('¡Felicidades! Quedaste en HiFi / FLAC 🎧'),
+        content: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: 480,
+            maxHeight: MediaQuery.sizeOf(context).height * 0.6,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Desde ahora cada canción se busca en calidad sin pérdida. '
+                  'Antes de que le des play, unas cositas que es bueno saber:',
+                  style: TextStyle(height: 1.4),
+                ),
+                const SizedBox(height: 14),
+                point(
+                  'Algunas canciones pueden tardar un poquito más en empezar: '
+                  'los archivos FLAC son más grandes y toman un par de '
+                  'segundos en cargar.',
+                ),
+                point(
+                  'No todas las canciones existen en FLAC. Si una no se '
+                  'encuentra, suena en Opus para que nunca te quedés sin '
+                  'música. La etiqueta del reproductor te dice en cuál está.',
+                ),
+                if (phone)
+                  point(
+                    saving
+                        ? 'Ojo con el espacio: una canción en FLAC puede pesar '
+                              '30 MB o más, y tenés activado "Guardar en el '
+                              'almacenamiento", así que cada descarga también '
+                              'se copia a tu teléfono. Si querés ahorrar '
+                              'espacio, lo apagás en Ajustes › Personalizar › '
+                              'Descargas en el teléfono.'
+                        : 'Ojo con el espacio: una canción en FLAC puede pesar '
+                              '30 MB o más. Por eso "Guardar en el '
+                              'almacenamiento" está apagado y tus descargas se '
+                              'quedan solo dentro de la app. Si querés que '
+                              'también se guarden en tu teléfono, activalo aquí '
+                              'abajo o en Ajustes › Personalizar › Descargas '
+                              'en el teléfono.',
+                  ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          if (phone && !saving)
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Guardar en mi teléfono'),
+            ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Entendido'),
+          ),
+        ],
+      );
+    },
+  );
+  if (activate == true) {
+    await exporter.setEnabled(true);
+    if (!context.mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(
+        content: Text(
+          'Listo: tus descargas también se van a guardar en '
+          '${exporter.friendlyFolder}.',
+        ),
+        action: SnackBarAction(
+          label: 'Ajustes',
+          onPressed: () => unawaited(openGhostPersonalizePage(context)),
+        ),
+      ),
+    );
+  }
 }
