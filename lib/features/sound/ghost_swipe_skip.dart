@@ -134,13 +134,13 @@ class _GhostSwipeToSkipState extends ConsumerState<GhostSwipeToSkip>
             child: widget.child,
             builder: (context, child) {
               final v = _offset.value;
-              final fade = 1 - math.min(0.55, v.abs() * 0.7);
+              final double fade = 1.0 - math.min(0.55, v.abs() * 0.7);
               return Opacity(
                 opacity: fade.clamp(0.0, 1.0),
                 child: Transform.translate(
                   offset: Offset(v * _width * 0.9, 0),
                   child: Transform.rotate(
-                    angle: widget.tilt ? v * 0.05 : 0,
+                    angle: widget.tilt ? v * 0.05 : 0.0,
                     child: child,
                   ),
                 ),
