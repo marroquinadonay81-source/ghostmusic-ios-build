@@ -368,7 +368,35 @@ class AudioServiceDesktopMediaSession implements DesktopMediaSession {
   }
 }
 
+/// GhostMusic: pone la línea de la letra que suena en la notificación, la
+/// pantalla de bloqueo y la isla (en el lugar del artista). Con null vuelve
+/// el nombre del artista.
+void ghostPublishLyricLine(String? line) {
+  final handler = _DesktopAudioHandler.current;
+  if (handler == null) return;
+  final item = handler.mediaItem.value;
+  if (item == null) return;
+  final saved = item.extras?['ghostArtist'];
+  final original = saved is String ? saved : item.artist;
+  final text = line?.trim();
+  final artist = (text == null || text.isEmpty) ? original : '♪ $text';
+  if (artist == item.artist) return;
+  handler.mediaItem.add(
+    item.copyWith(
+      artist: artist,
+      extras: <String, dynamic>{...?item.extras, 'ghostArtist': original},
+    ),
+  );
+}
+
 class _DesktopAudioHandler extends BaseAudioHandler with SeekHandler {
+  _DesktopAudioHandler() {
+    current = this;
+  }
+
+  /// El que está activo (para poner la letra en la notificación).
+  static _DesktopAudioHandler? current;
+
   final _callbacks = AudioServiceMediaSessionCallbackBridge();
 
   void attach(DesktopMediaSessionCallbacks callbacks) {

@@ -1,12 +1,18 @@
+import 'dart:async';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../features/music/domain/entities/lyrics_candidate.dart';
 import '../../features/music/domain/entities/lyrics_document.dart';
 import '../../features/music/domain/entities/lyrics_lookup.dart';
 import 'lyrics_document_quality.dart';
 import 'lyrics_service.dart';
 
-/// Tries enabled providers in priority order, never speculatively in parallel.
+/// GhostMusic 1.6.68: pregunta a todos los proveedores al mismo tiempo (más
+/// rápido) pero sigue eligiendo en orden de prioridad. Las canciones sin
+/// letra se recuerdan una semana para no buscarlas cada vez.
 /// Plain/partially timed lyrics and instrumental flags do not stop a search for
-/// full synchronization. Lower priorities are queried only when needed.
+/// full synchronization.
 class FallbackLyricsService implements LyricsService {
   FallbackLyricsService({
     required Iterable<LyricsService> providers,
@@ -34,22 +40,85 @@ class FallbackLyricsService implements LyricsService {
     return operation;
   }
 
+  static const _missPrefix = 'ghost_lyrics_miss_v1:';
+  static const _missTtl = Duration(days: 7);
+
+  static String _missKey(LyricsLookup lookup) {
+    String norm(String v) =>
+        v.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim();
+    return '$_missPrefix${norm(lookup.title)}|${norm(lookup.artist)}';
+  }
+
+  /// ¿Ya se buscó esta canción hace menos de una semana sin encontrar letra?
+  static Future<bool> _recentMiss(LyricsLookup lookup) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final at = prefs.getInt(_missKey(lookup));
+      if (at == null) return false;
+      final age = DateTime.now().millisecondsSinceEpoch - at;
+      if (age < _missTtl.inMilliseconds && age >= 0) return true;
+      await prefs.remove(_missKey(lookup));
+    } catch (_) {}
+    return false;
+  }
+
+  static Future<void> _rememberMiss(LyricsLookup lookup) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(
+        _missKey(lookup),
+        DateTime.now().millisecondsSinceEpoch,
+      );
+    } catch (_) {}
+  }
+
+  /// Olvida que una canción no tenía letra (al buscar a mano, por ejemplo).
+  static Future<void> forgetMiss(LyricsLookup lookup) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_missKey(lookup));
+    } catch (_) {}
+  }
+
   Future<LyricsDocument?> _findLyrics(LyricsLookup lookup) async {
+    if (await _recentMiss(lookup)) return null;
+    final result = await _searchAll(lookup);
+    if (result.document == null && result.answered) {
+      unawaited(_rememberMiss(lookup));
+    }
+    return result.document;
+  }
+
+  Future<({LyricsDocument? document, bool answered})> _searchAll(
+    LyricsLookup lookup,
+  ) async {
+    // Todos arrancan juntos; nunca lanzan error (se guarda aparte).
+    final pending = [
+      for (final provider in _providers)
+        provider
+            .findLyrics(lookup)
+            .then<({LyricsDocument? doc, Object? error, StackTrace? stack})>(
+              (doc) => (doc: doc, error: null, stack: null),
+              onError: (Object error, StackTrace stack) =>
+                  (doc: null, error: error, stack: stack),
+            ),
+    ];
     LyricsDocument? instrumental;
     LyricsDocument? plain;
     LyricsDocument? uncertain;
     Object? firstError;
     StackTrace? firstStack;
     var receivedResponse = false;
-    for (final provider in _providers) {
+    for (final future in pending) {
       _ensureActive();
+      final outcome = await future;
       LyricsDocument? document;
-      try {
-        document = await provider.findLyrics(lookup);
+      if (outcome.error == null) {
+        document = outcome.doc;
         receivedResponse = true;
-      } catch (error, stackTrace) {
-        firstError ??= error;
-        firstStack ??= stackTrace;
+      } else {
+        firstError ??= outcome.error;
+        firstStack ??= outcome.stack;
       }
       _ensureActive();
       if (document == null) continue;
@@ -59,7 +128,7 @@ class FallbackLyricsService implements LyricsService {
       }
       switch (lyricsTimingQuality(document, lookup)) {
         case LyricsTimingQuality.reliable:
-          return document;
+          return (document: document, answered: true);
         case LyricsTimingQuality.uncertain:
           uncertain ??= document;
           // If text contains more verses than timestamps, keep all the text
@@ -78,13 +147,15 @@ class FallbackLyricsService implements LyricsService {
         plain = readable;
       }
     }
-    if (plain != null) return plain;
-    if (uncertain != null) return uncertain;
-    if (instrumental != null) return instrumental;
+    if (plain != null) return (document: plain, answered: true);
+    if (uncertain != null) return (document: uncertain, answered: true);
+    if (instrumental != null) {
+      return (document: instrumental, answered: true);
+    }
     if (!receivedResponse && firstError != null) {
       Error.throwWithStackTrace(firstError, firstStack!);
     }
-    return null;
+    return (document: null, answered: receivedResponse);
   }
 
   @override

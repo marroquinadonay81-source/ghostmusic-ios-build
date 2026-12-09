@@ -109,10 +109,68 @@ class GhostHiFiResolvedStream {
 /// 3) Soporte para servidores personalizados `qobuz-rest-api` y `hifi-api` (Tidal BTS).
 /// 4) Respaldo directo 320 kbps AAC Master (`_320.mp4`) con desencriptación
 ///    DES-ECB local portada de `Mornye-Extension/sources/jiosaavn/index.js`.
+/// Cómo le fue a cada fuente al buscar una canción (para explicar por qué
+/// suena en FLAC o en Opus).
+class GhostResolveAttempt {
+  const GhostResolveAttempt({
+    required this.sourceId,
+    required this.sourceName,
+    required this.ok,
+    required this.note,
+  });
+
+  final String sourceId;
+  final String sourceName;
+  final bool ok;
+  final String note;
+}
+
+class GhostResolveReport {
+  const GhostResolveReport({
+    required this.title,
+    required this.artist,
+    required this.attempts,
+    required this.summary,
+    this.providerKey,
+    this.forced = false,
+  });
+
+  final String title;
+  final String artist;
+  final List<GhostResolveAttempt> attempts;
+
+  /// Frase corta: por qué suena así.
+  final String summary;
+  final String? providerKey;
+
+  /// La persona eligió la fuente a mano.
+  final bool forced;
+}
+
 class GhostFlacResolver extends ChangeNotifier {
   GhostFlacResolver._();
 
   static final GhostFlacResolver instance = GhostFlacResolver._();
+
+  /// Último motivo de red (lo llena _getJson) para explicar fallas.
+  String? _lastNetNote;
+  final Map<String, GhostResolveReport> _reports = {};
+  GhostResolveReport? _lastReport;
+
+  /// Lo que pasó con la última canción que se buscó.
+  GhostResolveReport? get lastReport => _lastReport;
+
+  /// Lo que pasó con [track] (si ya se buscó en esta sesión).
+  GhostResolveReport? reportFor(TrackInfo track) =>
+      _reports[_keyFor(track.title.trim(), track.artist.trim())];
+
+  void _saveReport(String titleKey, GhostResolveReport report) {
+    _lastReport = report;
+    if (titleKey.isNotEmpty) {
+      _reports[titleKey] = report;
+      if (_reports.length > 200) _reports.remove(_reports.keys.first);
+    }
+  }
 
   /// Servidor tipo Monochrome principal: el primero activo en Fuentes de
   /// audio (por defecto tracks.monochrome.st).
@@ -877,6 +935,15 @@ class GhostFlacResolver extends ChangeNotifier {
     final titleKey = _keyFor(title, artist);
 
     if (!settings.hifiMultiSource || !GhostLicenseService.instance.isUnlocked) {
+      _saveReport(
+        titleKey,
+        GhostResolveReport(
+          title: title,
+          artist: artist,
+          attempts: const [],
+          summary: 'Estás en modo Opus (se cambia en el Audio Lab).',
+        ),
+      );
       const yt = GhostTrackQualityInfo(
         tier: 'YOUTUBE',
         bitDepth: 16,
@@ -940,7 +1007,26 @@ class GhostFlacResolver extends ChangeNotifier {
               customEndpoint: settings.flacEndpoint.trim(),
               shouldContinue: shouldContinue,
             ).timeout(const Duration(seconds: 8));
-      final resolved = await attempt();
+      // Cada búsqueda anota sus intentos en su propia lista (las pruebas de
+      // calidad de las listas corren al mismo tiempo y no se mezclan).
+      final collected = <GhostResolveAttempt>[];
+      final resolved = await runZoned(
+        attempt,
+        zoneValues: {_attemptsZoneKey: collected},
+      );
+      final attempts = List<GhostResolveAttempt>.unmodifiable(collected);
+      _saveReport(
+        titleKey,
+        GhostResolveReport(
+          title: title,
+          artist: artist,
+          attempts: attempts,
+          providerKey: resolved?.providerKey,
+          summary: resolved != null
+              ? 'Encontrada en ${attempts.where((a) => a.ok).firstOrNull?.sourceName ?? 'una fuente HiFi'}.'
+              : _fallbackSummary(attempts, direct: directMonoId != null),
+        ),
+      );
 
       if (resolved == null) {
         const yt = GhostTrackQualityInfo(
@@ -965,7 +1051,19 @@ class GhostFlacResolver extends ChangeNotifier {
       if (id.isNotEmpty) _qualityByVideoId[id] = info;
       notifyListeners();
       return _toResolution(track, resolved);
-    } catch (_) {
+    } catch (error) {
+      const attempts = <GhostResolveAttempt>[];
+      _saveReport(
+        titleKey,
+        GhostResolveReport(
+          title: title,
+          artist: artist,
+          attempts: attempts,
+          summary: error is TimeoutException
+              ? 'Las fuentes HiFi tardaron demasiado, así que suena en Opus.'
+              : _fallbackSummary(attempts, direct: directMonoId != null),
+        ),
+      );
       const yt = GhostTrackQualityInfo(
         tier: 'YOUTUBE',
         bitDepth: 16,
@@ -1028,51 +1126,186 @@ class GhostFlacResolver extends ChangeNotifier {
     // Se prueban las fuentes activas en el orden que eligió el usuario.
     for (final source in store.enabledInOrder) {
       if (shouldContinue != null && !shouldContinue()) return null;
-      GhostHiFiResolvedStream? stream;
-      try {
-        switch (source.kind) {
-          case GhostSourceKind.monochrome:
-            if (_isBaseResting(source.url)) continue;
-            stream = await _resolveMonochromeFlac(
-              base: source.url,
-              title: title,
-              artist: artist,
-              durationSeconds: durationSeconds,
-            ).timeout(const Duration(milliseconds: 5200), onTimeout: () => null);
-          case GhostSourceKind.hifiApi:
-            if (_isBaseResting(source.url)) continue;
-            stream = await _resolveViaHiFiApi(
-              title: title,
-              artist: artist,
-              durationSeconds: durationSeconds,
-              shouldContinue: shouldContinue,
-              bases: <String>[source.url],
-            ).timeout(const Duration(milliseconds: 3500), onTimeout: () => null);
-          case GhostSourceKind.custom:
-            if (_isBaseResting(source.url)) continue;
-            stream = await _resolveCustomServer(
-              baseUrl: source.url,
-              title: title,
-              artist: artist,
-              durationSeconds: durationSeconds,
-            ).timeout(const Duration(milliseconds: 4000), onTimeout: () => null);
-          case GhostSourceKind.jiosaavn:
-            // Respaldo rápido 320 kbps (tope 1.8 s para no atrasar YouTube).
-            stream = await _resolveJioSaavn320(
-              title: title,
-              artist: artist,
-              durationSeconds: durationSeconds,
-            ).timeout(const Duration(milliseconds: 1800), onTimeout: () => null);
-        }
-      } catch (_) {
-        stream = null;
-      }
-      if (stream != null) {
-        store.report(source.id, ok: true, note: null);
-        return stream;
-      }
+      final stream = await _trySource(
+        source,
+        title: title,
+        artist: artist,
+        durationSeconds: durationSeconds,
+        shouldContinue: shouldContinue,
+      );
+      if (stream != null) return stream;
     }
     return null;
+  }
+
+  /// Llave de la zona donde cada búsqueda anota sus intentos.
+  static const Symbol _attemptsZoneKey = #ghostResolveAttempts;
+
+  /// Prueba UNA fuente y anota cómo le fue.
+  Future<GhostHiFiResolvedStream?> _trySource(
+    GhostAudioSource source, {
+    required String title,
+    required String artist,
+    required int durationSeconds,
+    bool Function()? shouldContinue,
+    bool ignoreRest = false,
+    double timeScale = 1,
+  }) async {
+    final store = GhostAudioSources.instance;
+    void note(bool ok, String text) {
+      final list = Zone.current[_attemptsZoneKey];
+      if (list is! List<GhostResolveAttempt>) return;
+      list.add(
+        GhostResolveAttempt(
+          sourceId: source.id,
+          sourceName: source.name,
+          ok: ok,
+          note: text,
+        ),
+      );
+    }
+
+    if (!ignoreRest &&
+        source.kind != GhostSourceKind.jiosaavn &&
+        _isBaseResting(source.url)) {
+      note(false, 'está descansando (falló varias veces seguidas)');
+      return null;
+    }
+    Duration limit(int ms) => Duration(milliseconds: (ms * timeScale).round());
+    final budget = switch (source.kind) {
+      GhostSourceKind.monochrome => limit(5200),
+      GhostSourceKind.hifiApi => limit(3500),
+      GhostSourceKind.custom => limit(4000),
+      // Respaldo rápido 320 kbps (tope corto para no atrasar Opus).
+      GhostSourceKind.jiosaavn => limit(1800),
+    };
+    _lastNetNote = null;
+    var timedOut = false;
+    GhostHiFiResolvedStream? onTimeout() {
+      timedOut = true;
+      return null;
+    }
+
+    GhostHiFiResolvedStream? stream;
+    String? errorNote;
+    try {
+      switch (source.kind) {
+        case GhostSourceKind.monochrome:
+          stream = await _resolveMonochromeFlac(
+            base: source.url,
+            title: title,
+            artist: artist,
+            durationSeconds: durationSeconds,
+          ).timeout(budget, onTimeout: onTimeout);
+        case GhostSourceKind.hifiApi:
+          stream = await _resolveViaHiFiApi(
+            title: title,
+            artist: artist,
+            durationSeconds: durationSeconds,
+            shouldContinue: shouldContinue,
+            bases: <String>[source.url],
+          ).timeout(budget, onTimeout: onTimeout);
+        case GhostSourceKind.custom:
+          stream = await _resolveCustomServer(
+            baseUrl: source.url,
+            title: title,
+            artist: artist,
+            durationSeconds: durationSeconds,
+          ).timeout(budget, onTimeout: onTimeout);
+        case GhostSourceKind.jiosaavn:
+          stream = await _resolveJioSaavn320(
+            title: title,
+            artist: artist,
+            durationSeconds: durationSeconds,
+          ).timeout(budget, onTimeout: onTimeout);
+      }
+    } on SocketException {
+      stream = null;
+      errorNote = 'no se pudo conectar (¿sin internet?)';
+    } catch (_) {
+      stream = null;
+    }
+    if (stream != null) {
+      store.report(source.id, ok: true, note: null);
+      note(true, 'la encontró (${stream.qualityInfo.tier})');
+      return stream;
+    }
+    final why =
+        errorNote ??
+        (timedOut
+            ? 'tardó demasiado en contestar'
+            : (_lastNetNote ?? 'no tiene esta canción'));
+    if (why.startsWith('pidió verificación')) {
+      store.report(source.id, ok: false, note: why);
+    }
+    note(false, why);
+    return null;
+  }
+
+  String _fallbackSummary(
+    List<GhostResolveAttempt> attempts, {
+    bool direct = false,
+  }) {
+    if (attempts.isEmpty && direct) {
+      return 'El FLAC de Monochrome ${_lastNetNote ?? 'no respondió'}, así '
+          'que suena en Opus.';
+    }
+    if (attempts.isEmpty) {
+      return 'No hay fuentes HiFi activas, así que suena en Opus.';
+    }
+    if (attempts.every((a) => a.note.startsWith('no se pudo conectar'))) {
+      return 'Parece que no hay internet o las fuentes no responden.';
+    }
+    final parts = attempts.map((a) => '${a.sourceName} ${a.note}').join('; ');
+    return 'Suena en Opus porque: $parts.';
+  }
+
+  /// Busca la canción SOLO en [source] (elegida a mano) y, si la encuentra,
+  /// la deja lista para que el reproductor la use. Devuelve el reporte.
+  Future<GhostResolveReport> forceSource(
+    TrackInfo track,
+    GhostAudioSource source,
+  ) async {
+    final title = track.title.trim();
+    final artist = track.artist.trim();
+    final titleKey = _keyFor(title, artist);
+    final directMonoId = extractMonochromeTrackId(track);
+    final cacheKey = directMonoId != null ? 'mono:$directMonoId' : titleKey;
+    await GhostAudioSources.instance.ensureLoaded();
+    await _ensureIosProxyServer();
+    final collected = <GhostResolveAttempt>[];
+    final stream = await runZoned(
+      () => _trySource(
+        source,
+        title: title,
+        artist: artist,
+        durationSeconds: track.duration?.inSeconds ?? 0,
+        ignoreRest: true,
+        timeScale: 2.5,
+      ),
+      zoneValues: {_attemptsZoneKey: collected},
+    );
+    final attempts = List<GhostResolveAttempt>.unmodifiable(collected);
+    if (stream != null) {
+      _cache[cacheKey] = stream;
+      _cache[titleKey] = stream;
+      final info = stream.qualityInfo;
+      _qualityByTrackKey[titleKey] = info;
+      if (track.id.trim().isNotEmpty) _qualityByVideoId[track.id.trim()] = info;
+    }
+    final report = GhostResolveReport(
+      title: title,
+      artist: artist,
+      attempts: attempts,
+      providerKey: stream?.providerKey,
+      forced: true,
+      summary: stream != null
+          ? 'Elegiste ${source.name}: ${attempts.firstOrNull?.note ?? 'listo'}.'
+          : '${source.name} ${attempts.firstOrNull?.note ?? 'no la tiene'}.',
+    );
+    _saveReport(titleKey, report);
+    notifyListeners();
+    return report;
   }
 
   /// Servidor propio sin detectar: se prueba como Qobuz y como Tidal.
@@ -2114,13 +2347,29 @@ class GhostFlacResolver extends ChangeNotifier {
       final request = await client.getUrl(uri).timeout(timeout);
       headers.forEach(request.headers.set);
       final response = await request.close().timeout(timeout);
-      if (response.statusCode != 200) return null;
+      if (response.statusCode != 200) {
+        _lastNetNote = switch (response.statusCode) {
+          401 || 403 => 'pidió verificación (ya no deja entrar apps externas)',
+          429 => 'recibió demasiadas peticiones, hay que esperar',
+          404 => 'no la encontró',
+          >= 500 => 'está caído (error ${response.statusCode})',
+          _ => 'contestó ${response.statusCode}',
+        };
+        unawaited(response.drain<void>().catchError((Object _) {}));
+        return null;
+      }
       final body =
           await response.transform(utf8.decoder).join().timeout(timeout);
       final trimmed = body.trimLeft();
       if (trimmed.startsWith('<') || !trimmed.startsWith('{')) return null;
       final decoded = jsonDecode(trimmed);
       return decoded is Map<String, dynamic> ? decoded : null;
+    } on SocketException {
+      _lastNetNote = 'no se pudo conectar (¿sin internet?)';
+      return null;
+    } on TimeoutException {
+      _lastNetNote = 'tardó demasiado en contestar';
+      return null;
     } catch (_) {
       return null;
     } finally {

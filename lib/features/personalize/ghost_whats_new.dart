@@ -34,6 +34,37 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.68',
+    date: '8 dic 2026',
+    intro: 'Otra tanda, esta vez pensando en las letras y en entender mejor '
+        'cómo suena cada canción:',
+    improvements: <String>[
+      'Traducción con el motor que querás: además de Google ahora está '
+          'DeepL, ChatGPT, Gemini, Claude, Groq, DeepSeek, Mistral, '
+          'OpenRouter, Ollama o tu propio servidor. Le ponés tu llave, elegís '
+          'si la querés natural o literal y hasta le podés pedir algo, como '
+          '"en español salvadoreño". Está en Letras › banderita del idioma › '
+          'Motor de traducción.',
+      'Las letras cargan más rápido: ahora se le pregunta a todos los '
+          'proveedores al mismo tiempo, y si una canción no tiene letra, la '
+          'app se acuerda por una semana y no la vuelve a buscar.',
+      'Al tocar la etiqueta de calidad (FLAC, Opus…) ahora ves el camino '
+          'del audio: de dónde viene, cómo se decodifica, si pasa por el '
+          'ecualizador y a dónde sale.',
+      'Si una canción suena en Opus en vez de FLAC, ahí mismo te dice por '
+          'qué (no la tenía, tardó mucho, sin internet, pidió verificación…).',
+      'Botón "Buscar en otra fuente": si salió mal o no sonó en FLAC, '
+          'elegís otra fuente y cambia sin perder el punto donde ibas.',
+      'iPhone: la letra que va sonando puede salir en la pantalla de '
+          'bloqueo y en la isla dinámica. Se prende en Letras › opciones › '
+          'Fuera de la app.',
+    ],
+    fixes: <String>[
+      'Cuando una fuente HiFi fallaba no quedaba claro por qué; ahora en '
+          'Fuentes de audio se marca si pidió verificación.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.67',
     date: '8 dic 2026',
     intro:

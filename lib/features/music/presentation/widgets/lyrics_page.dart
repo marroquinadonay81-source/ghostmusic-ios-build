@@ -3397,6 +3397,7 @@ class _LyricsSettingsMenu extends ConsumerWidget {
                             'Lyrics while you use other apps',
                           ),
                         ),
+                        if (!GhostLyricsLive.iosMode)
                         SwitchListTile(
                           contentPadding: EdgeInsets.zero,
                           value: live.floating,
@@ -3418,11 +3419,18 @@ class _LyricsSettingsMenu extends ConsumerWidget {
                           value: live.notification,
                           onChanged: (v) => unawaited(live.setNotification(v)),
                           title: Text(
-                            strings.choose('Letra en la notificación', 'Lyrics in notification'),
+                            GhostLyricsLive.iosMode
+                                ? strings.choose('Letra en la isla y el bloqueo', 'Lyrics on island and lock screen')
+                                : strings.choose('Letra en la notificación', 'Lyrics in notification'),
                             style: TextStyle(color: foreground, fontWeight: FontWeight.w700),
                           ),
                           subtitle: Text(
-                            live.liveSupported
+                            GhostLyricsLive.iosMode
+                                ? strings.choose(
+                                    'La línea que suena sale en la pantalla de bloqueo y la isla dinámica (en lugar del artista)',
+                                    'The current line shows on the lock screen and Dynamic Island (instead of the artist)',
+                                  )
+                                : live.liveSupported
                                 ? strings.choose(
                                     'En vivo en la barra de arriba y la pantalla de bloqueo (Android 16)',
                                     'Live in the status bar and lock screen (Android 16)',

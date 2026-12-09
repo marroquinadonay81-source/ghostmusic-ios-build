@@ -2626,6 +2626,21 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     }
   }
 
+  /// GhostMusic: vuelve a pedir el audio de la canción que suena (por
+  /// ejemplo después de elegir otra fuente a mano) y sigue desde donde iba.
+  Future<void> ghostReloadCurrentStream() async {
+    if (_disposed) return;
+    final track = _playingRemoteTrack;
+    if (track == null) return;
+    final position = state.value?.position ?? Duration.zero;
+    await _refreshAndReplayRemote(
+      track,
+      _playRequestId,
+      resumePosition: position,
+      expectedQueueEntryId: _currentRemoteQueueEntryId,
+    );
+  }
+
   Future<void> _refreshAndReplayRemote(
     TrackInfo track,
     int requestId, {

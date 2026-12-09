@@ -8,6 +8,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../services/lyrics/ghost_translation_engines.dart';
+import 'ghost_translate_engines_page.dart';
+
 class GhostTranslateLanguage {
   const GhostTranslateLanguage(this.code, this.label, this.flag);
 
@@ -146,6 +149,58 @@ Future<void> showGhostTranslateLanguageSheet(BuildContext context, String appLan
                   style: TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900),
                 ),
                 const SizedBox(height: 8),
+                // Con qué se traduce: Google, DeepL o IA.
+                ListenableBuilder(
+                  listenable: GhostTranslationEngines.instance,
+                  builder: (context, _) {
+                    final engines = GhostTranslationEngines.instance;
+                    unawaited(engines.load());
+                    return Material(
+                      color: Colors.white.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(16),
+                      child: ListTile(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        leading: const Icon(
+                          Icons.auto_awesome_rounded,
+                          color: Colors.white,
+                        ),
+                        title: const Text(
+                          'Motor de traducción',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        subtitle: Text(
+                          engines.ready
+                              ? engines.engine.label
+                              : '${engines.engine.label} · falta la llave '
+                                    '(usando Google)',
+                          style: const TextStyle(color: Colors.white70),
+                        ),
+                        trailing: const Icon(
+                          Icons.chevron_right_rounded,
+                          color: Colors.white70,
+                        ),
+                        onTap: () {
+                          final navigator = Navigator.of(context);
+                          navigator.pop();
+                          unawaited(
+                            navigator.push(
+                              MaterialPageRoute<void>(
+                                builder: (_) =>
+                                    const GhostTranslateEnginesPage(),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 10),
                 Expanded(
                   child: ListenableBuilder(
                     listenable: target,

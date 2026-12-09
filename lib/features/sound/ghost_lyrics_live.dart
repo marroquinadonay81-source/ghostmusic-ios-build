@@ -13,6 +13,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../services/media_session/audio_service_desktop_media_session.dart';
 import '../../services/player/player_service.dart';
 import '../music/domain/entities/lyrics.dart';
 import '../music/presentation/providers/music_providers.dart';
@@ -24,7 +25,10 @@ class GhostLyricsLive with WidgetsBindingObserver {
   static const _channel = MethodChannel('ghost_music/lyrics_live');
   static const _key = 'ghost_lyrics_live_v1';
 
-  static bool get supported => !kIsWeb && Platform.isAndroid;
+  /// Android: ventanita y notificación propias. iPhone (1.6.68): la línea
+  /// va en la pantalla de bloqueo y la isla dinámica, en lugar del artista.
+  static bool get supported => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+  static bool get iosMode => !kIsWeb && Platform.isIOS;
 
   /// Cambia cuando se prende o apaga algo (el proveedor se rearma).
   final ValueNotifier<int> settings = ValueNotifier<int>(0);
@@ -213,7 +217,10 @@ class GhostLyricsLive with WidgetsBindingObserver {
     }
 
     // Notificación.
-    if (notification && hasLyrics && _song.isNotEmpty) {
+    if (notification && hasLyrics && _song.isNotEmpty && iosMode) {
+      _notified = true;
+      ghostPublishLyricLine(line == '♪' ? null : line.replaceFirst('♪ ', ''));
+    } else if (notification && hasLyrics && _song.isNotEmpty) {
       _notified = true;
       unawaited(
         _channel
@@ -239,6 +246,10 @@ class GhostLyricsLive with WidgetsBindingObserver {
 
   Future<void> _cancel() async {
     _notified = false;
+    if (iosMode) {
+      ghostPublishLyricLine(null);
+      return;
+    }
     try {
       await _channel.invokeMethod<void>('cancel');
     } catch (_) {}

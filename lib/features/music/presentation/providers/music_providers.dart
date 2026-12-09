@@ -40,6 +40,7 @@ import '../../../../services/lyrics/fallback_lyrics_service.dart';
 import '../../../../services/lyrics/youlyplus_lyrics_service.dart';
 import '../../../../services/lyrics/lyrics_romanization_service.dart';
 import '../../../../services/lyrics/lyrics_translation_service.dart';
+import '../../../../services/lyrics/ghost_translation_engines.dart';
 import '../../../../services/media_session/desktop_media_session.dart';
 import '../../../../services/media_session/desktop_media_session_binding.dart';
 import '../../../../services/media_session/desktop_media_session_factory.dart';
@@ -571,6 +572,12 @@ final currentLyricsTranslationProvider =
       target.addListener(onTarget);
       ref.onDispose(() => target.removeListener(onTarget));
       unawaited(target.load());
+      // Si cambia el motor de traducción (Google, DeepL, IA…), se traduce
+      // otra vez.
+      final engines = GhostTranslationEngines.instance;
+      engines.addListener(onTarget);
+      ref.onDispose(() => engines.removeListener(onTarget));
+      unawaited(engines.load());
       ref.watch(currentLyricsLookupProvider);
       final lyrics = ref.watch(currentLyricsDocumentProvider);
       if (lyrics == null || lyrics.instrumental || !lyrics.hasContent) {

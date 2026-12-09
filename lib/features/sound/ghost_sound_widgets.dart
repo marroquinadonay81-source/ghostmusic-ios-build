@@ -19,6 +19,7 @@ import 'ghost_flac_resolver.dart';
 import 'ghost_offline.dart';
 import 'ghost_speed.dart';
 import 'ghost_sound.dart';
+import 'ghost_stream_info.dart';
 
 /// Tarjeta con la calidad real que está sonando (HI-RES FLAC, FLAC LOSSLESS,
 /// ALAC LOSSLESS, HIFI o YOUTUBE) y sus bits y frecuencia reales
@@ -1413,6 +1414,10 @@ class _QualityInfoCard extends StatelessWidget {
               ),
             ],
           ),
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.86,
+          ),
+          child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1514,7 +1519,10 @@ class _QualityInfoCard extends StatelessWidget {
                     ),
                   ),
                 ),
+              // Camino de la señal, por qué suena así y buscar en otra fuente.
+              GhostStreamInfoPanel(tier: tier),
             ],
+          ),
           ),
         ),
       ),

@@ -8,6 +8,7 @@ import 'package:crypto/crypto.dart';
 import '../../core/utils/background_work.dart';
 import '../../core/utils/bounded_byte_stream.dart';
 import '../../features/music/domain/entities/lyrics_document.dart';
+import 'ghost_translation_engines.dart';
 
 class TranslatedLyricsView {
   const TranslatedLyricsView({
@@ -145,7 +146,7 @@ class LyricsTranslationService {
     this.maximumBatchBytes = 1600,
   }) : assert(maximumCacheEntries > 0),
        assert(maximumBatchBytes > 0),
-       _sessionFactory = sessionFactory ?? GoogleLyricsTranslationSession.new;
+       _sessionFactory = sessionFactory ?? createGhostTranslationSession;
 
   final LyricsTranslationSession Function() _sessionFactory;
   final int maximumCacheEntries;
@@ -163,7 +164,15 @@ class LyricsTranslationService {
         ? document.lines.map((line) => line.text).toList()
         : (document.plainLyrics ?? '').replaceAll('\r\n', '\n').split('\n');
     final key = sha256
-        .convert(utf8.encode(jsonEncode([targetLanguage, sourceLines])))
+        .convert(
+          utf8.encode(
+            jsonEncode([
+              targetLanguage,
+              GhostTranslationEngines.instance.signature,
+              sourceLines,
+            ]),
+          ),
+        )
         .toString();
     final cached = _cache.remove(key);
     if (cached != null && !_disposed) {
@@ -256,6 +265,11 @@ class LyricsTranslationService {
       );
     }
     final translations = <String, String>{};
+    // Las IA traducen mejor (y con menos llamadas) con más letra junta.
+    final batchLimit =
+        session is GhostEngineTranslationSession && session.prefersBigBatches
+        ? 6000
+        : maximumBatchBytes;
     var batch = <String>[];
     var byteCount = 0;
     // Una línea que falle se queda en su idioma original (no se rompe todo).
@@ -298,12 +312,12 @@ class LyricsTranslationService {
 
     for (final text in texts) {
       final length = utf8.encode(text).length;
-      if (length > maximumBatchBytes) {
+      if (length > batchLimit) {
         await flush();
         await translateAlone(text);
         continue;
       }
-      if (byteCount + length + 1 > maximumBatchBytes) await flush();
+      if (byteCount + length + 1 > batchLimit) await flush();
       batch.add(text);
       byteCount += length + 1;
     }
