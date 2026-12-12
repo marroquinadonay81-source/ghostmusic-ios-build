@@ -56,7 +56,9 @@ abstract final class GhostShareVideo {
   }) async {
     final dir = await getTemporaryDirectory();
     final stamp = DateTime.now().millisecondsSinceEpoch;
-    final audioFile = File('${dir.path}/ghost_share_audio_$stamp.m4a');
+    final audioFile = File(
+      '${dir.path}/ghost_share_audio_$stamp${_audioExtension(audio.uri)}',
+    );
     final safe = title.replaceAll(RegExp(r'[^\w\- ]'), '').trim();
     final outPath =
         '${dir.path}/GhostMusic_${safe.isEmpty ? 'cancion' : safe}_$stamp.mp4';
@@ -102,7 +104,9 @@ abstract final class GhostShareVideo {
   }) async {
     final dir = await getTemporaryDirectory();
     final stamp = DateTime.now().millisecondsSinceEpoch;
-    final audioFile = File('${dir.path}/ghost_share_audio_$stamp.m4a');
+    final audioFile = File(
+      '${dir.path}/ghost_share_audio_$stamp${_audioExtension(audio.uri)}',
+    );
     final videoFile = File('${dir.path}/ghost_share_clip_$stamp.mp4');
     final safe = title.replaceAll(RegExp(r'[^\w\- ]'), '').trim();
     final outPath =
@@ -177,13 +181,33 @@ abstract final class GhostShareVideo {
     }
   }
 
+  /// La extensión del audio: los archivos del teléfono conservan la suya
+  /// (mp3, flac…) para que el iPhone sepa leerlos; lo de internet es m4a.
+  static String _audioExtension(Uri uri) {
+    if (uri.scheme != 'file') return '.m4a';
+    final path = uri.path;
+    final slash = path.lastIndexOf('/');
+    final dot = path.lastIndexOf('.');
+    if (dot <= slash || path.length - dot > 6) return '.m4a';
+    return path.substring(dot).toLowerCase();
+  }
+
   /// Baja el archivo por pedazos (YouTube corta las descargas grandes de
-  /// una sola vez).
+  /// una sola vez). Si es un archivo del teléfono (la canción que estás
+  /// escuchando), solo se copia.
   static Future<void> _download(
     Uri url,
     Map<String, String> headers,
     File target,
   ) async {
+    if (url.scheme == 'file') {
+      final source = File.fromUri(url);
+      if (!await source.exists()) {
+        throw const FileSystemException('No se encontró la canción en el teléfono.');
+      }
+      await source.copy(target.path);
+      return;
+    }
     const chunk = 3 * 1024 * 1024;
     const maxBytes = 60 * 1024 * 1024;
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);

@@ -7,6 +7,7 @@ import '../../../sound/ghost_video_choice.dart';
 import '../../../sound/ghost_song_tuning.dart';
 import '../../../sound/ghost_qr.dart';
 import '../../../sound/ghost_device_library.dart';
+import '../../../sound/ghost_artwork_file.dart';
 import '../../../sound/ghost_ios_back.dart';
 import '../../../sound/ghost_lyrics_translate_kit.dart';
 import '../../../sound/ghost_swipe_skip.dart';
@@ -5725,16 +5726,106 @@ Future<void> _shareTrack({
     snap?.artist ?? track.artist,
     snap?.duration ?? Duration.zero,
   );
+  // La canción que estás escuchando (no la del video de fondo):
+  //  1) el archivo en el teléfono si está descargada o es música local,
+  //  2) si no, el audio de la canción en YouTube Music.
+  final codec = const GhostTrackLinkCodec();
+  final libraryTracks =
+      ref.read(libraryTracksProvider).value ?? const <LocalTrack>[];
+  LocalTrack? savedLocal;
+  for (final local in libraryTracks) {
+    if (local.id == track.id ||
+        (local.sourceId != null && local.sourceId == track.id)) {
+      savedLocal = local;
+      break;
+    }
+  }
+  final externalTrack = ref
+      .read(playerControllerProvider.notifier)
+      .ghostCurrentExternalTrack;
+  String? localAudioPath;
+  for (final candidate in <String?>[
+    if (snap?.isExternal == true) externalTrack?.filePath,
+    savedLocal?.filePath,
+  ]) {
+    final path = candidate?.trim();
+    if (path == null || path.isEmpty || path.startsWith('content:')) continue;
+    final file = imageFileFromSource(path);
+    if (file != null && file.existsSync()) {
+      localAudioPath = file.path;
+      break;
+    }
+  }
+  final songVideoId =
+      codec.extractVideoId(track.url) ??
+      codec.extractVideoId(track.id) ??
+      codec.extractVideoId(savedLocal?.sourceId ?? '') ??
+      GhostVideoChoices.instance.trackIdFor(canvasTrack.title, canvasTrack.artist);
+  final customVideo = GhostVideoChoices.instance.choiceFor(
+    canvasTrack.title,
+    canvasTrack.artist,
+  );
+  // Desde el momento que estás escuchando (o la parte central si recién
+  // empezó), dejando espacio para el pedazo completo.
+  final total = snap?.duration ?? track.duration ?? Duration.zero;
+  final heard = snap?.position ?? Duration.zero;
+  var shareStart = heard > const Duration(seconds: 8)
+      ? heard - const Duration(seconds: 2)
+      : Duration(milliseconds: (total.inMilliseconds * 0.3).round());
+  final latest = total - const Duration(seconds: 30);
+  if (latest > Duration.zero && shareStart > latest) shareStart = latest;
+  if (shareStart < Duration.zero) shareStart = Duration.zero;
+  Future<GhostShareAudio?> resolveSongAudio() async {
+    final path = localAudioPath;
+    if (path != null) {
+      return GhostShareAudio(
+        uri: Uri.file(path),
+        headers: const <String, String>{},
+        start: shareStart,
+      );
+    }
+    final id = songVideoId;
+    if (id != null && id.isNotEmpty) {
+      try {
+        final audio = await clipResolver.resolveSongAudio(id, shareStart);
+        if (audio != null) return audio;
+      } on Object catch (error) {
+        debugPrint('[Compartir] audio de la canción: $error');
+      }
+    }
+    // Sin video propio, el video oficial trae la misma canción.
+    if (customVideo == null || customVideo == ghostNoVideo) {
+      return clipResolver.resolveShareAudio(canvasTrack);
+    }
+    return null;
+  }
+
+  final artworkCandidates = <String?>[
+    savedLocal?.thumbnailPath,
+    snap?.thumbnailUrl,
+    track.thumbnailUrl,
+    track.catalogThumbnailUrl,
+    savedLocal?.catalogThumbnailUrl,
+    savedLocal?.thumbnailUrl,
+  ];
   if (context.mounted) {
     await showGhostShareSheet(
       context,
       title: track.title,
       artist: track.artist,
       artworkUrl: track.thumbnailUrl ?? track.catalogThumbnailUrl,
+      // La portada que sí se pueda mostrar (archivo, internet o la que
+      // trae la canción local).
+      resolveArtwork: () => ghostUsableArtwork(
+        artworkCandidates,
+        title: canvasTrack.title,
+        artist: canvasTrack.artist,
+      ),
       link: link,
       lyrics: lyricLines,
-      // Carátula con la canción (iPhone): el audio del video de la canción.
-      resolveAudio: () => clipResolver.resolveShareAudio(canvasTrack),
+      // El audio de la canción que estás escuchando, aunque le hayas puesto
+      // otro video de fondo.
+      resolveAudio: resolveSongAudio,
       // Como Spotify: el pedacito del video musical detrás de la tarjeta.
       resolveCanvas: () async {
         final uri = await clipResolver.resolve(canvasTrack);

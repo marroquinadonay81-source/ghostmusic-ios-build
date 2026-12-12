@@ -34,6 +34,26 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.71',
+    date: '12 dic 2026',
+    intro: 'Arreglos para la pantalla de bloqueo y para compartir:',
+    improvements: <String>[
+      'Al compartir con sonido ahora suena la canción que estás escuchando, '
+          'desde la parte donde vas. Si le pusiste otro video de fondo, el '
+          'video se queda de fondo pero ya no se cuela su audio.',
+      'Si la canción está descargada o es de tu música local, se comparte '
+          'directo del archivo, con la misma calidad que la escuchás.',
+    ],
+    fixes: <String>[
+      'La pantalla de bloqueo del iPhone se quedaba sin portada en la música '
+          'local. Ahora usa la que trae el archivo o, si no trae, la busca '
+          'por internet.',
+      'La tarjeta de compartir a veces salía sin portada (sobre todo en '
+          'canciones descargadas). Ahora la busca bien y espera a que cargue '
+          'antes de armar la imagen o el video.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.70',
     date: '12 dic 2026',
     intro: 'Tu música local ya se siente parte de tu biblioteca:',

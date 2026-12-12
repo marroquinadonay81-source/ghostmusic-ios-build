@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../core/utils/image_source.dart';
 import '../../services/spotify_canvas/youtube_clip_canvas.dart';
 import 'ghost_share_video.dart';
 
@@ -26,6 +27,7 @@ Future<void> showGhostShareSheet(
   List<String> lyrics = const [],
   Future<GhostShareAudio?> Function()? resolveAudio,
   Future<GhostShareCanvas?> Function()? resolveCanvas,
+  Future<String?> Function()? resolveArtwork,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -40,6 +42,7 @@ Future<void> showGhostShareSheet(
       lyrics: lyrics,
       resolveAudio: resolveAudio,
       resolveCanvas: resolveCanvas,
+      resolveArtwork: resolveArtwork,
     ),
   );
 }
@@ -58,8 +61,12 @@ class _GhostShareSheet extends StatefulWidget {
     required this.lyrics,
     this.resolveAudio,
     this.resolveCanvas,
+    this.resolveArtwork,
   });
 
+  /// Busca una portada que sí se pueda mostrar (archivo o internet) cuando
+  /// [artworkUrl] no sirve (música local, ruta vieja del iPhone…).
+  final Future<String?> Function()? resolveArtwork;
   final String title;
   final String artist;
   final String? artworkUrl;
@@ -227,18 +234,35 @@ class _GhostShareSheetState extends State<_GhostShareSheet> {
     }
   }
 
+  /// La portada ya revisada (archivo que existe o dirección de internet).
+  String? _artwork;
+
   ImageProvider? get _image {
-    final url = widget.artworkUrl;
+    final url = _artwork ?? widget.artworkUrl;
     if (url == null || url.isEmpty) return null;
     if (url.startsWith('http')) return NetworkImage(url);
-    final path = url.startsWith('file:') ? Uri.parse(url).toFilePath() : url;
-    final file = File(path);
-    return file.existsSync() ? FileImage(file) : null;
+    final file = imageFileFromSource(url);
+    return file != null && file.existsSync() ? FileImage(file) : null;
+  }
+
+  Future<void> _loadArtwork() async {
+    final resolve = widget.resolveArtwork;
+    if (resolve == null) return;
+    try {
+      final found = await resolve().timeout(const Duration(seconds: 12));
+      if (!mounted || found == null || found.isEmpty) return;
+      if (found == _artwork) return;
+      setState(() => _artwork = found);
+      await _loadColors();
+    } on Object {
+      // Se queda con la que había.
+    }
   }
 
   @override
   void initState() {
     super.initState();
+    unawaited(_loadArtwork());
     unawaited(_loadColors());
     unawaited(_loadCanvas());
     if (widget.lyrics.isNotEmpty) {
@@ -296,6 +320,20 @@ class _GhostShareSheetState extends State<_GhostShareSheet> {
   }
 
   Future<File> _renderCard({bool opaque = false}) async {
+    // Que la portada ya esté cargada antes de "tomarle foto" a la tarjeta
+    // (si no, a veces salía sin portada).
+    final provider = _image;
+    if (provider != null) {
+      try {
+        await precacheImage(provider, context).timeout(
+          const Duration(seconds: 8),
+        );
+        await WidgetsBinding.instance.endOfFrame;
+      } on Object {
+        // Se manda como esté.
+      }
+    }
+    if (!mounted) throw StateError('Se cerró la hoja.');
     if (opaque && _style == _CardStyle.video) {
       setState(() => _opaqueCard = true);
       await WidgetsBinding.instance.endOfFrame;

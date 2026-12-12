@@ -54,6 +54,21 @@ class YouTubeClipCanvasResolver {
     );
   }
 
+  /// Para compartir: el audio de LA CANCIÓN (no del video que se eligió de
+  /// fondo), desde [start].
+  Future<GhostShareAudio?> resolveSongAudio(
+    String videoId,
+    Duration start,
+  ) async {
+    final audio = await _playback.resolve(
+      videoId,
+      requireAudioOnly: true,
+      forShare: true,
+    );
+    clipLog('Compartir: audio de la canción $videoId itag=${audio.format.itag}');
+    return GhostShareAudio(uri: audio.uri, headers: audio.headers, start: start);
+  }
+
   /// Para compartir con el video detrás: un MP4 (H.264) que se pueda bajar
   /// al teléfono. En iPhone el fondo del reproductor usa HLS (.m3u8), que es
   /// una lista de pedazos y no un video: por eso el iPhone "no podía armar

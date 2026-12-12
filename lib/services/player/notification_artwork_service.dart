@@ -15,6 +15,7 @@ import '../../core/utils/bounded_byte_stream.dart';
 import '../../features/themes/ghost_themes.dart';
 import '../../core/utils/cached_artwork_image_provider.dart';
 import '../../core/utils/image_source.dart';
+import '../../features/sound/ghost_artwork_file.dart';
 
 typedef NotificationArtworkCacheDirectoryProvider =
     Future<Directory> Function();
@@ -591,6 +592,11 @@ class NotificationArtworkService {
     String audioUri,
     int targetWidth,
   ) {
+    // iPhone, PC y Linux no tienen el canal de Android: la portada se lee
+    // del archivo (antes la pantalla de bloqueo se quedaba sin portada).
+    if (!Platform.isAndroid) {
+      return ghostDeviceArtworkBytes(audioUri, targetWidth: targetWidth);
+    }
     return const MethodChannel(
       'ghost_music/local_audio',
     ).invokeMethod<Uint8List>('loadArtwork', <String, Object>{

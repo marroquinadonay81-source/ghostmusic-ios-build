@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/utils/image_source.dart';
 import '../../services/animated_artwork/apple_animated_artwork_resolver.dart';
+import 'ghost_artwork_file.dart';
 
 /// Portada animada de Apple Music en la pantalla de bloqueo del iPhone
 /// (iOS 26 o más nuevo). En canciones sin portada animada, o en iOS viejo,
@@ -75,6 +76,26 @@ class GhostLockArtwork {
   ) async {
     try {
       await _channel.invokeMethod<void>('clearStatic');
+      // Música local: la portada que trae el archivo (o, si no trae, la que
+      // se encuentre por internet). Antes iOS recibía una dirección interna
+      // de la app que no podía abrir y se quedaba sin portada.
+      if (isDeviceAudioArtworkSource(thumbnail)) {
+        final usable = await ghostUsableArtwork(
+          <String>[thumbnail],
+          title: title,
+          artist: artist,
+        );
+        if (generation != _generation) return;
+        if (usable != null) {
+          await _channel.invokeMethod<void>('setStatic', {
+            'urls': <String>[usable],
+          });
+          return;
+        }
+        // Nada en el archivo ni en internet: se intenta con Apple Music
+        // (más abajo), sin la dirección interna.
+        thumbnail = '';
+      }
       final isLocalThumb =
           thumbnail.isNotEmpty &&
           (thumbnail.startsWith('/') || thumbnail.startsWith('file:'));
@@ -82,14 +103,15 @@ class GhostLockArtwork {
       // esperar red (en modo sin internet evitaba que cargara la portada).
       if (isLocalThumb) {
         final localFile = imageFileFromSource(thumbnail);
-        final resolvedLocal = localFile != null && localFile.existsSync()
-            ? localFile.path
-            : thumbnail;
-        if (generation != _generation) return;
-        await _channel.invokeMethod<void>('setStatic', {
-          'urls': <String>[resolvedLocal],
-        });
-        return;
+        if (localFile != null && localFile.existsSync()) {
+          if (generation != _generation) return;
+          await _channel.invokeMethod<void>('setStatic', {
+            'urls': <String>[localFile.path],
+          });
+          return;
+        }
+        // La portada guardada ya no está: se busca por internet.
+        thumbnail = '';
       }
       final urls = <String>[];
       if (title.isNotEmpty && artist.isNotEmpty) {
@@ -99,6 +121,16 @@ class GhostLockArtwork {
       }
       if (thumbnail.isNotEmpty) {
         urls.addAll(artworkSourceCandidates(thumbnail));
+      }
+      if (urls.isEmpty && title.isNotEmpty) {
+        // Último intento: la búsqueda de portadas de la música local.
+        final online = await ghostUsableArtwork(
+          const <String>[],
+          title: title,
+          artist: artist,
+        );
+        if (generation != _generation) return;
+        if (online != null) urls.add(online);
       }
       final unique = urls.toSet().toList(growable: false);
       if (unique.isEmpty || generation != _generation) return;
