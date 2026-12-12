@@ -34,6 +34,29 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.69',
+    date: '12 dic 2026',
+    intro: 'Esta es de arreglos que me pidieron bastante:',
+    improvements: <String>[
+      'Ya podés meter tu música local a tus playlists y a Me gusta. En '
+          'Local tocá los tres puntitos de la canción (o dejala presionada) '
+          'y elegí "Agregar a Me gusta" o "Agregar a una playlist". El '
+          'archivo no se copia ni se borra: solo se enlaza.',
+      'La música local ahora muestra su portada en iPhone, PC y Linux (la '
+          'que trae el archivo, o el cover.jpg / folder.jpg de la carpeta).',
+      'Las playlists (y Me gusta) pueden tener tu propia foto: en el menú ⋯ '
+          'de la playlist está "Cambiar foto".',
+    ],
+    fixes: <String>[
+      'Cuando ponías una canción suelta y te salías de la app, al terminar '
+          'se quedaba en silencio hasta que volvías a entrar. Ahora las '
+          'canciones parecidas se buscan desde antes y sigue sonando sola.',
+      'Si Monochrome pide su verificación (ya no deja entrar apps externas), '
+          'la app lo salta un buen rato y pasa de una vez a la siguiente '
+          'fuente, en vez de perder tiempo en cada canción.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.68',
     date: '8 dic 2026',
     intro: 'Otra tanda, esta vez pensando en las letras y en entender mejor '

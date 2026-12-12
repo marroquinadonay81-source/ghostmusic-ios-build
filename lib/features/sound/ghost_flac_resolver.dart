@@ -1237,6 +1237,9 @@ class GhostFlacResolver extends ChangeNotifier {
             : (_lastNetNote ?? 'no tiene esta canción'));
     if (why.startsWith('pidió verificación')) {
       store.report(source.id, ok: false, note: why);
+      // Ese servidor ya no deja entrar apps externas: se salta por un buen
+      // rato para no perder tiempo y pasar rápido a la siguiente fuente.
+      _baseRestUntil[source.url] = DateTime.now().add(const Duration(hours: 6));
     }
     note(false, why);
     return null;

@@ -4,6 +4,7 @@ import 'dart:isolate';
 import 'package:audio_metadata_reader/audio_metadata_reader.dart';
 import 'package:path/path.dart' as p;
 
+import '../../core/utils/image_source.dart';
 import '../../features/music/domain/entities/device_audio_track.dart';
 import 'device_audio_catalog.dart';
 import 'device_audio_filter.dart';
@@ -195,6 +196,8 @@ DeviceAudioTrack _desktopTrack({
     mimeType: _audioMimeTypes[extension],
     relativePath: relativeParent == '.' ? '' : relativeParent,
     absolutePath: absolutePath,
+    // La portada se lee del archivo solo cuando se va a mostrar.
+    artworkSource: deviceAudioArtworkSourceForUri(absolutePath),
     genre: metadata.genre,
     trackNumber: metadata.trackNumber,
     discNumber: metadata.discNumber,

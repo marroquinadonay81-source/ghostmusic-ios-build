@@ -65,6 +65,10 @@ class LocalLibraryReconciler {
     final candidatesById = <String, LocalTrack>{};
     for (final track in source) {
       final id = track.id.trim();
+      // GhostMusic: las canciones locales enlazadas ("gdev:") no se purgan
+      // solas; en iPhone la ruta cambia con cada actualización y se vuelven a
+      // enlazar al leer la música local.
+      if (id.startsWith('gdev:')) continue;
       if (id.isNotEmpty) {
         candidatesById[id] = track;
       }

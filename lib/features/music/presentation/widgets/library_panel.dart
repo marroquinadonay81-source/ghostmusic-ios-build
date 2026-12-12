@@ -10,6 +10,7 @@ import '../../../../core/platform/app_platform.dart';
 import '../../../personalize/ghost_home_hero.dart';
 import '../../../sound/ghost_blend.dart';
 import '../../../sound/ghost_license.dart';
+import '../../../sound/ghost_playlist_covers.dart';
 import '../../../sound/ghost_qr.dart';
 import '../../../sound/ghost_sound_widgets.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -74,6 +75,7 @@ enum _PlaylistMenuAction {
   cancelDownloads,
   sharePlaylist,
   renamePlaylist,
+  changeCover,
   deletePlaylist,
 }
 
@@ -3468,6 +3470,23 @@ class _PlaylistMenu extends ConsumerWidget {
               ],
             ),
           ),
+          // Foto propia de la playlist (también para Me gusta).
+          PopupMenuItem(
+            value: _PlaylistMenuAction.changeCover,
+            child: Row(
+              children: [
+                Icon(Icons.add_photo_alternate_rounded, color: menuIconColor),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Text(
+                    'Cambiar foto',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
           if (!playlist.isFavorites) ...[
             PopupMenuItem(
               value: _PlaylistMenuAction.renamePlaylist,
@@ -3566,6 +3585,12 @@ class _PlaylistMenu extends ConsumerWidget {
         await _sharePlaylist(context, ref);
       case _PlaylistMenuAction.renamePlaylist:
         await _renamePlaylist(context, ref);
+      case _PlaylistMenuAction.changeCover:
+        if (await showGhostPlaylistCoverMenu(context, playlist.id)) {
+          ref
+            ..invalidate(playlistsControllerProvider)
+            ..invalidate(catalogPlaylistsProvider);
+        }
       case _PlaylistMenuAction.deletePlaylist:
         await _deletePlaylist(context, ref);
     }
@@ -5350,7 +5375,11 @@ Future<int> _deleteLibraryTracks(
       .whereType<String>()
       .toSet();
   final filesToDelete = <String, String>{};
-  for (final target in deletedTracks) {
+  // Las canciones locales enlazadas ("gdev:") son archivos de la persona:
+  // solo se quitan de la biblioteca, nunca se borran del disco.
+  for (final target in deletedTracks.where(
+    (track) => !track.id.startsWith('gdev:'),
+  )) {
     for (final path in [target.filePath, target.thumbnailPath]) {
       final normalized = _normalizedLocalPath(path);
       if (normalized != null && !survivorPaths.contains(normalized)) {

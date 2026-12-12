@@ -49,6 +49,8 @@ class PlaylistsController extends AsyncNotifier<List<Playlist>> {
 
   @override
   Future<List<Playlist>> build() async {
+    // Las fotos propias de las playlists se cargan antes de dibujarlas.
+    await GhostPlaylistCovers.instance.load();
     return _sorted(
       await ref.watch(databaseServiceProvider).getCatalogPlaylists(),
     );

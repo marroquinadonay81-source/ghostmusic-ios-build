@@ -11,6 +11,7 @@ import '../../../../core/widgets/app_shared_widgets.dart';
 import '../../../../services/local_media/device_audio_filter.dart';
 import '../../../../services/local_media/local_media_providers.dart';
 import '../../../../services/player/player_service.dart';
+import '../../../sound/ghost_device_library.dart';
 import '../../../sound/ghost_sound_widgets.dart';
 import '../../domain/entities/device_audio_track.dart';
 import '../providers/music_providers.dart';
@@ -191,6 +192,13 @@ class _LocalMusicPanelState extends ConsumerState<LocalMusicPanel>
       ),
     );
     final catalog = ref.watch(deviceAudioCatalogResultProvider(query));
+    // Si una canción local que está en playlists cambió de ruta, se reenlaza.
+    ref.listen(deviceAudioCatalogResultProvider(query), (previous, next) {
+      final tracks = next.asData?.value.tracks;
+      if (tracks != null && tracks.isNotEmpty) {
+        unawaited(ghostRelinkDeviceTracks(ref, tracks));
+      }
+    });
 
     return catalog.when(
       loading: () => _LocalCatalogMessageFrame(
@@ -585,6 +593,9 @@ class _LocalTrackDetailView extends ConsumerWidget {
                   onTap: () => _openOrPlay(context, ref, track),
                   onPlayPause: () =>
                       _toggleOrPlay(context, ref, track, isCurrent, isPlaying),
+                  // Me gusta / Agregar a playlist.
+                  onMore: () =>
+                      unawaited(showGhostDeviceTrackMenu(context, ref, track)),
                 ),
               );
             },
@@ -676,8 +687,10 @@ class _DeviceAudioTrackCard extends StatelessWidget {
     required this.pauseTooltip,
     required this.onTap,
     required this.onPlayPause,
+    this.onMore,
   });
 
+  final VoidCallback? onMore;
   final DeviceAudioTrack track;
   final bool isCurrent;
   final bool isPlaying;
@@ -716,6 +729,7 @@ class _DeviceAudioTrackCard extends StatelessWidget {
           contentPadding: const EdgeInsets.only(left: 12, right: 4),
           horizontalTitleGap: 10,
           onTap: onTap,
+          onLongPress: onMore,
           leading: ClipRRect(
             borderRadius: BorderRadius.circular(14),
             child: SizedBox.square(
@@ -764,7 +778,16 @@ class _DeviceAudioTrackCard extends StatelessWidget {
           ),
           trailing: Padding(
             padding: const EdgeInsets.only(right: 6),
-            child: IconButton.filled(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (onMore != null)
+                  IconButton(
+                    tooltip: 'Más opciones',
+                    onPressed: onMore,
+                    icon: const Icon(Icons.more_vert_rounded),
+                  ),
+                IconButton.filled(
               key: ValueKey('local-track-play-${track.id}'),
               tooltip: isPlaying ? pauseTooltip : playTooltip,
               onPressed: onPlayPause,
@@ -775,6 +798,8 @@ class _DeviceAudioTrackCard extends StatelessWidget {
               icon: Icon(
                 isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
               ),
+            ),
+              ],
             ),
           ),
         ),

@@ -1,4 +1,5 @@
 import '../../../../core/utils/image_source.dart';
+import '../../../sound/ghost_playlist_covers.dart';
 import '../../domain/entities/catalog_track.dart';
 import '../../domain/entities/local_track.dart';
 import '../../domain/entities/track_info.dart';
@@ -134,6 +135,11 @@ List<PlaylistArtworkSource> rotatingPlaylistArtworkSources({
 }) {
   if (maximum < 1) {
     throw RangeError.range(maximum, 1, null, 'maximum');
+  }
+  // Foto propia de la playlist (la elige la persona): va sola.
+  final custom = GhostPlaylistCovers.instance.pathFor(playlistId);
+  if (custom != null) {
+    return <PlaylistArtworkSource>[PlaylistArtworkSource(source: custom)];
   }
 
   final sources = <PlaylistArtworkSource>[];

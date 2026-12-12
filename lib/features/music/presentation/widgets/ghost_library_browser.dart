@@ -17,6 +17,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../../../core/utils/duration_formatter.dart';
 import '../../../../services/local_media/local_media_providers.dart';
 import '../../../../services/player/player_service.dart';
+import '../../../sound/ghost_device_library.dart';
 import '../../domain/entities/device_audio_track.dart';
 import '../../domain/entities/local_track.dart';
 import '../providers/music_providers.dart';
@@ -1076,6 +1077,10 @@ class _SongRow extends ConsumerWidget {
     ].join(' · ');
     return InkWell(
       onTap: () => unawaited(_play(context, ref, queue, track, sourceId)),
+      // Música local: mantener presionado → Me gusta / Agregar a playlist.
+      onLongPress: track.isExternal
+          ? () => unawaited(showGhostLocalTrackMenu(context, ref, track))
+          : null,
       child: SizedBox(
         height: 64,
         child: Padding(

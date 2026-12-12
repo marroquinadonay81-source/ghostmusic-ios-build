@@ -41,6 +41,8 @@ import '../../../../services/lyrics/youlyplus_lyrics_service.dart';
 import '../../../../services/lyrics/lyrics_romanization_service.dart';
 import '../../../../services/lyrics/lyrics_translation_service.dart';
 import '../../../../services/lyrics/ghost_translation_engines.dart';
+import '../../../sound/ghost_device_library.dart';
+import '../../../sound/ghost_playlist_covers.dart';
 import '../../../../services/media_session/desktop_media_session.dart';
 import '../../../../services/media_session/desktop_media_session_binding.dart';
 import '../../../../services/media_session/desktop_media_session_factory.dart';
@@ -2936,6 +2938,12 @@ final localLibraryReconciliationProvider =
       // Android may migrate the managed media folder and rewrite stored paths
       // while settings initialize. Never inspect the old paths before it ends.
       await ref.read(settingsControllerProvider.future);
+      // iPhone: reenlaza la música local de las playlists si cambió la ruta.
+      if (await ghostRebaseIosDeviceTracks(
+        ref.read(libraryRepositoryProvider),
+      )) {
+        ref.invalidate(libraryTracksProvider);
+      }
       final result = await ref.read(localLibraryReconcilerProvider).reconcile();
       if (result.changed) {
         ref

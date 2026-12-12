@@ -1,7 +1,11 @@
+import 'dart:io';
+import 'dart:isolate';
 import 'dart:ui' as ui;
 
+import 'package:audio_metadata_reader/audio_metadata_reader.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
+import 'package:path/path.dart' as p;
 
 import '../../../../platform_channels/android_local_media_channel.dart';
 
@@ -50,14 +54,24 @@ class DeviceAudioArtworkImageProvider
     DeviceAudioArtworkImageProvider key,
     ImageDecoderCallback decode,
   ) async {
-    final bytes = await key.channel.loadArtwork(
-      audioUri: key.audioUri,
-      targetWidth: key.targetWidth,
-    );
+    // Android la saca de su biblioteca; iPhone, PC y Linux la leen del
+    // archivo (portada incrustada o cover.jpg / folder.jpg de la carpeta).
+    final bytes = !kIsWeb && Platform.isAndroid
+        ? await key.channel.loadArtwork(
+            audioUri: key.audioUri,
+            targetWidth: key.targetWidth,
+          )
+        : await ghostReadFileArtwork(key.audioUri);
     if (bytes == null || bytes.isEmpty) {
       throw StateError('The device audio file has no embedded artwork.');
     }
-    return decode(await ui.ImmutableBuffer.fromUint8List(bytes));
+    final width = key.targetWidth;
+    return decode(
+      await ui.ImmutableBuffer.fromUint8List(bytes),
+      getTargetSize: (int w, int h) => w > width
+          ? ui.TargetImageSize(width: width)
+          : const ui.TargetImageSize(),
+    );
   }
 
   @override
@@ -72,4 +86,63 @@ class DeviceAudioArtworkImageProvider
   @override
   int get hashCode =>
       Object.hash(audioUri, targetWidth, scale, identityHashCode(channel));
+}
+
+
+/// Portada de un archivo de audio (iPhone, PC y Linux). Se lee en otro hilo
+/// para no trabar la lista.
+Future<Uint8List?> ghostReadFileArtwork(String path) =>
+    Isolate.run(() => _readFileArtworkSync(path));
+
+Uint8List? _readFileArtworkSync(String path) {
+  try {
+    final dynamic metadata = readMetadata(File(path), getImage: true);
+    final dynamic pictures = metadata.pictures;
+    if (pictures is List) {
+      for (final dynamic picture in pictures) {
+        final bytes = _pictureBytes(picture);
+        if (bytes != null && bytes.isNotEmpty) return bytes;
+      }
+    }
+  } catch (_) {
+    // Sin portada incrustada: se busca una imagen en la carpeta.
+  }
+  try {
+    final folder = File(path).parent.path;
+    const names = [
+      'cover.jpg',
+      'cover.png',
+      'folder.jpg',
+      'folder.png',
+      'front.jpg',
+      'front.png',
+      'album.jpg',
+      'Cover.jpg',
+      'Folder.jpg',
+      'AlbumArt.jpg',
+    ];
+    for (final name in names) {
+      final file = File(p.join(folder, name));
+      if (file.existsSync()) return file.readAsBytesSync();
+    }
+  } catch (_) {}
+  return null;
+}
+
+Uint8List? _pictureBytes(dynamic picture) {
+  Uint8List? asBytes(Object? value) {
+    if (value is Uint8List) return value;
+    if (value is List<int>) return Uint8List.fromList(value);
+    return null;
+  }
+
+  try {
+    final bytes = asBytes(picture.bytecode as Object?);
+    if (bytes != null) return bytes;
+  } catch (_) {}
+  try {
+    return asBytes(picture.bytes as Object?);
+  } catch (_) {
+    return null;
+  }
 }

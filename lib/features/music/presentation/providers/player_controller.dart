@@ -4420,6 +4420,8 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     _QueueItem item, {
     bool automaticTransition = false,
   }) async {
+    // Última de la cola: se buscan desde ya las parecidas (segundo plano).
+    unawaited(_ghostPrefetchAutoplayIfLast());
     // GhostMusic: si la canción de la cola ya está descargada, se usa el
     // archivo del teléfono/PC y no se toca internet (funciona sin conexión).
     final onlyRemote = item.remote;
@@ -4496,7 +4498,33 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     }
   }
 
+  /// GhostMusic: si está sonando la ÚLTIMA canción de la cola, se buscan las
+  /// canciones parecidas desde ya (no cuando termina). Así, con la app en
+  /// segundo plano, la siguiente ya está lista y no se queda en silencio: el
+  /// iPhone duerme la app apenas para el audio y no la deja buscar a tiempo.
+  bool _ghostAutoplayPrefetching = false;
+
+  Future<void> _ghostPrefetchAutoplayIfLast() async {
+    if (_ghostAutoplayPrefetching || _disposed) return;
+    if (_repeatMode != PlaybackRepeatMode.off ||
+        isLiveQueueActive ||
+        _shuffleEnabled) {
+      return;
+    }
+    if (_queueIndex < 0 || _queueIndex != _queue.length - 1) return;
+    // Las radios ya se alargan solas.
+    if (_recommendationExtension.sourceId != null) return;
+    _ghostAutoplayPrefetching = true;
+    try {
+      await _appendAutoplayTracks();
+    } finally {
+      _ghostAutoplayPrefetching = false;
+    }
+  }
+
   Future<void> _warmUpcomingRemoteTracks(int requestId) async {
+    await _ghostPrefetchAutoplayIfLast();
+    if (_disposed || requestId != _playRequestId) return;
     final cache = ref.read(remotePlaybackCacheProvider);
     final service = ref.read(playerServiceProvider);
     final plan = _remotePrefetchPlan();
