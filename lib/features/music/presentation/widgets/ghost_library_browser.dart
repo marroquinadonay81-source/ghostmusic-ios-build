@@ -18,6 +18,7 @@ import '../../../../core/utils/duration_formatter.dart';
 import '../../../../services/local_media/local_media_providers.dart';
 import '../../../../services/player/player_service.dart';
 import '../../../sound/ghost_device_library.dart';
+import '../../../sound/ghost_online_artwork.dart';
 import '../../domain/entities/device_audio_track.dart';
 import '../../domain/entities/local_track.dart';
 import '../providers/music_providers.dart';
@@ -1071,16 +1072,18 @@ class _SongRow extends ConsumerWidget {
       playerControllerProvider.select((v) => v.value?.trackId == track.id),
     );
     final scheme = Theme.of(context).colorScheme;
+    final likeId = ghostLikeIdFor(track);
+    final liked = ref.watch(
+      favoriteTrackIdsProvider.select((ids) => ids.contains(likeId)),
+    );
     final sub = [
       if (track.artist.trim().isNotEmpty) track.artist.trim(),
       if (track.duration != null) formatDuration(track.duration),
     ].join(' · ');
     return InkWell(
       onTap: () => unawaited(_play(context, ref, queue, track, sourceId)),
-      // Música local: mantener presionado → Me gusta / Agregar a playlist.
-      onLongPress: track.isExternal
-          ? () => unawaited(showGhostLocalTrackMenu(context, ref, track))
-          : null,
+      // Mantener presionado → Favoritos / Agregar a playlist.
+      onLongPress: () => unawaited(showGhostLocalTrackMenu(context, ref, track)),
       child: SizedBox(
         height: 64,
         child: Padding(
@@ -1095,9 +1098,15 @@ class _SongRow extends ConsumerWidget {
                     child: SourceImage(
                       source: ghostLibArt(track),
                       cacheWidth: 140,
-                      fallback: ColoredBox(
-                        color: scheme.primary.withValues(alpha: 0.14),
-                        child: Icon(Icons.music_note_rounded, color: scheme.primary),
+                      // Sin portada propia → se busca por internet.
+                      fallback: GhostOnlineArtFallback(
+                        title: track.title,
+                        artist: track.artist,
+                        cacheWidth: 140,
+                        child: ColoredBox(
+                          color: scheme.primary.withValues(alpha: 0.14),
+                          child: Icon(Icons.music_note_rounded, color: scheme.primary),
+                        ),
                       ),
                     ),
                   ),
@@ -1144,6 +1153,31 @@ class _SongRow extends ConsumerWidget {
               ),
               if (current)
                 Icon(Icons.graphic_eq_rounded, color: scheme.primary, size: 20),
+              // Favoritos con un toque.
+              IconButton(
+                tooltip: liked ? 'Quitar de Favoritos' : 'Agregar a Favoritos',
+                visualDensity: VisualDensity.compact,
+                onPressed: () =>
+                    unawaited(ghostToggleLikeLocalTrack(context, ref, track)),
+                icon: Icon(
+                  liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                  size: 22,
+                  color: liked
+                      ? scheme.primary
+                      : scheme.onSurface.withValues(alpha: 0.55),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Más opciones',
+                visualDensity: VisualDensity.compact,
+                onPressed: () =>
+                    unawaited(showGhostLocalTrackMenu(context, ref, track)),
+                icon: Icon(
+                  Icons.more_vert_rounded,
+                  size: 22,
+                  color: scheme.onSurface.withValues(alpha: 0.6),
+                ),
+              ),
             ],
           ),
         ),
@@ -1468,9 +1502,15 @@ class _AlbumTile extends StatelessWidget {
                 child: SourceImage(
                   source: album.art,
                   cacheWidth: 420,
-                  fallback: ColoredBox(
-                    color: scheme.primary.withValues(alpha: 0.15),
-                    child: Icon(Icons.album_rounded, color: scheme.primary, size: 48),
+                  fallback: GhostOnlineArtFallback(
+                    title: album.title,
+                    artist: album.artist,
+                    isAlbum: true,
+                    cacheWidth: 420,
+                    child: ColoredBox(
+                      color: scheme.primary.withValues(alpha: 0.15),
+                      child: Icon(Icons.album_rounded, color: scheme.primary, size: 48),
+                    ),
                   ),
                 ),
               ),
@@ -1529,9 +1569,15 @@ class GhostLibAlbumPage extends StatelessWidget {
               child: SourceImage(
                 source: album.art,
                 cacheWidth: 640,
-                fallback: ColoredBox(
-                  color: scheme.primary.withValues(alpha: 0.15),
-                  child: Icon(Icons.album_rounded, color: scheme.primary, size: 80),
+                fallback: GhostOnlineArtFallback(
+                  title: album.title,
+                  artist: album.artist,
+                  isAlbum: true,
+                  cacheWidth: 640,
+                  child: ColoredBox(
+                    color: scheme.primary.withValues(alpha: 0.15),
+                    child: Icon(Icons.album_rounded, color: scheme.primary, size: 80),
+                  ),
                 ),
               ),
             ),

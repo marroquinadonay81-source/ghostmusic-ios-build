@@ -6,6 +6,7 @@ import '../../../sound/ghost_player_studio.dart';
 import '../../../sound/ghost_video_choice.dart';
 import '../../../sound/ghost_song_tuning.dart';
 import '../../../sound/ghost_qr.dart';
+import '../../../sound/ghost_device_library.dart';
 import '../../../sound/ghost_ios_back.dart';
 import '../../../sound/ghost_lyrics_translate_kit.dart';
 import '../../../sound/ghost_swipe_skip.dart';
@@ -490,9 +491,17 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
     );
     final savedTrackId = savedTrack?.id;
     final currentTrackId = presentation.trackId;
+    // Música local: su id en la biblioteca sale de la ruta del archivo.
+    final externalLibraryId = presentation.isExternal
+        ? ghostExternalLibraryId(
+            ref.read(playerControllerProvider.notifier).ghostCurrentExternalTrack,
+          )
+        : null;
     final isFavorite =
         (currentTrackId != null && favoriteTrackIds.contains(currentTrackId)) ||
-        (savedTrackId != null && favoriteTrackIds.contains(savedTrackId));
+        (savedTrackId != null && favoriteTrackIds.contains(savedTrackId)) ||
+        (externalLibraryId != null &&
+            favoriteTrackIds.contains(externalLibraryId));
     final snapshot = PlayerSnapshot(
       status: presentation.status,
       title: presentation.title,
@@ -2680,7 +2689,16 @@ class _AppleMusicControls extends ConsumerWidget {
       ),
     );
     final metadataActions = snapshot.isExternal
-        ? const <Widget>[]
+        ? <Widget>[
+            // Música local: solo Me gusta.
+            _PlayerFavoriteButton(
+              snapshot: snapshot,
+              isFavorite: isFavorite,
+              savedTrackId: savedTrackId,
+              strings: strings,
+              appleStyle: true,
+            ),
+          ]
         : <Widget>[
             _PlayerFavoriteButton(
               snapshot: snapshot,
@@ -3526,12 +3544,17 @@ class _PlaybackQueuePanelState extends ConsumerState<_PlaybackQueuePanel> {
       sourceUrl: playback.sourceUrl,
     );
     final favoriteIds = ref.watch(favoriteTrackIdsProvider);
+    final externalLibraryId = playback.isExternal
+        ? ghostExternalLibraryId(
+            ref.read(playerControllerProvider.notifier).ghostCurrentExternalTrack,
+          )
+        : null;
     final isFavorite =
         favoriteIds.contains(playback.trackId) ||
-        (savedTrack != null && favoriteIds.contains(savedTrack.id));
+        (savedTrack != null && favoriteIds.contains(savedTrack.id)) ||
+        (externalLibraryId != null && favoriteIds.contains(externalLibraryId));
     final canFavorite =
         hasCurrentTrack &&
-        !playback.isExternal &&
         (playback.trackId?.trim().isNotEmpty == true ||
             playback.sourceUrl?.trim().isNotEmpty == true);
     final queueActionTextStyle = Theme.of(
@@ -4974,19 +4997,19 @@ class _PlayerControls extends ConsumerWidget {
                   ],
                 ),
               ),
-              if (!snapshot.isExternal) ...[
+              if (!snapshot.isExternal)
                 _PlayerShareButton(
                   snapshot: snapshot,
                   savedTrackId: savedTrackId,
                   strings: strings,
                 ),
-                _PlayerFavoriteButton(
-                  snapshot: snapshot,
-                  isFavorite: isFavorite,
-                  savedTrackId: savedTrackId,
-                  strings: strings,
-                ),
-              ],
+              // Me gusta también para la música local.
+              _PlayerFavoriteButton(
+                snapshot: snapshot,
+                isFavorite: isFavorite,
+                savedTrackId: savedTrackId,
+                strings: strings,
+              ),
             ],
           ),
         );
@@ -5025,19 +5048,19 @@ class _PlayerControls extends ConsumerWidget {
                     ),
                   ),
                 ),
-                if (!snapshot.isExternal) ...[
+                if (!snapshot.isExternal)
                   _PlayerShareButton(
                     snapshot: snapshot,
                     savedTrackId: savedTrackId,
                     strings: strings,
                   ),
-                  _PlayerFavoriteButton(
-                    snapshot: snapshot,
-                    isFavorite: isFavorite,
-                    savedTrackId: savedTrackId,
-                    strings: strings,
-                  ),
-                ],
+                // Me gusta también para la música local.
+                _PlayerFavoriteButton(
+                  snapshot: snapshot,
+                  isFavorite: isFavorite,
+                  savedTrackId: savedTrackId,
+                  strings: strings,
+                ),
               ],
             ),
           ],
@@ -5271,7 +5294,7 @@ class _PlayerFavoriteButton extends ConsumerWidget {
                   ? Icons.favorite_rounded
                   : Icons.favorite_border_rounded,
             ),
-      onPressed: !snapshot.isExternal && hasIdentity
+      onPressed: hasIdentity
           ? () => unawaited(
               _toggleFavoriteForSnapshot(
                 context: context,
@@ -6972,6 +6995,33 @@ Future<void> _toggleFavoriteForSnapshot({
   required String? savedTrackId,
   required AppStrings strings,
 }) async {
+  // Música local (archivo del teléfono/PC): se registra en la biblioteca
+  // sin copiarlo y va a Me gusta.
+  if (snapshot.isExternal) {
+    try {
+      final nowLiked = await ref
+          .read(playerControllerProvider.notifier)
+          .toggleCurrentFavorite();
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              nowLiked
+                  ? strings.addedToFavorites
+                  : strings.removedFromFavorites,
+            ),
+          ),
+        );
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(error.toString())));
+    }
+    return;
+  }
   var trackId = savedTrackId;
   final currentTrackId = snapshot.trackId?.trim();
 

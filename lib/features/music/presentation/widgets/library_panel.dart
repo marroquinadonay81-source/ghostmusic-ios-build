@@ -4082,6 +4082,62 @@ class _SectionTitle extends StatelessWidget {
 }
 
 /// Fija o quita una playlist de arriba de la Biblioteca (máximo 20).
+/// Menú al mantener presionada una playlist (también Favoritos):
+/// fijarla arriba y cambiarle la foto.
+Future<void> showGhostPlaylistCardMenu(
+  BuildContext context,
+  WidgetRef ref,
+  Playlist playlist,
+) async {
+  final strings = ref.read(appStringsProvider);
+  final pinned = ref
+      .read(pinnedPlaylistsProvider.notifier)
+      .isPinned(playlist.id);
+  final choice = await showModalBottomSheet<String>(
+    context: context,
+    showDragHandle: true,
+    builder: (sheetContext) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            title: Text(
+              playlist.isFavorites ? strings.favorites : playlist.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
+          ),
+          const Divider(height: 1),
+          ListTile(
+            leading: const Icon(Icons.add_photo_alternate_rounded),
+            title: const Text('Cambiar foto'),
+            onTap: () => Navigator.of(sheetContext).pop('cover'),
+          ),
+          ListTile(
+            leading: Icon(
+              pinned ? Icons.push_pin_outlined : Icons.push_pin_rounded,
+            ),
+            title: Text(pinned ? 'Quitar de arriba' : 'Fijar arriba'),
+            onTap: () => Navigator.of(sheetContext).pop('pin'),
+          ),
+          const SizedBox(height: 8),
+        ],
+      ),
+    ),
+  );
+  if (!context.mounted) return;
+  if (choice == 'pin') {
+    toggleGhostPlaylistPin(context, ref, playlist.id);
+  } else if (choice == 'cover') {
+    if (await showGhostPlaylistCoverMenu(context, playlist.id)) {
+      ref
+        ..invalidate(playlistsControllerProvider)
+        ..invalidate(catalogPlaylistsProvider);
+    }
+  }
+}
+
 void toggleGhostPlaylistPin(
   BuildContext context,
   WidgetRef ref,
@@ -4205,9 +4261,9 @@ class _PlaylistList extends ConsumerWidget {
             strings: strings,
             pinned: pinnedOrder.containsKey(playlist.id),
             onTap: () => onOpenPlaylist(playlist.id),
-            // Mantener presionada para fijarla arriba (o quitarla).
+            // Mantener presionada: fijar arriba o cambiar la foto.
             onLongPress: () =>
-                toggleGhostPlaylistPin(context, ref, playlist.id),
+                unawaited(showGhostPlaylistCardMenu(context, ref, playlist)),
           );
         },
       ),

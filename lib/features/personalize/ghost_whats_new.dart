@@ -34,6 +34,25 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.70',
+    date: '12 dic 2026',
+    intro: 'Tu música local ya se siente parte de tu biblioteca:',
+    improvements: <String>[
+      'Cada canción en Local trae su corazón: tocalo y se va directo a '
+          'Favoritos. Con los tres puntitos la agregás a cualquier playlist.',
+      'También podés darle corazón en el reproductor cuando suena una '
+          'canción local (antes ni salía el botón).',
+      'Si una canción local no trae portada, la app le busca una por '
+          'internet. Lo mismo con los álbumes.',
+      'Dejá presionada cualquier playlist en Biblioteca (Favoritos también) '
+          'para cambiarle la foto o fijarla arriba.',
+    ],
+    fixes: <String>[
+      'La versión anterior no se armaba en iPhone ni en Linux por un error '
+          'al elegir la foto de la playlist. Ya quedó.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.69',
     date: '12 dic 2026',
     intro: 'Esta es de arreglos que me pidieron bastante:',

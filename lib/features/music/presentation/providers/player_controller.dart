@@ -4367,12 +4367,31 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     });
   }
 
+  /// La canción local (archivo del teléfono/PC) que está sonando, si es
+  /// una. Sirve para darle Me gusta aunque no esté en la biblioteca.
+  LocalTrack? get ghostCurrentExternalTrack {
+    if (_queueIndex < 0 || _queueIndex >= _queue.length) return null;
+    final local = _queue[_queueIndex].local;
+    return local != null && local.isExternal ? local : null;
+  }
+
   Future<bool> toggleCurrentFavorite() async {
     final snapshot =
         state.value ?? ref.read(playerServiceProvider).currentSnapshot;
-    if (snapshot.isExternal) return false;
-
     final playlists = ref.read(playlistsControllerProvider.notifier);
+    if (snapshot.isExternal) {
+      // Música local: se registra en la biblioteca (sin copiar el archivo)
+      // y se agrega o quita de Me gusta.
+      final localFile = ghostCurrentExternalTrack;
+      if (localFile == null) return false;
+      final id = await ghostEnsureLocalFileInLibrary(
+        ref.read(libraryRepositoryProvider),
+        localFile,
+        ref.read(appStringsProvider).unknownArtist,
+      );
+      ref.invalidate(libraryTracksProvider);
+      return playlists.toggleFavorite(id);
+    }
     if (_queueIndex >= 0 && _queueIndex < _queue.length) {
       final current = _queue[_queueIndex];
       final local = current.local;

@@ -12,6 +12,7 @@ import '../../../../services/local_media/device_audio_filter.dart';
 import '../../../../services/local_media/local_media_providers.dart';
 import '../../../../services/player/player_service.dart';
 import '../../../sound/ghost_device_library.dart';
+import '../../../sound/ghost_online_artwork.dart';
 import '../../../sound/ghost_sound_widgets.dart';
 import '../../domain/entities/device_audio_track.dart';
 import '../providers/music_providers.dart';
@@ -517,6 +518,7 @@ class _LocalTrackDetailView extends ConsumerWidget {
         ),
       ),
     );
+    final favoriteIds = ref.watch(favoriteTrackIdsProvider);
     return ScrolledUnderTabFrame(
       surfaceKey: const ValueKey('local-detail-header-surface'),
       header: Row(
@@ -582,6 +584,7 @@ class _LocalTrackDetailView extends ConsumerWidget {
               final isCurrent = playback.trackId == track.id;
               final isPlaying =
                   isCurrent && playback.status == PlayerStatus.playing;
+              final likeId = ghostDeviceLibraryId(track);
               return Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 6),
                 child: _DeviceAudioTrackCard(
@@ -593,9 +596,19 @@ class _LocalTrackDetailView extends ConsumerWidget {
                   onTap: () => _openOrPlay(context, ref, track),
                   onPlayPause: () =>
                       _toggleOrPlay(context, ref, track, isCurrent, isPlaying),
-                  // Me gusta / Agregar a playlist.
+                  // Favoritos / Agregar a playlist.
                   onMore: () =>
                       unawaited(showGhostDeviceTrackMenu(context, ref, track)),
+                  liked: favoriteIds.contains(likeId),
+                  onLike: () => unawaited(
+                    ghostToggleLikeLocalTrack(
+                      context,
+                      ref,
+                      track.toTransientLocalTrack(
+                        unknownArtist: strings.unknownArtist,
+                      ),
+                    ),
+                  ),
                 ),
               );
             },
@@ -688,9 +701,13 @@ class _DeviceAudioTrackCard extends StatelessWidget {
     required this.onTap,
     required this.onPlayPause,
     this.onMore,
+    this.liked = false,
+    this.onLike,
   });
 
   final VoidCallback? onMore;
+  final bool liked;
+  final VoidCallback? onLike;
   final DeviceAudioTrack track;
   final bool isCurrent;
   final bool isPlaying;
@@ -737,13 +754,19 @@ class _DeviceAudioTrackCard extends StatelessWidget {
               child: SourceImage(
                 source: track.artworkSource,
                 cacheWidth: 192,
-                fallback: Container(
-                  color: colors.primary.withValues(alpha: 0.14),
-                  child: Icon(
-                    isCurrent
-                        ? Icons.graphic_eq_rounded
-                        : Icons.music_note_rounded,
-                    color: colors.primary,
+                // Sin portada propia → se busca por internet.
+                fallback: GhostOnlineArtFallback(
+                  title: track.title,
+                  artist: track.artist ?? '',
+                  cacheWidth: 192,
+                  child: Container(
+                    color: colors.primary.withValues(alpha: 0.14),
+                    child: Icon(
+                      isCurrent
+                          ? Icons.graphic_eq_rounded
+                          : Icons.music_note_rounded,
+                      color: colors.primary,
+                    ),
                   ),
                 ),
               ),
@@ -781,8 +804,23 @@ class _DeviceAudioTrackCard extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (onLike != null)
+                  IconButton(
+                    tooltip: liked
+                        ? 'Quitar de Favoritos'
+                        : 'Agregar a Favoritos',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: onLike,
+                    icon: Icon(
+                      liked
+                          ? Icons.favorite_rounded
+                          : Icons.favorite_border_rounded,
+                      color: liked ? colors.primary : null,
+                    ),
+                  ),
                 if (onMore != null)
                   IconButton(
+                    visualDensity: VisualDensity.compact,
                     tooltip: 'Más opciones',
                     onPressed: onMore,
                     icon: const Icon(Icons.more_vert_rounded),

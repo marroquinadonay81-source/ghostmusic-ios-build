@@ -24,6 +24,7 @@ import '../music/domain/repositories/library_repository.dart';
 import '../music/domain/entities/local_track.dart';
 import '../music/domain/entities/playlist.dart';
 import '../music/presentation/providers/music_providers.dart';
+import 'ghost_online_artwork.dart';
 
 const ghostDeviceTrackPrefix = 'gdev:';
 
@@ -49,8 +50,29 @@ String ghostDeviceLibraryIdForUri(String uri) {
   return '$ghostDeviceTrackPrefix$digest';
 }
 
-/// Lo mismo, desde una canción local que ya se está mostrando como
-/// LocalTrack (biblioteca de Música local).
+/// Id que tiene (o tendrá) en la biblioteca la canción local que está
+/// sonando. null si no es un archivo local.
+String? ghostExternalLibraryId(LocalTrack? track) {
+  if (track == null || !track.isExternal) return null;
+  final path = track.filePath.trim();
+  if (path.isEmpty) return null;
+  return ghostDeviceLibraryIdForUri(path);
+}
+
+DeviceAudioTrack _deviceTrackFromLocal(LocalTrack track) => DeviceAudioTrack(
+  id: track.id,
+  uri: track.filePath,
+  title: track.title,
+  folderId: '',
+  folderName: '',
+  artist: track.artist,
+  album: track.album,
+  duration: track.duration,
+  artworkSource: track.thumbnailUrl,
+);
+
+/// Menú de cualquier canción de la Biblioteca (local o descargada):
+/// Me gusta y Agregar a playlist.
 Future<void> showGhostLocalTrackMenu(
   BuildContext context,
   WidgetRef ref,
@@ -58,18 +80,86 @@ Future<void> showGhostLocalTrackMenu(
 ) => showGhostDeviceTrackMenu(
   context,
   ref,
-  DeviceAudioTrack(
-    id: track.id,
-    uri: track.filePath,
-    title: track.title,
-    folderId: '',
-    folderName: '',
-    artist: track.artist,
-    album: track.album,
-    duration: track.duration,
-    artworkSource: track.thumbnailUrl,
-  ),
+  _deviceTrackFromLocal(track),
+  existingLibraryId: track.isExternal ? null : track.id,
 );
+
+/// Id con el que una canción de la Biblioteca/Local queda en Me gusta.
+String ghostLikeIdFor(LocalTrack track) =>
+    ghostExternalLibraryId(track) ?? track.id;
+
+/// Corazón rápido (sin menú) para una canción de Local o de la Biblioteca.
+Future<void> ghostToggleLikeLocalTrack(
+  BuildContext context,
+  WidgetRef ref,
+  LocalTrack track,
+) async {
+  HapticFeedback.selectionClick();
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  try {
+    final id = track.isExternal
+        ? await ghostEnsureDeviceTrackInLibrary(
+            ref,
+            _deviceTrackFromLocal(track),
+          )
+        : track.id;
+    final nowLiked = await ref
+        .read(playlistsControllerProvider.notifier)
+        .toggleFavorite(id);
+    messenger
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 2),
+          content: Text(
+            nowLiked ? 'Agregada a Favoritos' : 'Quitada de Favoritos',
+          ),
+        ),
+      );
+  } catch (error) {
+    messenger?.showSnackBar(
+      SnackBar(content: Text('No se pudo agregar: $error')),
+    );
+  }
+}
+
+/// Registra en la biblioteca una canción local que llega como LocalTrack
+/// (por ejemplo la que está sonando) y devuelve su id. Sin WidgetRef, para
+/// poder usarlo desde el reproductor.
+Future<String> ghostEnsureLocalFileInLibrary(
+  LibraryRepository repository,
+  LocalTrack track,
+  String unknownArtist,
+) async {
+  final (id, _) = await _ensureInLibrary(
+    repository,
+    _deviceTrackFromLocal(track),
+    unknownArtist,
+  );
+  return id;
+}
+
+Future<(String, bool)> _ensureInLibrary(
+  LibraryRepository repository,
+  DeviceAudioTrack track,
+  String unknownArtist,
+) async {
+  final id = ghostDeviceLibraryId(track);
+  final existing = (await repository.getLocalTracks())
+      .where((t) => t.id == id)
+      .firstOrNull;
+  if (existing != null && existing.filePath == track.uri) return (id, false);
+  final fresh = _libraryTrackFor(track, unknownArtist);
+  await repository.saveLocalTrack(
+    existing == null
+        ? fresh
+        : existing.copyWith(
+            filePath: track.uri,
+            thumbnailUrl: track.artworkSource,
+          ),
+  );
+  return (id, true);
+}
 
 LocalTrack _libraryTrackFor(DeviceAudioTrack track, String unknownArtist) {
   final artist = track.artist?.trim();
@@ -86,6 +176,12 @@ LocalTrack _libraryTrackFor(DeviceAudioTrack track, String unknownArtist) {
     duration: track.duration,
     album: track.album,
     thumbnailUrl: track.artworkSource,
+    // Si no trae portada y ya se encontró una por internet, se guarda
+    // para que también salga en las playlists.
+    catalogThumbnailUrl: GhostOnlineArtwork.instance.cachedSong(
+      track.title,
+      track.artist ?? '',
+    ),
     artists: artist == null || artist.isEmpty
         ? const <String>[]
         : <String>[artist],
@@ -97,26 +193,12 @@ Future<String> ghostEnsureDeviceTrackInLibrary(
   WidgetRef ref,
   DeviceAudioTrack track,
 ) async {
-  final repository = ref.read(libraryRepositoryProvider);
-  final id = ghostDeviceLibraryId(track);
-  final existing = (await repository.getLocalTracks())
-      .where((t) => t.id == id)
-      .firstOrNull;
-  if (existing == null || existing.filePath != track.uri) {
-    final fresh = _libraryTrackFor(
-      track,
-      ref.read(appStringsProvider).unknownArtist,
-    );
-    await repository.saveLocalTrack(
-      existing == null
-          ? fresh
-          : existing.copyWith(
-              filePath: track.uri,
-              thumbnailUrl: track.artworkSource,
-            ),
-    );
-    ref.invalidate(libraryTracksProvider);
-  }
+  final (id, changed) = await _ensureInLibrary(
+    ref.read(libraryRepositoryProvider),
+    track,
+    ref.read(appStringsProvider).unknownArtist,
+  );
+  if (changed) ref.invalidate(libraryTracksProvider);
   return id;
 }
 
@@ -198,11 +280,12 @@ Future<bool> ghostRebaseIosDeviceTracks(LibraryRepository repository) async {
 Future<void> showGhostDeviceTrackMenu(
   BuildContext context,
   WidgetRef ref,
-  DeviceAudioTrack track,
-) async {
+  DeviceAudioTrack track, {
+  String? existingLibraryId,
+}) async {
   HapticFeedback.selectionClick();
   final messenger = ScaffoldMessenger.maybeOf(context);
-  final id = ghostDeviceLibraryId(track);
+  final id = existingLibraryId ?? ghostDeviceLibraryId(track);
   final liked = ref.read(favoriteTrackIdsProvider).contains(id);
   final choice = await showModalBottomSheet<String>(
     context: context,
@@ -230,7 +313,7 @@ Future<void> showGhostDeviceTrackMenu(
               liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
               color: liked ? Colors.pinkAccent : null,
             ),
-            title: Text(liked ? 'Quitar de Me gusta' : 'Agregar a Me gusta'),
+            title: Text(liked ? 'Quitar de Favoritos' : 'Agregar a Favoritos'),
             onTap: () => Navigator.of(sheetContext).pop('like'),
           ),
           ListTile(
@@ -245,14 +328,15 @@ Future<void> showGhostDeviceTrackMenu(
   );
   if (choice == null || !context.mounted) return;
   try {
-    final libraryId = await ghostEnsureDeviceTrackInLibrary(ref, track);
+    final libraryId =
+        existingLibraryId ?? await ghostEnsureDeviceTrackInLibrary(ref, track);
     final playlists = ref.read(playlistsControllerProvider.notifier);
     if (choice == 'like') {
       final nowLiked = await playlists.toggleFavorite(libraryId);
       messenger?.showSnackBar(
         SnackBar(
           content: Text(
-            nowLiked ? 'Agregada a Me gusta' : 'Quitada de Me gusta',
+            nowLiked ? 'Agregada a Favoritos' : 'Quitada de Favoritos',
           ),
         ),
       );

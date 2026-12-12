@@ -2163,7 +2163,7 @@ class _GhostMiniAddButton extends ConsumerWidget {
       tooltip: isFavorite
           ? strings.removeFromFavorites
           : strings.addToFavorites,
-      onPressed: !snapshot.isExternal && hasIdentity
+      onPressed: hasIdentity
           ? () {
               unawaited(HapticFeedback.selectionClick());
               unawaited(

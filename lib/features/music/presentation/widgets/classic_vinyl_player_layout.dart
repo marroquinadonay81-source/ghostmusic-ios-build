@@ -603,15 +603,16 @@ class _ClassicVinylControls extends ConsumerWidget {
                   ),
                 ),
               ),
+              // Me gusta también para la música local.
+              _PlayerFavoriteButton(
+                snapshot: snapshot,
+                isFavorite: isFavorite,
+                savedTrackId: savedTrackId,
+                strings: strings,
+                appleStyle: true,
+                compact: tight,
+              ),
               if (!snapshot.isExternal) ...[
-                _PlayerFavoriteButton(
-                  snapshot: snapshot,
-                  isFavorite: isFavorite,
-                  savedTrackId: savedTrackId,
-                  strings: strings,
-                  appleStyle: true,
-                  compact: tight,
-                ),
                 _PlayerMenu(
                   snapshot: snapshot,
                   isFavorite: isFavorite,
