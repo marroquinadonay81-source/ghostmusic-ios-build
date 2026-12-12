@@ -193,7 +193,16 @@ final class InnerTubeDownloadService
     }
     // iPhone: primero en Opus (~160 kbps) y se pasa a CAF; si el formato no
     // está o el iPhone no lo puede leer, se baja en AAC como siempre.
-    final first = await _downloadAudio(url, options, opus: true);
+    final DownloadResult first;
+    try {
+      first = await _downloadAudio(url, options, opus: true);
+    } on DownloaderException catch (error) {
+      // Si la descarga en Opus falla, se intenta una vez en AAC antes de
+      // darla por perdida.
+      if (error.code == 'download_cancelled') rethrow;
+      debugPrint('[Descargas] Opus falló, se intenta en AAC: $error');
+      return _downloadAudio(url, options, opus: false);
+    }
     final path = first.filePath;
     if (!path.toLowerCase().endsWith('.webm')) return first;
     final caf = await GhostOpusCaf.convert(path);
@@ -330,6 +339,7 @@ final class InnerTubeDownloadService
               message: 'Descargando en calidad HiFi / FLAC',
             ),
           );
+          try {
           final result = await _transfer.download(
             uri: downloadUri,
             destination: destination,
@@ -373,6 +383,13 @@ final class InnerTubeDownloadService
             filePath: result.file.path,
             mediaType: DownloadMediaType.audio,
           );
+          } on Object catch (error) {
+            // La fuente HiFi falló a medio camino: se baja de YouTube.
+            if (_isExplicitTaskCancellation(taskId, error)) rethrow;
+            debugPrint('[Descargas] HiFi falló, se usa YouTube: $error');
+            await _deleteTransferArtifacts(<String>[destination.path]);
+            destinationPaths.remove(destination.path);
+          }
         }
       }
 
@@ -397,6 +414,9 @@ final class InnerTubeDownloadService
       );
       destinationPaths.add(destination.path);
       final stopwatch = Stopwatch()..start();
+      // 0 = como siempre, 1 = rangos por cabecera, 2 = de una sola vez.
+      // Si YouTube rechaza una forma de pedir los pedazos, se prueba otra.
+      var rangeMode = 0;
 
       for (var refresh = 0; ; refresh += 1) {
         _ensureTaskActive(taskId);
@@ -416,7 +436,7 @@ final class InnerTubeDownloadService
             uri: resolved.uri,
             destination: destination,
             headers: resolved.headers,
-            rangePlan: _googleVideoRangePlan(resolved),
+            rangePlan: _rangePlanFor(resolved, rangeMode),
             isCancelled: () => _disposed || _isTaskCancelled(taskId),
             onProgress: (value) {
               if (_isTaskCancelled(taskId)) return;
@@ -458,6 +478,15 @@ final class InnerTubeDownloadService
           );
         } on HttpAudioTransferException catch (error) {
           if (!error.shouldRefreshUrl || refresh >= maxStreamRefreshes) {
+            if (rangeMode < 2 && !_isTaskCancelled(taskId)) {
+              rangeMode += 1;
+              debugPrint(
+                '[Descargas] ${resolved.profile.key} falló ($error); '
+                'se prueba otra forma (modo $rangeMode)',
+              );
+              await _deletePartialTransferArtifacts(destination.path);
+              continue;
+            }
             rethrow;
           }
           // A CDN URL can expire or its PO token can rotate while the client
@@ -607,6 +636,20 @@ final class InnerTubeDownloadService
         excludedProfileKeys: excludedProfileKeys,
       );
     }
+  }
+
+  /// Forma de pedir el audio según el intento (ver rangeMode).
+  HttpAudioRangePlan? _rangePlanFor(InnerTubeResolvedAudio resolved, int mode) {
+    final plan = _googleVideoRangePlan(resolved);
+    if (plan == null || mode == 0) return plan;
+    if (mode >= 2) return null;
+    return HttpAudioRangePlan(
+      totalBytes: plan.totalBytes,
+      maximumChunkBytes: plan.maximumChunkBytes,
+      transport: plan.transport == HttpAudioRangeTransport.header
+          ? HttpAudioRangeTransport.queryParameter
+          : HttpAudioRangeTransport.header,
+    );
   }
 
   HttpAudioRangePlan? _googleVideoRangePlan(InnerTubeResolvedAudio resolved) {

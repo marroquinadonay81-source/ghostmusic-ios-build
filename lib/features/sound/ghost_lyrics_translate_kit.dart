@@ -65,7 +65,11 @@ Future<void> ghostToggleTranslation(
         content: Text(strings.lyricsTranslationError),
         action: SnackBarAction(
           label: strings.retry,
-          onPressed: () => ref.invalidate(currentLyricsTranslationProvider),
+          onPressed: () {
+            // La letra pudo cerrarse antes de tocar "Reintentar".
+            if (!context.mounted) return;
+            ref.invalidate(currentLyricsTranslationProvider);
+          },
         ),
       ),
     );

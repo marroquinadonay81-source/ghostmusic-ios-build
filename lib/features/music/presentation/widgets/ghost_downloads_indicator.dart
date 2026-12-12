@@ -486,6 +486,15 @@ class _DownloadsCard extends StatelessWidget {
                     ListTile(
                       dense: true,
                       visualDensity: VisualDensity.compact,
+                      // Si falló: tocar muestra el error completo (y se
+                      // puede copiar para mandarlo).
+                      onTap: task.status == DownloadProgressStatus.failed
+                          ? () => _showFullDownloadError(
+                              context,
+                              task.title ?? task.url,
+                              task.errorMessage ?? 'No se pudo descargar',
+                            )
+                          : null,
                       leading: Icon(
                         switch (task.status) {
                           DownloadProgressStatus.running =>
@@ -521,7 +530,8 @@ class _DownloadsCard extends StatelessWidget {
                           DownloadProgressStatus.failed =>
                             task.errorMessage ?? 'No se pudo descargar',
                         },
-                        maxLines: 1,
+                        maxLines:
+                            task.status == DownloadProgressStatus.failed ? 3 : 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(color: Colors.white60),
                       ),
@@ -550,4 +560,35 @@ class _DownloadsCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Error completo de una descarga, con botón para copiarlo.
+Future<void> _showFullDownloadError(
+  BuildContext context,
+  String title,
+  String message,
+) {
+  return showDialog<void>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
+      content: SingleChildScrollView(child: SelectableText(message)),
+      actions: [
+        TextButton(
+          onPressed: () {
+            unawaited(Clipboard.setData(ClipboardData(text: message)));
+            Navigator.of(dialogContext).pop();
+            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+              const SnackBar(content: Text('Error copiado')),
+            );
+          },
+          child: const Text('Copiar'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(),
+          child: const Text('Cerrar'),
+        ),
+      ],
+    ),
+  );
 }

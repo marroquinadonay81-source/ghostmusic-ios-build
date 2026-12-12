@@ -739,6 +739,8 @@ class _GhostDiagnosticsSheetState
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(GhostProxy.manualKey, _manual.text.trim());
     final lines = await GhostProxy.test();
+    // Si se cerró la hoja mientras probaba, ya no se puede usar ref.
+    if (!mounted) return;
     final library = ref.read(libraryTracksProvider).asData?.value ?? const [];
     var missing = 0;
     var total = 0;

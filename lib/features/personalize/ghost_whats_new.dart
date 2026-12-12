@@ -34,6 +34,23 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.73',
+    date: '12 dic 2026',
+    intro: 'Arreglos en las descargas:',
+    improvements: <String>[
+      'Si una descarga falla, tocala en la lista de Descargas para ver el '
+          'error completo y copiarlo.',
+    ],
+    fixes: <String>[
+      'Algunas canciones no se dejaban descargar (error de InnerTube) aunque '
+          'sí sonaban. Ahora, si la descarga falla, la app prueba otra forma '
+          'de bajarla: otra manera de pedir el audio a YouTube, en AAC si '
+          'Opus no se pudo, y de YouTube si la fuente HiFi se cae a medio '
+          'camino.',
+      'El error de una descarga salía cortado y no se sabía qué pasó.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.72',
     date: '12 dic 2026',
     intro: 'DJ nuevo, reproductor nuevo y letras a pantalla completa:',
