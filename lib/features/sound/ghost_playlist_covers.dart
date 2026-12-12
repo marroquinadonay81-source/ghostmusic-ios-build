@@ -142,8 +142,8 @@ Future<bool> showGhostPlaylistCoverMenu(
   }
   if (choice != 'pick') return false;
   try {
-    final result = await FilePicker.pickFiles(type: FileType.image);
-    final path = result?.files.singleOrNull?.path;
+    final files = await FilePicker.pickFiles(type: FileType.image);
+    final path = files.isEmpty ? null : files.first.path;
     if (path == null || path.isEmpty) return false;
     await covers.setFromFile(playlistId, path);
     messenger?.showSnackBar(
