@@ -48,6 +48,9 @@ const List<GhostRelease> ghostReleases = <GhostRelease>[
           'Opus no se pudo, y de YouTube si la fuente HiFi se cae a medio '
           'camino.',
       'El error de una descarga salía cortado y no se sabía qué pasó.',
+      'En iPhone, compartir con video fallaba ("no pudo armar el video") en '
+          'canciones descargadas en FLAC / Hi-Res. Ahora usa el audio de la '
+          'canción que sí se puede poner en el video.',
     ],
   ),
   GhostRelease(

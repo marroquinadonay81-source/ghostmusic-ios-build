@@ -5755,6 +5755,14 @@ Future<void> _shareTrack({
   ]) {
     final path = candidate?.trim();
     if (path == null || path.isEmpty || path.startsWith('content:')) continue;
+    // El iPhone no puede meter FLAC/Opus/WebM dentro del video que se arma
+    // para compartir ("El iPhone no pudo armar el video"). Con esos se usa
+    // el audio de la canción en YouTube (M4A), como antes.
+    if (Platform.isIOS) {
+      final lower = path.toLowerCase();
+      const okOnIphone = ['.m4a', '.mp3', '.aac', '.wav', '.mp4'];
+      if (!okOnIphone.any(lower.endsWith)) continue;
+    }
     final file = imageFileFromSource(path);
     if (file != null && file.existsSync()) {
       localAudioPath = file.path;
