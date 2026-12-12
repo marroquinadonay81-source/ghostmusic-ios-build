@@ -499,7 +499,7 @@ class DownloadController extends Notifier<Map<String, DownloadTaskState>> {
         ...state,
         track.url: active!.copyWith(
           status: DownloadProgressStatus.failed,
-          errorMessage: error.toString(),
+          errorMessage: _ghostDownloadErrorText(error),
         ),
       };
       _scheduleCleanup(track.url, const Duration(seconds: 10));
@@ -635,4 +635,17 @@ Set<String> pendingPlaylistDownloadUrls(
           ))
         task.url,
   };
+}
+
+/// Texto del error de una descarga con el motivo de adentro (antes solo
+/// salía "No se pudo descargar el audio con InnerTube").
+String _ghostDownloadErrorText(Object error) {
+  final base = error.toString();
+  if (error is! AppException) return base;
+  final details = error.details;
+  if (details == null) return base;
+  var reason = details.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (reason.isEmpty || reason == base) return base;
+  if (reason.length > 600) reason = '${reason.substring(0, 597)}...';
+  return '$base\nMotivo: $reason';
 }

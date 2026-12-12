@@ -34,6 +34,18 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.74',
+    date: '12 dic 2026',
+    intro: 'Para encontrar por qué fallan algunas descargas:',
+    improvements: <String>[
+      'Cuando una descarga falla, ahora también dice el motivo real (lo que '
+          'respondió YouTube o la fuente), no solo "No se pudo descargar".',
+    ],
+    fixes: <String>[
+      'El error de las descargas escondía la causa verdadera.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.73',
     date: '12 dic 2026',
     intro: 'Arreglos en las descargas:',
