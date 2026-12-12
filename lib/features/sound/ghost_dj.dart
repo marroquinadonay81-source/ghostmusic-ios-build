@@ -37,6 +37,12 @@ class GhostDjStyle {
 
 const ghostDjStyles = <GhostDjStyle>[
   GhostDjStyle(
+    'automix',
+    'Automix',
+    'Como Apple Music: la nueva entra sin su intro, se pasan el bajo a la '
+        'mitad y la que se va se aleja con un barrido',
+  ),
+  GhostDjStyle(
     'bass',
     'Cambio de bajos',
     'Las dos suenan juntas y a la mitad se pasan el bajo, como en un club',
@@ -85,6 +91,16 @@ double _smooth(double x) {
 GhostDjTrims ghostDjTrimsFor(String style, double progress) {
   final p = progress.clamp(0.0, 1.0);
   switch (style) {
+    case 'automix':
+      // La que entra llega sin bajos y con poco brillo; a la mitad se pasan
+      // el bajo (como en un club) y la que se va pierde los agudos al final.
+      final swap = _smooth((p - 0.42) / 0.16);
+      return GhostDjTrims(
+        outLow: -15 * swap,
+        outHigh: -10 * _smooth((p - 0.55) / 0.45),
+        inLow: -15 * (1 - swap),
+        inHigh: -5 * (1 - _smooth(p / 0.5)),
+      );
     case 'bass':
       final k = _smooth((p - 0.44) / 0.12);
       return GhostDjTrims(outLow: -14 * k, inLow: -14 * (1 - k));
@@ -109,7 +125,31 @@ class GhostDjMode extends ChangeNotifier {
   static const _iosChannel = MethodChannel('ghost_music/lock_artwork');
 
   bool enabled = false;
-  String style = 'bass';
+  String style = 'automix';
+
+  /// Automix activo (salta intros y mezcla largo).
+  bool get automixActive => enabled && style == 'automix';
+
+  /// Progreso de la mezcla que suena (0–1), o null si no se está mezclando.
+  /// Lo usan los reproductores para mostrar "Mezclando".
+  static final ValueNotifier<double?> mixing = ValueNotifier<double?>(null);
+  Timer? _mixingClear;
+
+  void _markMixing(double value) {
+    _mixingClear?.cancel();
+    if (value >= 1) {
+      mixing.value = null;
+      return;
+    }
+    final current = mixing.value;
+    if (current == null || (value - current).abs() >= 0.01) {
+      mixing.value = value;
+    }
+    // Si la rampa se corta (pausa, salto), se quita sola.
+    _mixingClear = Timer(const Duration(milliseconds: 1500), () {
+      mixing.value = null;
+    });
+  }
 
   /// El cambio dura 8 compases del ritmo de la canción.
   bool smartLength = true;
@@ -356,9 +396,14 @@ class GhostDjMode extends ChangeNotifier {
       return Duration(milliseconds: (cueLength * 1000).round());
     }
     final tempo = bpm;
+    final automix = style == 'automix';
     if (smartLength && tempo != null) {
-      final bars = 8 * 4 * 60 / tempo;
+      // Automix mezcla más largo: 12 compases (8 en los otros estilos).
+      final bars = (automix ? 12 : 8) * 4 * 60 / tempo;
       length = Duration(milliseconds: (bars.clamp(6.0, 20.0) * 1000).round());
+    }
+    if (automix && length < const Duration(seconds: 10)) {
+      length = const Duration(seconds: 10);
     }
     if (outroStart && outroDetected) {
       final remaining = trackDuration - position;
@@ -379,6 +424,7 @@ class GhostDjMode extends ChangeNotifier {
 
   /// Lo llama la rampa del crossfade en cada paso.
   void onRamp(double value) {
+    _markMixing(value);
     if (!enabled || kIsWeb) return;
     if (progress == null) {
       // Empieza un cambio: estilo de la canción que se va y la que entra a
@@ -414,6 +460,8 @@ class GhostDjMode extends ChangeNotifier {
 
   /// La rampa terminó o se canceló: todo vuelve a la normalidad.
   void onRampEnd() {
+    _mixingClear?.cancel();
+    mixing.value = null;
     _endTimer?.cancel();
     _endTimer = null;
     if (progress == null && !_sentActive) return;

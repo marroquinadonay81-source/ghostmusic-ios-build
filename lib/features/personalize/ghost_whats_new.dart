@@ -34,6 +34,29 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.72',
+    date: '12 dic 2026',
+    intro: 'DJ nuevo, reproductor nuevo y letras a pantalla completa:',
+    improvements: <String>[
+      'Automix en el Modo DJ (Audio Lab → Modo DJ): la siguiente canción '
+          'entra sin su intro, justo antes de que empiece a cantar, se pasan '
+          'el bajo a la mitad y la que se va se aleja con un barrido. El '
+          'cambio es más largo y se acomoda al ritmo.',
+      'Mientras una canción se mezcla con la otra, el reproductor dice '
+          '"Mezclando" (y en Ghost / Ghost 2 / Nube sale una pastilla con dos '
+          'discos que se juntan).',
+      'Reproductor nuevo "Nube": portada redonda con un anillo de onda que '
+          'marca cuánto va la canción y late con el ritmo. La letra crece en '
+          'la línea que se canta y se llena palabra por palabra.',
+      'En Ghost, Ghost 2 y Nube, al abrir la letra los botones se esconden y '
+          'la letra ocupa toda la pantalla. Tocá un espacio de la letra o '
+          '"Controles" para verlos otra vez (se vuelven a esconder solos).',
+    ],
+    fixes: <String>[
+      'Con la letra abierta, los botones ya no tapan la mitad de la letra.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.71',
     date: '12 dic 2026',
     intro: 'Arreglos para la pantalla de bloqueo y para compartir:',

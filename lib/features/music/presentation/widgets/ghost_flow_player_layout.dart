@@ -93,6 +93,55 @@ class _GhostFlowPlayerLayoutState extends ConsumerState<_GhostFlowPlayerLayout>
     curve: Curves.easeInOutCubic,
   );
 
+  /// Con la letra abierta los botones se esconden (1 = se ven). Un toque en
+  /// la letra o en "Controles" los vuelve a mostrar un rato.
+  late final AnimationController _lyricsChrome = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 360),
+    value: 1,
+  );
+  late final Animation<double> _lyricsChromeCurve = CurvedAnimation(
+    parent: _lyricsChrome,
+    curve: Curves.easeOutCubic,
+    reverseCurve: Curves.easeInOutCubic,
+  );
+  Timer? _lyricsChromeTimer;
+
+  void _hideLyricsChromeLater([
+    Duration delay = const Duration(milliseconds: 1400),
+  ]) {
+    _lyricsChromeTimer?.cancel();
+    _lyricsChromeTimer = Timer(delay, () {
+      if (!mounted || _lyrics.value < 0.9) return;
+      _lyricsChrome.reverse();
+    });
+  }
+
+  /// Toque en la letra: muestra u oculta los botones.
+  void _toggleLyricsChrome() {
+    if (_lyrics.value < 0.9) return;
+    HapticFeedback.selectionClick();
+    if (_lyricsChrome.value > 0.5 &&
+        _lyricsChrome.status != AnimationStatus.reverse) {
+      _lyricsChromeTimer?.cancel();
+      _lyricsChrome.reverse();
+      return;
+    }
+    _lyricsChrome.forward();
+    _hideLyricsChromeLater(const Duration(seconds: 5));
+  }
+
+  void _onLyricsStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed) {
+      // Se abrió la letra: los botones se van solos en un momento.
+      _hideLyricsChromeLater();
+    } else if (status == AnimationStatus.reverse ||
+        status == AnimationStatus.dismissed) {
+      _lyricsChromeTimer?.cancel();
+      _lyricsChrome.value = 1;
+    }
+  }
+
   /// Con video, a los pocos segundos sin tocar nada se esconden los
   /// controles y queda solo el video (como Spotify).
   Timer? _autoHide;
@@ -113,6 +162,7 @@ class _GhostFlowPlayerLayoutState extends ConsumerState<_GhostFlowPlayerLayout>
     super.initState();
     unawaited(GhostPlayerControlsPrefs.load());
     _lyrics.addListener(_publishChrome);
+    _lyrics.addStatusListener(_onLyricsStatus);
     _immersive.addListener(_publishChrome);
     _restartAutoHide();
   }
@@ -149,16 +199,23 @@ class _GhostFlowPlayerLayoutState extends ConsumerState<_GhostFlowPlayerLayout>
   @override
   void dispose() {
     _autoHide?.cancel();
+    _lyricsChromeTimer?.cancel();
     _lyrics.removeListener(_publishChrome);
+    _lyrics.removeStatusListener(_onLyricsStatus);
     _immersive.removeListener(_publishChrome);
     _lyrics.dispose();
     _immersive.dispose();
+    _lyricsChrome.dispose();
     ghostPlayerChromeHidden.value = false;
     ghostPlayerLyricsOpen.value = false;
     super.dispose();
   }
 
   bool get _lienzo => widget.style == PlayerStyle.lienzo;
+
+  /// Nube: portada redonda con un anillo de onda que marca el avance y
+  /// letra que crece y se apaga según la distancia (idea de Cloudy, MIT).
+  bool get _nube => widget.style == PlayerStyle.nube;
 
   bool get _hasVideo =>
       widget.backgroundVideo ||
@@ -254,26 +311,47 @@ class _GhostFlowPlayerLayoutState extends ConsumerState<_GhostFlowPlayerLayout>
           behavior: HitTestBehavior.translucent,
           // Cualquier toque reinicia la cuenta para esconder los controles.
           // (mientras tenés el dedo encima no se esconde nada).
-          onPointerDown: (_) => _autoHide?.cancel(),
+          onPointerDown: (_) {
+            _autoHide?.cancel();
+            // Tocando los botones de la letra: que no se escondan.
+            if (_lyricsChrome.value > 0.5) _lyricsChromeTimer?.cancel();
+          },
           onPointerUp: (_) {
             if (_immersive.value < 0.5) _restartAutoHide();
+            if (_lyrics.value > 0.9 &&
+                _lyricsChrome.value > 0.5 &&
+                _lyricsChrome.status != AnimationStatus.reverse) {
+              _hideLyricsChromeLater(const Duration(seconds: 5));
+            }
           },
           child: GestureDetector(
           behavior: HitTestBehavior.translucent,
           onTap: _hasVideo ? _toggleImmersive : null,
           child: AnimatedBuilder(
-            animation: Listenable.merge([_lyricsCurve, _immersiveCurve]),
+            animation: Listenable.merge([
+              _lyricsCurve,
+              _immersiveCurve,
+              _lyricsChromeCurve,
+            ]),
             builder: (context, _) {
               final t = _lyricsCurve.value;
               final im = _hasVideo ? _immersiveCurve.value : 0.0;
               final chrome = 1 - im;
+              // Botones en modo letra: 1 = se ven, 0 = escondidos.
+              final controlsShown =
+                  1 - t * (1 - _lyricsChromeCurve.value);
+              final controlsGone = 1 - controlsShown;
+              // Nube: la portada redonda deja espacio para el anillo.
+              final ringInset = _nube ? bigArt.width * 0.12 * (1 - t) : 0.0;
               final artRect = Rect.lerp(
-                Rect.lerp(bigArt, smallArt, t)!,
+                Rect.lerp(bigArt, smallArt, t)!.deflate(ringInset),
                 fullScreen,
                 widget.canvasUrl != null && !widget.backgroundVideo ? im : 0,
               )!;
               final radius = lerpDouble(
-                lerpDouble(_lienzo ? 0 : 24, 12, t)!,
+                _nube
+                    ? lerpDouble(bigArt.width / 2, 12, t)!
+                    : lerpDouble(_lienzo ? 0 : 24, 12, t)!,
                 0,
                 im,
               )!;
@@ -311,6 +389,19 @@ class _GhostFlowPlayerLayoutState extends ConsumerState<_GhostFlowPlayerLayout>
                         ),
                       ),
                     ),
+                  // Nube: anillo de onda alrededor de la portada.
+                  if (_nube && t < 0.6 && im < 0.98)
+                    Positioned.fromRect(
+                      rect: Rect.lerp(bigArt, smallArt, t)!,
+                      child: IgnorePointer(
+                        child: Opacity(
+                          opacity: ((1 - t / 0.6) * chrome).clamp(0.0, 1.0),
+                          child: _NubeWavyRing(
+                            playing: snapshot.status == PlayerStatus.playing,
+                          ),
+                        ),
+                      ),
+                    ),
                   // Carátula (o video) que se mueve entre los dos modos.
                   Positioned.fromRect(
                     rect: artRect,
@@ -338,7 +429,7 @@ class _GhostFlowPlayerLayoutState extends ConsumerState<_GhostFlowPlayerLayout>
                         radius: radius,
                         lienzo: _lienzo,
                         lienzoFade: _lienzo ? (1 - t) * chrome : 0,
-                        shadow: !_lienzo && t < 0.98,
+                        shadow: !_lienzo && !_nube && t < 0.98,
                         trackTransitionsEnabled: widget.trackTransitionsEnabled,
                       ),
                       ),
@@ -393,7 +484,7 @@ class _GhostFlowPlayerLayoutState extends ConsumerState<_GhostFlowPlayerLayout>
                     right: left + 14,
                     top: titleTop - 4,
                     child: _fade(
-                      chrome,
+                      chrome * controlsShown,
                       _FlowSlotButton(
                         action: GhostPlayerControlsPrefs.rightSlot,
                         snapshot: snapshot,
@@ -422,17 +513,46 @@ class _GhostFlowPlayerLayoutState extends ConsumerState<_GhostFlowPlayerLayout>
                       ),
                     ),
                   // Letra.
+                  // (Sin botones, la letra baja hasta el fondo de la pantalla;
+                  // un toque en un espacio vacío los vuelve a mostrar.)
                   if (t > 0.01)
                     Positioned(
                       left: left,
                       width: w,
                       top: smallArt.bottom + 10,
-                      bottom: h - controlsTop + 4,
+                      bottom: lerpDouble(
+                        h - controlsTop + 4,
+                        bottomInset + 58,
+                        controlsGone,
+                      )!,
                       child: _fade(
                         t * chrome,
-                        _GhostFlowLyrics(
-                          karaoke: _lienzo,
-                          active: t > 0.01,
+                        GestureDetector(
+                          behavior: HitTestBehavior.translucent,
+                          onTap: _toggleLyricsChrome,
+                          child: _GhostFlowLyrics(
+                            karaoke: _lienzo,
+                            nube: _nube,
+                            active: t > 0.01,
+                          ),
+                        ),
+                      ),
+                    ),
+                  // Botón para que vuelvan los controles.
+                  if (controlsGone > 0.02)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: bottomInset + 12,
+                      child: _fade(
+                        controlsGone * chrome,
+                        Center(
+                          child: _FlowPill(
+                            icon: Icons.keyboard_arrow_up_rounded,
+                            label: 'Controles',
+                            active: false,
+                            onTap: _toggleLyricsChrome,
+                          ),
                         ),
                       ),
                     ),
@@ -440,9 +560,9 @@ class _GhostFlowPlayerLayoutState extends ConsumerState<_GhostFlowPlayerLayout>
                   Positioned(
                     left: left,
                     width: w,
-                    top: controlsTop,
+                    top: controlsTop + 46 * controlsGone,
                     child: _fade(
-                      chrome,
+                      chrome * controlsShown,
                       _FlowControls(
                         snapshot: snapshot,
                         lienzo: _lienzo,
@@ -690,7 +810,17 @@ class _FlowHeader extends StatelessWidget {
           if (ghostIsIos)
             const GhostSpeedButton(color: Colors.white, compact: true),
           Expanded(
-            child: Column(
+            child: ValueListenableBuilder<double?>(
+              valueListenable: GhostDjMode.mixing,
+              // Mientras se mezcla con la siguiente: la pastilla "Mezclando".
+              builder: (context, mixing, header) => AnimatedSwitcher(
+                duration: const Duration(milliseconds: 320),
+                child: mixing == null
+                    ? header
+                    : const Center(child: GhostMixingBadge()),
+              ),
+              child: Column(
+              key: const ValueKey('flow-header-normal'),
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Text(
@@ -714,6 +844,7 @@ class _FlowHeader extends StatelessWidget {
                     ),
                   ),
               ],
+            ),
             ),
           ),
           const _FlowSleepChip(),
@@ -1207,10 +1338,21 @@ List<_FlowLine> _flowLines(LyricsDocument doc) {
 }
 
 class _GhostFlowLyrics extends ConsumerStatefulWidget {
-  const _GhostFlowLyrics({required this.karaoke, required this.active});
+  const _GhostFlowLyrics({
+    required this.karaoke,
+    required this.active,
+    this.nube = false,
+  });
 
   final bool karaoke;
   final bool active;
+
+  /// Estilo Nube: tamaño y brillo según la distancia a la línea que se canta
+  /// y barrido palabra por palabra.
+  final bool nube;
+
+  /// Nube y Karaoke necesitan el tiempo exacto para el barrido.
+  bool get sweeps => karaoke || nube;
 
   @override
   ConsumerState<_GhostFlowLyrics> createState() => _GhostFlowLyricsState();
@@ -1263,7 +1405,7 @@ class _GhostFlowLyricsState extends ConsumerState<_GhostFlowLyrics>
     if (elapsed - _lastPaint < const Duration(milliseconds: 33)) return;
     _lastPaint = elapsed;
     final ms = _anchorMs + (_playing ? _clock.elapsedMilliseconds : 0);
-    if (widget.karaoke) _ms.value = ms;
+    if (widget.sweeps) _ms.value = ms;
     var idx = -1;
     for (var i = 0; i < _lines.length; i += 1) {
       if (_lines[i].startMs <= ms) {
@@ -1272,16 +1414,17 @@ class _GhostFlowLyricsState extends ConsumerState<_GhostFlowLyrics>
         break;
       }
     }
-    if (!widget.karaoke && idx >= 0 && _lines[idx].gap) {
+    if (!widget.sweeps && idx >= 0 && _lines[idx].gap) {
       _ms.value = ms; // los puntos de pausa se animan
     }
     if (idx != _current.value) {
+      final previous = _current.value;
       _current.value = idx;
-      _scrollTo(idx);
+      _scrollTo(idx, jump: widget.nube && (idx - previous).abs() > 1);
     }
   }
 
-  void _scrollTo(int idx) {
+  void _scrollTo(int idx, {bool jump = false}) {
     if (idx < 0) return;
     if (DateTime.now().difference(_userScrolledAt) < const Duration(seconds: 3)) {
       return;
@@ -1301,12 +1444,18 @@ class _GhostFlowLyricsState extends ConsumerState<_GhostFlowLyrics>
       }
       return;
     }
+    // Nube: la línea se acomoda al 38 % de la altura, rápido y suave (y de
+    // un salto si se brincó varias líneas, por ejemplo al adelantar).
     unawaited(
       Scrollable.ensureVisible(
         ctx,
-        alignment: 0.32,
-        duration: const Duration(milliseconds: 520),
-        curve: Curves.easeOutCubic,
+        alignment: widget.nube ? 0.38 : 0.32,
+        duration: jump
+            ? Duration.zero
+            : Duration(milliseconds: widget.nube ? 300 : 520),
+        curve: widget.nube
+            ? const Cubic(0.16, 1, 0.3, 1)
+            : Curves.easeOutCubic,
       ),
     );
   }
@@ -1482,7 +1631,15 @@ class _GhostFlowLyricsState extends ConsumerState<_GhostFlowLyrics>
                       translated,
                       line.src,
                     );
-                    final lineWidget = widget.karaoke
+                    final lineWidget = widget.nube
+                        ? _NubeLine(
+                            line: line,
+                            distance: current < 0 ? 99 : distance,
+                            active: i == current,
+                            past: i < current,
+                            ms: _ms,
+                          )
+                        : widget.karaoke
                         ? _KaraokeLine(
                             line: line,
                             active: i == current,
@@ -2234,4 +2391,327 @@ class _FlowSleepChip extends ConsumerWidget {
       ),
     );
   }
+}
+
+// ---------------------------------------------------------------- Nube ----
+// Ideas de Cloudy (cloudy-music-player, licencia MIT): letra que crece y se
+// apaga según la distancia a la línea que se canta, barrido por palabra y
+// un anillo de onda alrededor de la portada que marca el avance. Escrito
+// de nuevo para GhostMusic en Flutter.
+
+/// Una línea de la letra Nube.
+class _NubeLine extends StatelessWidget {
+  const _NubeLine({
+    required this.line,
+    required this.distance,
+    required this.active,
+    required this.past,
+    required this.ms,
+  });
+
+  final _FlowLine line;
+  final int distance;
+  final bool active;
+  final bool past;
+  final ValueListenable<int> ms;
+
+  static const _curve = Cubic(0.16, 1, 0.3, 1);
+
+  @override
+  Widget build(BuildContext context) {
+    final steps = distance;
+    final double size = steps == 0
+        ? 30
+        : steps == 1
+        ? 24
+        : steps <= 3
+        ? 20
+        : 17.5;
+    final double alpha = steps == 0
+        ? 1
+        : steps == 1
+        ? 0.7
+        : steps <= 3
+        ? 0.38
+        : 0.15;
+    final style = TextStyle(
+      color: Colors.white.withValues(alpha: active ? 1 : alpha),
+      fontSize: size,
+      height: steps == 0 ? 1.25 : 1.35,
+      fontWeight: steps == 0 ? FontWeight.w800 : FontWeight.w600,
+      letterSpacing: -0.3,
+    );
+    final Widget body = active && line.words.isNotEmpty
+        ? Wrap(
+            spacing: size * 0.26,
+            runSpacing: 2,
+            children: [
+              for (final (word, start, end) in line.words)
+                _NubeWord(word: word, start: start, end: end, ms: ms),
+            ],
+          )
+        : Text(line.text);
+    return AnimatedPadding(
+      duration: const Duration(milliseconds: 240),
+      curve: _curve,
+      padding: EdgeInsets.symmetric(
+        horizontal: 24,
+        vertical: steps == 0 ? 12 : 7,
+      ),
+      child: AnimatedScale(
+        scale: active ? 1 : 0.97,
+        alignment: Alignment.centerLeft,
+        duration: const Duration(milliseconds: 240),
+        curve: _curve,
+        child: AnimatedDefaultTextStyle(
+          style: style,
+          duration: const Duration(milliseconds: 240),
+          curve: _curve,
+          child: body,
+        ),
+      ),
+    );
+  }
+}
+
+/// Palabra con barrido: se llena de izquierda a derecha mientras se canta y
+/// crece un poquito.
+class _NubeWord extends StatelessWidget {
+  const _NubeWord({
+    required this.word,
+    required this.start,
+    required this.end,
+    required this.ms,
+  });
+
+  final String word;
+  final int start;
+  final int end;
+  final ValueListenable<int> ms;
+
+  @override
+  Widget build(BuildContext context) {
+    final base = DefaultTextStyle.of(context).style;
+    return ValueListenableBuilder<int>(
+      valueListenable: ms,
+      builder: (context, now, _) {
+        final span = math.max(80, end - start);
+        final p = ((now - start) / span).clamp(0.0, 1.0).toDouble();
+        if (p <= 0) {
+          return Text(
+            word,
+            style: base.copyWith(color: Colors.white.withValues(alpha: 0.38)),
+          );
+        }
+        if (p >= 1) return Text(word, style: base.copyWith(color: Colors.white));
+        return Transform.scale(
+          scale: 1.03,
+          alignment: Alignment.bottomCenter,
+          child: ShaderMask(
+            blendMode: BlendMode.srcIn,
+            shaderCallback: (rect) => LinearGradient(
+              colors: const [
+                Colors.white,
+                Colors.white,
+                Color(0x61FFFFFF),
+                Color(0x61FFFFFF),
+              ],
+              stops: [0, p, math.min(1, p + 0.12), 1],
+            ).createShader(rect),
+            child: Text(word, style: base.copyWith(color: Colors.white)),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Anillo de onda alrededor de la portada (Nube). La onda se mueve mientras
+/// suena, se calma al pausar, late con el ritmo (si el Modo DJ ya lo midió)
+/// y la parte llena marca cuánto va de la canción.
+class _NubeWavyRing extends ConsumerStatefulWidget {
+  const _NubeWavyRing({required this.playing});
+
+  final bool playing;
+
+  @override
+  ConsumerState<_NubeWavyRing> createState() => _NubeWavyRingState();
+}
+
+class _NubeWavyRingState extends ConsumerState<_NubeWavyRing>
+    with SingleTickerProviderStateMixin {
+  late final Ticker _ticker = createTicker(_onTick);
+  final ValueNotifier<int> _frame = ValueNotifier<int>(0);
+  final Stopwatch _clock = Stopwatch()..start();
+  Duration _last = Duration.zero;
+  int _anchorMs = 0;
+  int _durationMs = 0;
+  int _lastBeat = -1;
+
+  double phase = 0;
+  double level = 0;
+  double scale = 1;
+  double _velocity = 0;
+
+  double get progress {
+    if (_durationMs <= 0) return 0;
+    final ms = _anchorMs + (widget.playing ? _clock.elapsedMilliseconds : 0);
+    return (ms / _durationMs).clamp(0.0, 1.0).toDouble();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final snap = ref.read(playerControllerProvider).value;
+    _anchorMs = snap?.position.inMilliseconds ?? 0;
+    _durationMs = snap?.duration?.inMilliseconds ?? 0;
+    if (widget.playing) _ticker.start();
+  }
+
+  @override
+  void didUpdateWidget(covariant _NubeWavyRing oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.playing && !_ticker.isActive) {
+      _last = Duration.zero;
+      _ticker.start();
+    }
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    _frame.dispose();
+    super.dispose();
+  }
+
+  void _onTick(Duration elapsed) {
+    final dt = _last == Duration.zero
+        ? 0.016
+        : math.min(0.05, (elapsed - _last).inMicroseconds / 1e6);
+    _last = elapsed;
+    // "Bajo" de mentira: un golpe en cada tiempo si se conoce el ritmo, o
+    // una respiración suave si no.
+    final bpm = GhostDjMode.instance.bpm;
+    final seconds =
+        (_anchorMs + (widget.playing ? _clock.elapsedMilliseconds : 0)) / 1000;
+    double bass;
+    if (bpm != null && bpm > 0) {
+      final beats = seconds * bpm / 60;
+      final beat = beats.floor();
+      final frac = beats - beat;
+      bass = math.exp(-frac * 6) * 0.6;
+      if (widget.playing && beat != _lastBeat) {
+        _lastBeat = beat;
+        _velocity += 0.5;
+      }
+    } else {
+      bass = 0.15 + 0.1 * math.sin(seconds * 2);
+    }
+    if (!widget.playing) bass = 0;
+    if (widget.playing) phase += dt * (1.1 + bass * 2.4);
+    final double target = widget.playing
+        ? (0.3 + bass * 1.05).clamp(0.0, 1.0).toDouble()
+        : 0.0;
+    level += (target - level) * math.min(1.0, dt * 6);
+    // Resorte del latido.
+    final accel = -130 * (scale - 1) - 13 * _velocity;
+    _velocity += accel * dt;
+    scale = (scale + _velocity * dt).clamp(0.97, 1.06).toDouble();
+    _frame.value++;
+    final settled =
+        level < 0.004 && (scale - 1).abs() < 0.001 && _velocity.abs() < 0.01;
+    if (!widget.playing && settled) {
+      _ticker.stop();
+      _last = Duration.zero;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(
+      playerControllerProvider.select(
+        (p) => (
+          p.value?.position ?? Duration.zero,
+          p.value?.duration,
+        ),
+      ),
+      (_, next) {
+        _anchorMs = next.$1.inMilliseconds;
+        _durationMs = next.$2?.inMilliseconds ?? 0;
+        _clock
+          ..reset()
+          ..start();
+        // En pausa se redibuja solo el avance.
+        if (!_ticker.isActive) _frame.value++;
+      },
+    );
+    return RepaintBoundary(
+      child: CustomPaint(
+        painter: _NubeRingPainter(this, _frame),
+        size: Size.infinite,
+      ),
+    );
+  }
+}
+
+class _NubeRingPainter extends CustomPainter {
+  _NubeRingPainter(this.ring, Listenable repaint) : super(repaint: repaint);
+
+  final _NubeWavyRingState ring;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final side = math.min(size.width, size.height);
+    if (side <= 0) return;
+    final center = size.center(Offset.zero);
+    final thickness = (side * 0.035).clamp(2.5, 12.0).toDouble();
+    final maxAmplitude = math.max(2.2, side * 0.032);
+    final radius = math.max(2.0, side / 2 - thickness / 2 - maxAmplitude - 1);
+    final amplitude = ring.level * maxAmplitude;
+    final phase = ring.phase;
+
+    Path outline(double sweep) {
+      final path = Path();
+      const segments = 200;
+      final count = math.max(2, (segments * sweep).ceil());
+      for (var i = 0; i <= count; i += 1) {
+        final theta = -math.pi / 2 + 2 * math.pi * sweep * i / count;
+        final wobble = (0.55 * math.sin(3 * theta + phase) +
+                0.3 * math.sin(5 * theta - 1.4 * phase) +
+                0.25 * math.sin(2 * theta + 0.6 * phase)) /
+            1.1;
+        final r = radius + amplitude * wobble;
+        final point = center + Offset(math.cos(theta), math.sin(theta)) * r;
+        if (i == 0) {
+          path.moveTo(point.dx, point.dy);
+        } else {
+          path.lineTo(point.dx, point.dy);
+        }
+      }
+      return path;
+    }
+
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.scale(ring.scale);
+    canvas.translate(-center.dx, -center.dy);
+    final stroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = thickness
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    canvas.drawPath(
+      outline(1),
+      stroke..color = Colors.white.withValues(alpha: 0.2),
+    );
+    final progress = ring.progress;
+    if (progress > 0.002) {
+      canvas.drawPath(outline(progress), stroke..color = Colors.white);
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _NubeRingPainter oldDelegate) =>
+      oldDelegate.ring != ring;
 }

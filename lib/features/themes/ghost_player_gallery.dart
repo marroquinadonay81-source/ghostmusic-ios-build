@@ -32,6 +32,7 @@ const _styles = <_StyleInfo>[
   _StyleInfo(PlayerStyle.prisma, 'Ghost', 'Vidrio esmerilado; la portada sube y aparece la letra'),
   _StyleInfo(PlayerStyle.lienzo, 'Ghost 2', 'Portada o video de borde a borde y letra karaoke'),
   _StyleInfo(PlayerStyle.aether, 'Constelación', 'Negro elegante, dial de reloj y letras de estrellas'),
+  _StyleInfo(PlayerStyle.nube, 'Nube', 'Portada redonda con anillo de onda y letra que crece al cantarse'),
 ];
 
 class _GhostPlayerStyleGalleryState
@@ -380,8 +381,70 @@ class _PreviewPainter extends CustomPainter {
       case PlayerStyle.aether:
         _aetherPreview(canvas, size, art, t);
         return;
+      case PlayerStyle.nube:
+        _nubePreview(canvas, size, art, primary, secondary, t);
     }
     _controls(canvas, size, t);
+  }
+
+  /// Nube: fondo difuminado, portada redonda y anillo de onda que avanza.
+  void _nubePreview(
+    Canvas canvas,
+    Size size,
+    Rect art,
+    Color primary,
+    Color secondary,
+    double t,
+  ) {
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()
+        ..shader = RadialGradient(
+          center: const Alignment(0, -0.35),
+          radius: 1.1,
+          colors: [
+            primary.withValues(alpha: 0.65),
+            secondary.withValues(alpha: 0.35),
+            const Color(0xFF0B0B12),
+          ],
+        ).createShader(Offset.zero & size),
+    );
+    final center = art.center;
+    final radius = art.width / 2;
+    final inner = Rect.fromCircle(center: center, radius: radius * 0.8);
+    canvas.save();
+    canvas.clipPath(Path()..addOval(inner));
+    _artwork(canvas, inner, primary, secondary, t);
+    canvas.restore();
+    Path wave(double sweep) {
+      final path = Path();
+      const n = 90;
+      final count = math.max(2, (n * sweep).ceil());
+      for (var i = 0; i <= count; i += 1) {
+        final a = -math.pi / 2 + 2 * math.pi * sweep * i / count;
+        final wob = (0.55 * math.sin(3 * a + t * 1.6) +
+                0.3 * math.sin(5 * a - t * 2.2)) /
+            0.85;
+        final r = radius * 0.93 + radius * 0.035 * wob;
+        final p = center + Offset(math.cos(a), math.sin(a)) * r;
+        if (i == 0) {
+          path.moveTo(p.dx, p.dy);
+        } else {
+          path.lineTo(p.dx, p.dy);
+        }
+      }
+      return path;
+    }
+
+    final stroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round;
+    canvas.drawPath(wave(1), stroke..color = Colors.white24);
+    canvas.drawPath(
+      wave(((t * 0.12) % 1.0).clamp(0.02, 1.0).toDouble()),
+      stroke..color = Colors.white,
+    );
   }
 
   void _aetherPreview(Canvas canvas, Size size, Rect art, double t) {

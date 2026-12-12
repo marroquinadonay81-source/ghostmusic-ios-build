@@ -4,7 +4,11 @@ enum PlayerStyle {
   classicVinyl,
   prisma,
   lienzo,
-  aether;
+  aether,
+
+  /// Nube: portada redonda con anillo de onda y letra que crece según la
+  /// distancia (ideas de Cloudy, MIT; código propio).
+  nube;
 
   String get code => switch (this) {
     PlayerStyle.ghostMusic => 'ghostMusic',
@@ -13,6 +17,7 @@ enum PlayerStyle {
     PlayerStyle.prisma => 'prisma',
     PlayerStyle.lienzo => 'lienzo',
     PlayerStyle.aether => 'aether',
+    PlayerStyle.nube => 'nube',
   };
 
   /// Diseño base de controles que usa cada estilo.
@@ -21,7 +26,9 @@ enum PlayerStyle {
   /// Reproductores nuevos (Prisma y Lienzo): carátula que sube y deja ver la
   /// letra, botones editables y modo video a pantalla completa.
   bool get isFlowLayout =>
-      this == PlayerStyle.prisma || this == PlayerStyle.lienzo;
+      this == PlayerStyle.prisma ||
+      this == PlayerStyle.lienzo ||
+      this == PlayerStyle.nube;
 
   /// Ya no hay capas animadas de fondo (Onda, Aurora y Espectro se quitaron).
   bool get hasStyleLayer => false;
@@ -36,6 +43,7 @@ enum PlayerStyle {
       // Onda, Aurora y Espectro neón se quitaron: quien los tenía pasa a Prisma.
       'wave' || 'aurora' || 'spectrum' => PlayerStyle.prisma,
       'aether' => PlayerStyle.aether,
+      'nube' => PlayerStyle.nube,
       _ => defaultPlayerStyle,
     };
   }

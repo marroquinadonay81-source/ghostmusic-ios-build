@@ -1466,6 +1466,7 @@ class AppStrings {
     PlayerStyle.prisma => 'Ghost',
     PlayerStyle.lienzo => 'Ghost 2',
     PlayerStyle.aether => 'Constelación',
+    PlayerStyle.nube => 'Nube',
   };
   String playerFontLabel(PlayerFont font) => switch (font) {
     PlayerFont.current => playerFontCurrent,

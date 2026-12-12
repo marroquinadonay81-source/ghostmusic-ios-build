@@ -19,7 +19,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../services/player/player_service.dart';
+import '../music/domain/entities/lyrics_lookup.dart';
 import '../music/presentation/providers/music_providers.dart';
+import 'ghost_offline.dart' show ghostFindLyricsWithOffline;
 import 'ghost_audio_lab.dart';
 import 'ghost_dj.dart';
 import 'ghost_sound.dart' show GhostAudioFx;
@@ -193,16 +195,24 @@ class GhostMixIt extends ChangeNotifier {
     return p;
   }
 
+  /// Automix: segundo desde el que entra la siguiente canción (sin su
+  /// intro). Se calcula con su letra: un poco antes de que empiece a cantar.
+  double? automixEntry;
+  String? _automixFor;
+
   /// Al empezar un cambio: lleva la canción que entra a su punto de entrada.
   /// Devuelve true si ya lo hizo (o no hay nada que hacer).
   Future<bool> seekIncoming() async {
-    if (_points.values.every((p) => p.mixIn == null)) return true;
+    final auto = GhostDjMode.instance.automixActive ? automixEntry : null;
+    if (auto == null && _points.values.every((p) => p.mixIn == null)) {
+      return true;
+    }
     if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
       for (final player in GhostAudioFx.instance.players) {
         final pos = player.state.position;
         if (!player.state.playing || pos > const Duration(seconds: 20)) continue;
         final p = byDuration(player.state.duration.inMilliseconds / 1000);
-        final target = p?.mixIn;
+        final target = p?.mixIn ?? auto;
         if (target == null) continue;
         if (target > pos.inMilliseconds / 1000 + 0.5) {
           await player.seek(Duration(milliseconds: (target * 1000).round()));
@@ -216,7 +226,7 @@ class GhostMixIt extends ChangeNotifier {
       final dur = player.duration;
       if (!player.playing || dur == null || pos > const Duration(seconds: 20)) continue;
       final p = byDuration(dur.inMilliseconds / 1000);
-      final target = p?.mixIn;
+      final target = p?.mixIn ?? auto;
       if (target == null) continue;
       if (target > pos.inMilliseconds / 1000 + 0.5) {
         await player.seek(Duration(milliseconds: (target * 1000).round()));
@@ -233,11 +243,66 @@ final ghostMixItProvider = Provider<GhostMixIt>((ref) {
   unawaited(mix.load());
   ref.listen<AsyncValue<PlayerSnapshot>>(
     playerControllerProvider,
-    (previous, next) => scheduleMicrotask(() => mix.onTrack(next.value)),
+    (previous, next) => scheduleMicrotask(() {
+      mix.onTrack(next.value);
+      _prepareAutomix(ref, mix, next.value);
+    }),
     fireImmediately: true,
   );
   return mix;
 });
+
+/// Automix: cuando falta poco para que termine la canción, busca la letra
+/// de la que sigue para saber dónde empieza a cantar y entrar ahí (sin la
+/// intro), como el Automix de Apple Music.
+void _prepareAutomix(Ref ref, GhostMixIt mix, PlayerSnapshot? snapshot) {
+  if (!GhostDjMode.instance.automixActive || snapshot == null) return;
+  final duration = snapshot.duration;
+  if (duration == null || duration <= Duration.zero) return;
+  if (duration - snapshot.position > const Duration(seconds: 75)) return;
+  final queue = ref.read(playbackQueueProvider);
+  final index = queue.currentIndex + 1;
+  if (queue.currentIndex < 0 || index >= queue.entries.length) {
+    mix.automixEntry = null;
+    mix._automixFor = null;
+    return;
+  }
+  final next = queue.entries[index];
+  final key = '${next.id}|${next.title}|${next.artist}';
+  if (mix._automixFor == key) return;
+  mix._automixFor = key;
+  mix.automixEntry = null;
+  if (next.title.trim().isEmpty) return;
+  final lookup = LyricsLookup(
+    title: next.title.trim(),
+    artist: next.artist.trim(),
+    album: next.album?.trim(),
+  );
+  final service = ref.read(lyricsServiceProvider);
+  unawaited(() async {
+    try {
+      final doc = await ghostFindLyricsWithOffline(
+        lookup,
+        () => service.findLyrics(lookup),
+      ).timeout(const Duration(seconds: 25));
+      if (mix._automixFor != key || doc == null || doc.instrumental) return;
+      Duration? firstSung;
+      for (final line in doc.lines) {
+        if (line.text.trim().isEmpty) continue;
+        firstSung = line.timestamp;
+        break;
+      }
+      if (firstSung == null) return;
+      // Entra unos segundos antes de la voz, para que el cambio termine
+      // justo cuando empieza a cantar. Intros cortas no se saltan.
+      final entry = firstSung.inMilliseconds / 1000 - 8;
+      if (entry < 6 || entry > 50) return;
+      mix.automixEntry = entry;
+    } on Object {
+      // Sin letra: la siguiente entra desde el inicio.
+    }
+  }());
+}
 
 // ---------------------------------------------------------------------------
 // Editor

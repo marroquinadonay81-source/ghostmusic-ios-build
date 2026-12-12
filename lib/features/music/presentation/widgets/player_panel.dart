@@ -8,6 +8,8 @@ import '../../../sound/ghost_song_tuning.dart';
 import '../../../sound/ghost_qr.dart';
 import '../../../sound/ghost_device_library.dart';
 import '../../../sound/ghost_artwork_file.dart';
+import '../../../sound/ghost_mixing_indicator.dart';
+import '../../../sound/ghost_dj.dart' show GhostDjMode;
 import '../../../sound/ghost_ios_back.dart';
 import '../../../sound/ghost_lyrics_translate_kit.dart';
 import '../../../sound/ghost_swipe_skip.dart';
@@ -3235,7 +3237,10 @@ class _AppleMusicTimelineState extends ConsumerState<_AppleMusicTimeline> {
                 child: position,
               ),
             ),
-            const Spacer(),
+            // "Mezclando" mientras la canción se mezcla con la siguiente.
+            Expanded(
+              child: Center(child: GhostMixingLabel(style: labelStyle)),
+            ),
             SizedBox(
               width: sideWidth,
               child: Align(
@@ -7296,7 +7301,10 @@ class _Timeline extends ConsumerWidget {
                       child: Text(positionLabel, style: labelStyle),
                     ),
                   ),
-                  const Spacer(),
+                  // "Mezclando" mientras se mezcla con la siguiente.
+                  Expanded(
+                    child: Center(child: GhostMixingLabel(style: labelStyle)),
+                  ),
                   SizedBox(
                     width: sideWidth,
                     child: Align(
