@@ -17,8 +17,11 @@ class _GhostHomeHero extends ConsumerStatefulWidget {
     required this.history,
     required this.onOpenPlayer,
     required this.onAddRemoteTracksToPlaylist,
+    this.header,
   });
 
+  /// Fantasmita + Recap + refrescar: van encima de la portada.
+  final Widget? header;
   final List<HomeRecommendationSection> sections;
   final List<LocalTrack> libraryTracks;
   final List<LocalTrack> history;
@@ -129,17 +132,20 @@ class _GhostHomeHeroState extends ConsumerState<_GhostHomeHero> {
   Widget build(BuildContext context) {
     final pages = _buildPages(context);
     final size = MediaQuery.sizeOf(context);
-    final height = math.min(560.0, math.max(360.0, size.height * 0.56));
+    // La portada ocupa todo el ancho y sube hasta arriba (detrás de la hora).
+    final topInset = MediaQuery.paddingOf(context).top;
+    final height =
+        math.min(560.0, math.max(360.0, size.height * 0.56)) + topInset;
     final count = pages.length;
     _count = count;
     final current = ((_page % count) + count) % count;
+    final theme = Theme.of(context);
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 4, 10, _bitSectionGap),
+      padding: const EdgeInsets.only(bottom: _bitSectionGap),
       child: SizedBox(
         height: height,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(30),
+        child: ClipRect(
           child: Stack(
             children: [
               NotificationListener<ScrollNotification>(
@@ -181,6 +187,11 @@ class _GhostHomeHeroState extends ConsumerState<_GhostHomeHero> {
                             ? _GachaPageShell(
                                 drift: d,
                                 child: _GhostGachaStage(
+                                  topInset: widget.header == null
+                                      ? topInset
+                                      : topInset +
+                                          appTabTitleVerticalPadding * 2 +
+                                          48,
                                   onOpenPlayer: widget.onOpenPlayer,
                                   onBusyChanged: (busy) {
                                     if (mounted) setState(() => _gachaBusy = busy);
@@ -196,6 +207,29 @@ class _GhostHomeHeroState extends ConsumerState<_GhostHomeHero> {
                   },
                 ),
               ),
+              // Arriba: el logo y el Recap encima de la portada, en blanco.
+              if (widget.header != null)
+                Positioned(
+                  top: topInset + appTabTitleVerticalPadding,
+                  left: appTabTitleHorizontalPadding,
+                  right: appTabTitleHorizontalPadding,
+                  child: Theme(
+                    data: theme.copyWith(
+                      colorScheme: theme.colorScheme.copyWith(
+                        onSurface: Colors.white,
+                        onSurfaceVariant: Colors.white,
+                      ),
+                      iconTheme: theme.iconTheme.copyWith(color: Colors.white),
+                    ),
+                    child: IconTheme.merge(
+                      data: const IconThemeData(color: Colors.white),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 48),
+                        child: widget.header!,
+                      ),
+                    ),
+                  ),
+                ),
               // Puntitos de página.
               if (count > 1)
                 Positioned(
@@ -270,18 +304,53 @@ class _HeroPage extends StatelessWidget {
                 ),
               ),
             ),
-            // Sombras arriba y abajo para que se lea el texto.
+            // Arriba: la misma carátula difuminada que se va desvaneciendo
+            // (sin franjas negras), para que se lea la hora y el Recap.
+            IgnorePointer(
+              child: ShaderMask(
+                blendMode: BlendMode.dstIn,
+                shaderCallback: (rect) => const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: [0, 0.16, 0.34],
+                  colors: [
+                    Color(0xFFFFFFFF),
+                    Color(0xB3FFFFFF),
+                    Color(0x00FFFFFF),
+                  ],
+                ).createShader(rect),
+                child: ImageFiltered(
+                  imageFilter: ImageFilter.blur(
+                    sigmaX: 22,
+                    sigmaY: 22,
+                    tileMode: TileMode.clamp,
+                  ),
+                  child: Transform.translate(
+                    offset: Offset(d * width * 0.18, 0),
+                    child: Transform.scale(
+                      scale: 1.08 + 0.36 * d.abs(),
+                      child: SourceImage(
+                        source: pick.artwork,
+                        cacheWidth: 400,
+                        fallback: const SizedBox.shrink(),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            // Sombra suave solo abajo para que se lea el título.
             const DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  stops: [0, 0.28, 0.5, 1],
+                  stops: [0, 0.18, 0.5, 1],
                   colors: [
-                    Color(0x8A000000),
+                    Color(0x26000000),
                     Color(0x00000000),
-                    Color(0x14000000),
-                    Color(0xE6000000),
+                    Color(0x0A000000),
+                    Color(0xCC000000),
                   ],
                 ),
               ),
@@ -461,8 +530,11 @@ class _GhostGachaStage extends ConsumerStatefulWidget {
     this.onBusyChanged,
     this.onRolled,
     this.closeOnWin = false,
+    this.topInset = 0,
   });
 
+  /// Espacio libre arriba (en Inicio ahí van la hora y el Recap).
+  final double topInset;
   final VoidCallback onOpenPlayer;
   final ValueChanged<bool>? onBusyChanged;
   final VoidCallback? onRolled;
@@ -690,7 +762,7 @@ class _GhostGachaStageState extends ConsumerState<_GhostGachaStage>
             // La tira de carátulas a la derecha.
             Positioned(
               right: 0,
-              top: 0,
+              top: widget.topInset,
               bottom: 0,
               width: reelWidth,
               child: _loading
@@ -707,7 +779,7 @@ class _GhostGachaStageState extends ConsumerState<_GhostGachaStage>
             Positioned(
               left: 22,
               right: reelWidth + 8,
-              top: 22,
+              top: 22 + widget.topInset,
               bottom: 22,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

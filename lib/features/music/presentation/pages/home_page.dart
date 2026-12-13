@@ -3472,6 +3472,9 @@ class _PersistentCurrentViewsState extends State<_PersistentCurrentViews> {
               widget.homeIndex,
             ),
             bottomPadding: widget.viewportBottomPadding,
+            // Inicio maneja su propio margen de arriba (portada a pantalla
+            // completa).
+            extendTop: true,
             child: _homeContent.resolve(
               (
                 widget.contentBottomPadding,
@@ -3642,9 +3645,12 @@ class _PersistentViewSlot extends StatefulWidget {
     this.animateInitialEntry = true,
     this.keepVisible = false,
     this.instantVisibilityChange = false,
+    this.extendTop = false,
     super.key,
   });
 
+  /// La página llega hasta arriba (detrás de la hora) y pone su propio margen.
+  final bool extendTop;
   final bool selected;
   final double bottomPadding;
   final Widget child;
@@ -3722,7 +3728,7 @@ class _PersistentViewSlotState extends State<_PersistentViewSlot> {
       enabled: widget.selected || widget.keepTickerEnabled,
       // Las páginas dejan libre la barra de la hora; el reproductor no (su
       // fondo, video o portada animada se extiende hasta arriba).
-      child: playerTransition
+      child: playerTransition || widget.extendTop
           ? widget.child
           : SafeArea(
               left: false,
@@ -4454,28 +4460,8 @@ class _HomeView extends ConsumerWidget {
           ? const ScrollCacheExtent.pixels(600)
           : const ScrollCacheExtent.pixels(900),
       slivers: [
-        // Tu Resumen (solo del 25 de nov al 31 de dic y con música suficiente).
-        if (!spotifyLook)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: appTabTitleHorizontalPadding,
-                vertical: appTabTitleVerticalPadding,
-              ),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 48),
-                child: _BitHomeHeader(
-                  strings: strings,
-                  refreshing: recommendationsState.isLoading,
-                  onRefresh: () => unawaited(
-                    ref.read(homeRecommendationsProvider.notifier).refresh(),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        if (showSignInHint)
-          const SliverToBoxAdapter(child: GhostSignInHint()),
+        // El fantasmita y el Recap ahora van encima de la portada grande,
+        // que ocupa todo el ancho y sube hasta la hora.
         // "Tu Resumen" en grande se quitó: ya está el botón Recap arriba.
         // (La barra HiFi / Opus ahora vive en Ajustes; Inicio queda limpio.)
         // Arriba: carátulas grandes de lo escuchado recientemente, con la
@@ -4487,6 +4473,13 @@ class _HomeView extends ConsumerWidget {
             child: GhostRise(
               id: 'home-hero',
               child: _GhostHomeHero(
+                header: _BitHomeHeader(
+                  strings: strings,
+                  refreshing: recommendationsState.isLoading,
+                  onRefresh: () => unawaited(
+                    ref.read(homeRecommendationsProvider.notifier).refresh(),
+                  ),
+                ),
                 sections: recommendations,
                 libraryTracks: libraryTracks,
                 history: history.value ?? const <LocalTrack>[],
@@ -4495,6 +4488,8 @@ class _HomeView extends ConsumerWidget {
               ),
             ),
           ),
+        if (showSignInHint)
+          const SliverToBoxAdapter(child: GhostSignInHint()),
         if (!spotifyLook && hasHistory)
           SliverToBoxAdapter(
             child: GhostRise(
@@ -4594,7 +4589,18 @@ class _HomeView extends ConsumerWidget {
     // Ruedita de aleatorio abajo a la derecha, encima del mini reproductor.
     return Stack(
       children: [
-        Positioned.fill(child: frame),
+        // Sin el look Spotify, Inicio llega hasta arriba (la portada pasa
+        // detrás de la hora); con Spotify deja libre la barra de la hora.
+        Positioned.fill(
+          child: spotifyLook
+              ? SafeArea(
+                  left: false,
+                  right: false,
+                  bottom: false,
+                  child: frame,
+                )
+              : frame,
+        ),
         Positioned(
           right: 16,
           bottom: bottomContentPadding + 14,

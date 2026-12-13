@@ -56,6 +56,13 @@ const List<GhostRelease> ghostReleases = <GhostRelease>[
           'a cada uno.',
       'Con un audiolibro o un podcast sonando, la pantalla de bloqueo y la '
           'notificación traen atrás 15 s y adelante 30 s.',
+      'La portada grande de Inicio ahora ocupa toda la pantalla de lado a '
+          'lado y sube hasta arriba, detrás de la hora. Arriba se difumina '
+          'con la misma carátula, sin franjas negras.',
+      'PC: se quitó el fantasmita que flotaba abajo a la izquierda con los '
+          'temas visuales (tapaba las tarjetas de Inicio).',
+      'PC: al pasar el mouse por la X del aviso "Sonando en tu iPhone" ya no '
+          'sale un parche gris encima del texto.',
     ],
     fixes: <String>[
       'Los audiolibros no se mezclan con el DJ, el autoplay ni tus '

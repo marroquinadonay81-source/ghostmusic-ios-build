@@ -654,9 +654,14 @@ class _HandoffBanner extends StatelessWidget {
         : session.device == 'Android'
         ? Icons.phone_android_rounded
         : Icons.computer_rounded;
+    // En PC el desenfoque de fondo se dibujaba mal al pasar el mouse (un
+    // parche gris tapaba el texto). Ahí la tarjeta va sólida, sin blur.
+    final desktop = !kIsWeb &&
+        (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
     return ClipRRect(
       borderRadius: BorderRadius.circular(22),
       child: BackdropFilter(
+        enabled: !desktop,
         filter: ui.ImageFilter.blur(sigmaX: 24, sigmaY: 24),
         child: Container(
           decoration: BoxDecoration(
@@ -664,11 +669,13 @@ class _HandoffBanner extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: [
-                Colors.white.withValues(alpha: 0.20),
-                const Color(0xFF0E1B20).withValues(alpha: 0.62),
-                Colors.white.withValues(alpha: 0.08),
-              ],
+              colors: desktop
+                  ? const [Color(0xFF2B3439), Color(0xFF121A1E), Color(0xFF1C2428)]
+                  : [
+                      Colors.white.withValues(alpha: 0.20),
+                      const Color(0xFF0E1B20).withValues(alpha: 0.62),
+                      Colors.white.withValues(alpha: 0.08),
+                    ],
               stops: const [0.0, 0.55, 1.0],
             ),
             border: Border.all(
@@ -743,11 +750,18 @@ class _HandoffBanner extends StatelessWidget {
                       style: TextStyle(fontWeight: FontWeight.w800),
                     ),
                   ),
-                  IconButton(
-                    tooltip: 'Cerrar',
-                    color: Colors.white.withValues(alpha: 0.78),
-                    onPressed: onClose,
-                    icon: const Icon(Icons.close_rounded, size: 18),
+                  // Sin tooltip: en PC el globito "Cerrar" salía como un
+                  // parche gris encima del texto (por el desenfoque).
+                  Semantics(
+                    button: true,
+                    label: 'Cerrar',
+                    child: IconButton(
+                      color: Colors.white.withValues(alpha: 0.78),
+                      hoverColor: Colors.white.withValues(alpha: 0.14),
+                      highlightColor: Colors.white.withValues(alpha: 0.18),
+                      onPressed: onClose,
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                    ),
                   ),
                 ],
               ),

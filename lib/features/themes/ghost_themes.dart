@@ -1090,7 +1090,8 @@ class _GhostThemeOrnamentsState extends State<GhostThemeOrnaments>
                   ),
                 ),
               ),
-              if (roomy)
+              // En PC ya no sale el fantasmita flotando (tapaba Inicio).
+              if (roomy && !GhostVisualThemeNotifier._isDesktopPlatform)
                 Positioned(
                   left: 52,
                   bottom: 118,
