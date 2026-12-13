@@ -5789,6 +5789,7 @@ Future<void> _shareTrack({
   if (latest > Duration.zero && shareStart > latest) shareStart = latest;
   if (shareStart < Duration.zero) shareStart = Duration.zero;
   Future<GhostShareAudio?> resolveSongAudio() async {
+    Object? lastError;
     final path = localAudioPath;
     if (path != null) {
       return GhostShareAudio(
@@ -5803,12 +5804,29 @@ Future<void> _shareTrack({
         final audio = await clipResolver.resolveSongAudio(id, shareStart);
         if (audio != null) return audio;
       } on Object catch (error) {
+        lastError = error;
         debugPrint('[Compartir] audio de la canción: $error');
       }
     }
+    // Canciones de fuentes HiFi: la misma canción buscada en YouTube Music.
+    try {
+      final byName = await clipResolver.resolveSongAudioByName(
+        canvasTrack,
+        shareStart,
+      );
+      if (byName != null) return byName;
+    } on Object catch (error) {
+      lastError ??= error;
+      debugPrint('[Compartir] búsqueda de la canción: $error');
+    }
     // Sin video propio, el video oficial trae la misma canción.
     if (customVideo == null || customVideo == ghostNoVideo) {
-      return clipResolver.resolveShareAudio(canvasTrack);
+      final fromVideo = await clipResolver.resolveShareAudio(canvasTrack);
+      if (fromVideo != null) return fromVideo;
+    }
+    // Que se vea el motivo real en el aviso.
+    if (lastError != null) {
+      throw StateError('No encontramos el audio de esta canción ($lastError)');
     }
     return null;
   }

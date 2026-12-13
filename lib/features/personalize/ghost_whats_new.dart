@@ -34,6 +34,64 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.77',
+    date: '13 dic 2026',
+    intro: 'Llegaron los audiolibros:',
+    improvements: <String>[
+      'Audiolibros en Inicio, abajo de Podcasts, y en su propia pestaña en '
+          'Radio y Podcasts. Son libros libres de LibriVox (dominio público), '
+          'con buscador por libro o autor.',
+      'Cada libro recuerda el capítulo y el minuto donde te quedaste. Con '
+          '"Seguir" lo retomás justo ahí, y al terminar un capítulo pasa solo '
+          'al siguiente.',
+      'Guardá un libro en tu Biblioteca con "Guardar en Biblioteca": sale en '
+          '"Tus audiolibros".',
+      'Agregá tus propios audiolibros (.m4b o MP3 por capítulo) con '
+          '"Agregar mi audiolibro".',
+      'En la página del libro: atrás 15 s, adelante 30 s, velocidad, '
+          'temporizador para dormir y marcadores para volver a un momento '
+          'exacto.',
+      'Descargá un libro completo para escucharlo sin internet.',
+      'Si tu .m4b trae capítulos adentro, salen en la lista y podés saltar '
+          'a cada uno.',
+      'Con un audiolibro o un podcast sonando, la pantalla de bloqueo y la '
+          'notificación traen atrás 15 s y adelante 30 s.',
+    ],
+    fixes: <String>[
+      'Los audiolibros no se mezclan con el DJ, el autoplay ni tus '
+          'estadísticas de música.',
+      'Iniciar sesión con Google se trababa fuera de El Salvador (México, '
+          'España, etc.): la app bloqueaba la página de Google de tu país. '
+          'Ahora funciona en cualquier país.',
+    ],
+  ),
+  GhostRelease(
+    version: '1.6.76',
+    date: '12 dic 2026',
+    intro: 'Arreglo al compartir:',
+    improvements: <String>[],
+    fixes: <String>[
+      'Compartir con sonido decía "No encontramos el audio de esta canción". '
+          'Ahora prueba más caminos: el audio con el que suena la canción '
+          '(aunque sea Opus), y en canciones de fuentes HiFi busca la misma '
+          'en YouTube Music. Si aun así falla, el aviso dice el motivo.',
+    ],
+  ),
+  GhostRelease(
+    version: '1.6.75',
+    date: '12 dic 2026',
+    intro: 'Arreglo de descargas:',
+    improvements: <String>[
+      'Las canciones que agregaste desde una fuente HiFi (no desde YouTube) '
+          'ahora se descargan igual: si la fuente HiFi no responde, la app '
+          'busca la misma canción en YouTube Music y la baja de ahí.',
+    ],
+    fixes: <String>[
+      'Algunas canciones no se descargaban con el error "Not a valid YouTube '
+          'video" aunque sí sonaban.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.74',
     date: '12 dic 2026',
     intro: 'Para encontrar por qué fallan algunas descargas:',

@@ -60,13 +60,77 @@ class YouTubeClipCanvasResolver {
     String videoId,
     Duration start,
   ) async {
-    final audio = await _playback.resolve(
-      videoId,
-      requireAudioOnly: true,
-      forShare: true,
+    try {
+      final audio = await _playback.resolve(
+        videoId,
+        requireAudioOnly: true,
+        forShare: true,
+      );
+      clipLog(
+        'Compartir: audio de la canción $videoId itag=${audio.format.itag}',
+      );
+      return GhostShareAudio(
+        uri: audio.uri,
+        headers: audio.headers,
+        start: start,
+      );
+    } on Object catch (error) {
+      // Sin M4A para compartir: el mismo audio con el que suena (si es Opus
+      // se convierte en el iPhone).
+      clipLog('Compartir: sin M4A ($error), se usa el audio normal');
+    }
+    final audio = await _playback.resolve(videoId, requireAudioOnly: true);
+    final mime = audio.format.mimeType.toLowerCase();
+    return GhostShareAudio(
+      uri: audio.uri,
+      headers: audio.headers,
+      start: start,
+      extension: mime.contains('webm') ? '.webm' : '.m4a',
     );
-    clipLog('Compartir: audio de la canción $videoId itag=${audio.format.itag}');
-    return GhostShareAudio(uri: audio.uri, headers: audio.headers, start: start);
+  }
+
+  /// Canciones de fuentes HiFi (sin dirección de YouTube): busca la misma
+  /// canción en YouTube Music por nombre y usa su audio.
+  Future<GhostShareAudio?> resolveSongAudioByName(
+    SpotifyCanvasTrack track,
+    Duration start,
+  ) async {
+    final title = cleanVisualTrackTitle(track.title);
+    final artist = primaryVisualArtist(track.artist);
+    if (title.isEmpty) return null;
+    String norm(String text) => text
+        .toLowerCase()
+        .replaceAll(RegExp(r'\(.*?\)|\[.*?\]'), ' ')
+        .replaceAll(RegExp(r'[^a-z0-9áéíóúñü ]'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    final want = norm(title);
+    final wantArtist = norm(artist);
+    final songs = await _search.searchSongs(
+      artist.isEmpty ? title : '$title $artist',
+      limit: 8,
+    );
+    for (final song in songs) {
+      final got = norm(song.title);
+      if (got.isEmpty || want.isEmpty) continue;
+      final titleOk =
+          got == want || got.startsWith(want) || want.startsWith(got);
+      final gotArtist = norm(song.artist);
+      final artistOk =
+          wantArtist.isEmpty ||
+          gotArtist.contains(wantArtist) ||
+          wantArtist.contains(gotArtist);
+      if (!titleOk || !artistOk) continue;
+      final length = song.duration;
+      if (track.duration > Duration.zero &&
+          length != null &&
+          (length - track.duration).abs() > const Duration(seconds: 12)) {
+        continue;
+      }
+      clipLog('Compartir: canción encontrada por nombre ${song.videoId}');
+      return resolveSongAudio(song.videoId, start);
+    }
+    return null;
   }
 
   /// Para compartir con el video detrás: un MP4 (H.264) que se pueda bajar
@@ -373,9 +437,13 @@ class GhostShareAudio {
     required this.uri,
     required this.headers,
     required this.start,
+    this.extension,
   });
 
   final Uri uri;
   final Map<String, String> headers;
   final Duration start;
+
+  /// Extensión del archivo (".m4a", ".webm"…); null = se deduce.
+  final String? extension;
 }

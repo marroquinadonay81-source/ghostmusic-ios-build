@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 
 import '../../../../core/platform/app_platform.dart';
 import '../../../personalize/ghost_home_hero.dart';
+import '../../../radio/ghost_audiobooks.dart';
 import '../../../sound/ghost_blend.dart';
 import '../../../sound/ghost_license.dart';
 import '../../../sound/ghost_playlist_covers.dart';
@@ -1251,6 +1252,8 @@ class _LibraryRootView extends StatelessWidget {
               SliverToBoxAdapter(child: _ErrorRow(error: error)),
         ),
         const SliverToBoxAdapter(child: SizedBox(height: 26)),
+        // Audiolibros guardados (solo si hay).
+        const SliverToBoxAdapter(child: GhostAudiobookLibraryShelf()),
         // Diseño nuevo: tarjetas de Canciones, Playlists, Álbumes y Artistas,
         // Me gusta, Agregadas recientemente y tus géneros.
         SliverToBoxAdapter(

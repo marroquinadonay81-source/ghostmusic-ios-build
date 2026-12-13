@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../services/spotify_canvas/youtube_clip_canvas.dart';
+import 'ghost_opus_caf.dart';
 
 /// El pedacito del video musical que va moviéndose detrás de la tarjeta
 /// (como el Canvas de Spotify al compartir).
@@ -57,7 +58,7 @@ abstract final class GhostShareVideo {
     final dir = await getTemporaryDirectory();
     final stamp = DateTime.now().millisecondsSinceEpoch;
     final audioFile = File(
-      '${dir.path}/ghost_share_audio_$stamp${_audioExtension(audio.uri)}',
+      '${dir.path}/ghost_share_audio_$stamp${audio.extension ?? _audioExtension(audio.uri)}',
     );
     final safe = title.replaceAll(RegExp(r'[^\w\- ]'), '').trim();
     final outPath =
@@ -66,11 +67,12 @@ abstract final class GhostShareVideo {
     try {
       onStatus?.call('Bajando la canción…');
       await _download(audio.uri, audio.headers, audioFile);
+      final audioPath = await _playableAudio(audioFile);
 
       onStatus?.call('Armando la carátula con sonido…');
       final path = await _channel.invokeMethod<String>('makeShareStill', {
         'image': card.path,
-        'audio': audioFile.path,
+        'audio': audioPath,
         'out': outPath,
         'startMs': audio.start.inMilliseconds,
         'durationMs': clipLength.inMilliseconds,
@@ -84,6 +86,7 @@ abstract final class GhostShareVideo {
     } finally {
       try {
         if (await audioFile.exists()) await audioFile.delete();
+        await _deleteCaf(audioFile);
       } on Object {
         // nada
       }
@@ -105,7 +108,7 @@ abstract final class GhostShareVideo {
     final dir = await getTemporaryDirectory();
     final stamp = DateTime.now().millisecondsSinceEpoch;
     final audioFile = File(
-      '${dir.path}/ghost_share_audio_$stamp${_audioExtension(audio.uri)}',
+      '${dir.path}/ghost_share_audio_$stamp${audio.extension ?? _audioExtension(audio.uri)}',
     );
     final videoFile = File('${dir.path}/ghost_share_clip_$stamp.mp4');
     final safe = title.replaceAll(RegExp(r'[^\w\- ]'), '').trim();
@@ -115,6 +118,7 @@ abstract final class GhostShareVideo {
     try {
       onStatus?.call('Bajando la canción…');
       await _download(audio.uri, audio.headers, audioFile);
+      final audioPath = await _playableAudio(audioFile);
 
       // El iPhone no puede armar el video leyéndolo directo de YouTube
       // (por eso salía solo la carátula): se baja primero al teléfono. Es el
@@ -143,7 +147,7 @@ abstract final class GhostShareVideo {
         'videoHeaders': const <String, String>{},
         'clipStartMs': canvas.start.inMilliseconds,
         'clipLengthMs': canvas.length.inMilliseconds,
-        'audio': audioFile.path,
+        'audio': audioPath,
         'audioStartMs': audio.start.inMilliseconds,
         'durationMs': videoClipLength.inMilliseconds,
         'out': outPath,
@@ -155,6 +159,7 @@ abstract final class GhostShareVideo {
     } on PlatformException catch (error) {
       throw StateError(error.message ?? '$_device no pudo armar el video.');
     } finally {
+      await _deleteCaf(audioFile);
       for (final file in [audioFile, videoFile]) {
         try {
           if (await file.exists()) await file.delete();
@@ -178,6 +183,30 @@ abstract final class GhostShareVideo {
       }
     } on Object {
       return false;
+    }
+  }
+
+  /// iPhone: si el audio llegó en Opus (WebM) se pasa a CAF, que el iPhone
+  /// sí puede meter en el video. Devuelve la ruta que se usa.
+  static Future<String> _playableAudio(File file) async {
+    if (!Platform.isIOS || !file.path.toLowerCase().endsWith('.webm')) {
+      return file.path;
+    }
+    final caf = await GhostOpusCaf.convert(file.path);
+    if (caf == null) {
+      throw StateError('El iPhone no pudo leer el audio de esta canción.');
+    }
+    return caf;
+  }
+
+  static Future<void> _deleteCaf(File audioFile) async {
+    final path = audioFile.path;
+    if (!path.toLowerCase().endsWith('.webm')) return;
+    try {
+      final caf = File('${path.substring(0, path.length - 5)}.caf');
+      if (await caf.exists()) await caf.delete();
+    } on Object {
+      // nada
     }
   }
 

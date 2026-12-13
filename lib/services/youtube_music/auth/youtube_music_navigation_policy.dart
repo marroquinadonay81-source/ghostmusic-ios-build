@@ -41,13 +41,23 @@ class YouTubeMusicNavigationPolicy {
   static String _hostOf(Uri uri) =>
       uri.host.toLowerCase().replaceFirst(RegExp(r'\.$'), '');
 
-  // Google occasionally serves the account hand-off from its country-code
-  // domain (for example accounts.google.com.ni). Restrict this exception to
-  // Google's known account/consent labels and a two-letter country code; do
-  // not turn it into a general suffix allow-list.
-  static bool _isRegionalAccountHost(String host) => RegExp(
-    r'^(accounts|consent)\.(google|youtube)\.com\.[a-z]{2}$',
-  ).hasMatch(host);
+  // Google sends people from other countries through its country domain to
+  // finish signing in: accounts.google.com.mx, www.google.com.mx/accounts/…,
+  // www.google.es, consent.google.co.uk, google.de… Before only
+  // "accounts|consent.google.com.xx" passed, so in Mexico, Spain, etc. the
+  // sign-in got stuck. Only Google's own country domains are accepted (the
+  // country part is a 2-letter code, alone or after "com." / "co."); never an
+  // arbitrary suffix.
+  static final RegExp _regionalGoogle = RegExp(
+    r'^(?:(?:www|accounts|consent|myaccount)\.)?google\.'
+    r'(?:[a-z]{2}|com\.[a-z]{2}|co\.[a-z]{2})$',
+  );
+  static final RegExp _regionalYouTube = RegExp(
+    r'^(?:accounts|consent)\.youtube\.com\.[a-z]{2}$',
+  );
+
+  static bool _isRegionalAccountHost(String host) =>
+      _regionalGoogle.hasMatch(host) || _regionalYouTube.hasMatch(host);
 
   /// Parses only the narrowly scoped Google intent hand-off. Arbitrary
   /// intents are never launched from the login WebView.

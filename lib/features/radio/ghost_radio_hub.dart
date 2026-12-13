@@ -5,12 +5,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../services/player/player_service.dart';
 import '../music/presentation/providers/music_providers.dart';
+import 'ghost_audiobooks.dart';
 import 'ghost_live.dart';
 import 'ghost_podcasts.dart';
 import 'ghost_radio.dart';
 
-/// Abre "Radio y Podcasts" (0 = Radio, 1 = Podcasts).
+/// Abre "Radio y Podcasts" (0 = Radio, 1 = Podcasts, 2 = Audiolibros).
 void ghostOpenRadioHub(BuildContext context, {int tab = 0}) {
+  // "Ver más" de los audiolibros (Inicio y Biblioteca) abre su pestaña.
+  ghostOpenAudiobooksTab = (context) => ghostOpenRadioHub(context, tab: 2);
   unawaited(
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -28,8 +31,8 @@ class GhostRadioHubPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 2,
-      initialIndex: initialTab.clamp(0, 1),
+      length: 3,
+      initialIndex: initialTab.clamp(0, 2),
       child: Scaffold(
         appBar: AppBar(
           title: const Text(
@@ -40,11 +43,16 @@ class GhostRadioHubPage extends StatelessWidget {
             tabs: [
               Tab(icon: Icon(Icons.radio_rounded), text: 'Radio'),
               Tab(icon: Icon(Icons.podcasts_rounded), text: 'Podcasts'),
+              Tab(icon: Icon(Icons.menu_book_rounded), text: 'Audiolibros'),
             ],
           ),
         ),
         body: const TabBarView(
-          children: [GhostRadioView(), GhostPodcastsView()],
+          children: [
+            GhostRadioView(),
+            GhostPodcastsView(),
+            GhostAudiobooksView(),
+          ],
         ),
         bottomNavigationBar: const _HubNowPlaying(),
       ),
@@ -196,6 +204,7 @@ class _GhostRadioHomeShelfState extends State<GhostRadioHomeShelf> {
   @override
   void initState() {
     super.initState();
+    ghostOpenAudiobooksTab = (context) => ghostOpenRadioHub(context, tab: 2);
     unawaited(GhostRadioStore.instance.load());
     unawaited(GhostPodcastStore.instance.load());
     _stations ??= GhostRadioApi.search(countryCode: 'SV', limit: 14)
@@ -275,6 +284,14 @@ class _GhostRadioHomeShelfState extends State<GhostRadioHomeShelf> {
               },
             );
           },
+        ),
+        // Audiolibros, abajo de Podcasts.
+        GhostAudiobooksHomeShelf(
+          header: _ShelfHeader(
+            icon: Icons.menu_book_rounded,
+            title: 'Audiolibros',
+            onMore: () => ghostOpenRadioHub(context, tab: 2),
+          ),
         ),
       ],
     );

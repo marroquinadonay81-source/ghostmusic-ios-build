@@ -393,9 +393,24 @@ final class InnerTubeDownloadService
         }
       }
 
+      // Canciones que vienen de otra fuente (HiFi, Monochrome…) no tienen
+      // dirección de YouTube: se busca la misma canción en YouTube Music para
+      // bajarla de ahí (antes fallaba con "Not a valid YouTube video").
+      var streamUrl = url;
+      if (InnerTubeVideoId.extract(url) == null) {
+        final match = await _youtubeEquivalent(metadata);
+        _ensureTaskActive(taskId);
+        if (match == null) {
+          throw const DownloaderException(
+            'No se encontró esta canción en YouTube Music para descargarla.',
+            code: 'no_youtube_match',
+          );
+        }
+        streamUrl = match;
+      }
       final excludedProfileKeys = <String>{};
       var resolved = await _resolveDownloadStream(
-        url,
+        streamUrl,
         excludedProfileKeys: excludedProfileKeys,
         opus: opus,
       );
@@ -498,7 +513,7 @@ final class InnerTubeDownloadService
           final previousFormat = resolved.format;
           final previousExtension = resolved.extension;
           resolved = await _resolveDownloadStream(
-            url,
+            streamUrl,
             excludedProfileKeys: excludedProfileKeys,
             opus: opus,
           );
@@ -592,6 +607,54 @@ final class InnerTubeDownloadService
     } on FileSystemException {
       // Cancellation cleanup is best effort and must retain the original
       // cancellation result if another process briefly holds an artifact.
+    }
+  }
+
+  /// Busca en YouTube Music la misma canción (título, artista y duración
+  /// parecidos) y devuelve su dirección.
+  Future<String?> _youtubeEquivalent(TrackInfo track) async {
+    String norm(String text) => text
+        .toLowerCase()
+        .replaceAll(RegExp(r'\(.*?\)|\[.*?\]'), ' ')
+        .replaceAll(RegExp(r'\b(feat|ft)\..*$'), ' ')
+        .replaceAll(RegExp(r'[^a-z0-9áéíóúñü ]'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    final title = norm(track.title);
+    if (title.isEmpty || track.title == 'Audio') return null;
+    final artist = track.artist == 'Desconocido' ? '' : track.artist.trim();
+    final firstArtist = norm(artist.split(RegExp(r'[,&]')).first);
+    try {
+      final results = await search(
+        artist.isEmpty ? track.title : '${track.title} $artist',
+      );
+      String? fallback;
+      for (final candidate in results.take(8)) {
+        if (InnerTubeVideoId.extract(candidate.url) == null) continue;
+        final gotTitle = norm(candidate.title);
+        final titleOk =
+            gotTitle == title ||
+            gotTitle.startsWith(title) ||
+            title.startsWith(gotTitle);
+        if (!titleOk) continue;
+        final gotArtist = norm(candidate.artist);
+        final artistOk =
+            firstArtist.isEmpty ||
+            gotArtist.contains(firstArtist) ||
+            firstArtist.contains(gotArtist);
+        final want = track.duration;
+        final got = candidate.duration;
+        final durationOk =
+            want == null ||
+            got == null ||
+            (want - got).abs() <= const Duration(seconds: 10);
+        if (artistOk && durationOk) return candidate.url;
+        fallback ??= artistOk ? candidate.url : null;
+      }
+      return fallback;
+    } on Object catch (error) {
+      debugPrint('[Descargas] búsqueda en YouTube falló: $error');
+      return null;
     }
   }
 

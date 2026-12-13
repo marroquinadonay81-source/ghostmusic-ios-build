@@ -16,11 +16,23 @@ import 'desktop_media_session.dart';
 PlaybackState buildAudioServicePlaybackState(DesktopMediaSessionState state) {
   final snapshot = state.snapshot;
   final wantsToPlay = snapshot.wantsToPlay;
-  final controls = <MediaControl>[
-    if (state.hasPrevious) MediaControl.skipToPrevious,
-    wantsToPlay ? MediaControl.pause : MediaControl.play,
-    if (state.hasNext) MediaControl.skipToNext,
-  ];
+  // Audiolibros y podcasts: atrás 15 s / adelante 30 s en la pantalla de
+  // bloqueo y la notificación, en vez de anterior / siguiente.
+  final spoken = (snapshot.trackId ?? snapshot.sourceUrl ?? '')
+      .trim()
+      .startsWith('ghostpod:');
+  final controls = spoken
+      ? <MediaControl>[
+          MediaControl.rewind,
+          wantsToPlay ? MediaControl.pause : MediaControl.play,
+          MediaControl.fastForward,
+          if (state.hasNext) MediaControl.skipToNext,
+        ]
+      : <MediaControl>[
+          if (state.hasPrevious) MediaControl.skipToPrevious,
+          wantsToPlay ? MediaControl.pause : MediaControl.play,
+          if (state.hasNext) MediaControl.skipToNext,
+        ];
   final compactActions = List<int>.generate(
     controls.length.clamp(0, 3),
     (index) => index,
@@ -166,6 +178,9 @@ class AudioServiceDesktopMediaSession implements DesktopMediaSession {
           notificationColor: AppColors.brandGreen,
           androidNotificationIcon: 'drawable/ic_stat_ghost_music',
           androidShowNotificationBadge: true,
+          // Botones de audiolibros y podcasts (atrás 15 s / adelante 30 s).
+          rewindInterval: Duration(seconds: 15),
+          fastForwardInterval: Duration(seconds: 30),
           androidNotificationOngoing: true,
           // Playback intent keeps automatic loads/retries active. A genuine
           // pause must still release foreground priority and its wake lock.
