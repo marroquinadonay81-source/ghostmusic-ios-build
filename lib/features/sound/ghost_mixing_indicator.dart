@@ -290,3 +290,92 @@ class _DecksPainter extends CustomPainter {
   bool shouldRepaint(covariant _DecksPainter old) =>
       old.progress != progress || old.spin != spin || old.accent != accent;
 }
+
+/// Brillo que recorre la barra de la canción mientras se mezcla (como Apple
+/// Music: la barra se ilumina entera y un destello la cruza). Va encima de
+/// la barra y no toca los toques.
+class GhostMixingBarGlow extends StatefulWidget {
+  const GhostMixingBarGlow({required this.trackHeight, this.color, super.key});
+
+  final double trackHeight;
+  final Color? color;
+
+  @override
+  State<GhostMixingBarGlow> createState() => _GhostMixingBarGlowState();
+}
+
+class _GhostMixingBarGlowState extends State<GhostMixingBarGlow>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _sweep = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1700),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    GhostDjMode.mixing.addListener(_sync);
+    _sync();
+  }
+
+  void _sync() {
+    final on = GhostDjMode.mixing.value != null;
+    if (on && !_sweep.isAnimating) {
+      _sweep.repeat();
+    } else if (!on && _sweep.isAnimating) {
+      _sweep.stop();
+    }
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    GhostDjMode.mixing.removeListener(_sync);
+    _sweep.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final on = GhostDjMode.mixing.value != null;
+    final color = widget.color ?? Colors.white;
+    return IgnorePointer(
+      child: AnimatedOpacity(
+        opacity: on ? 1 : 0,
+        duration: const Duration(milliseconds: 450),
+        curve: Curves.easeOutCubic,
+        child: Center(
+          child: SizedBox(
+            height: widget.trackHeight,
+            width: double.infinity,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(widget.trackHeight),
+              child: AnimatedBuilder(
+                animation: _sweep,
+                builder: (context, _) {
+                  final t = _sweep.value;
+                  return DecoratedBox(
+                    decoration: BoxDecoration(
+                      // Barra llena y suave, con un destello que la cruza.
+                      gradient: LinearGradient(
+                        begin: Alignment(-1 + 4 * t - 1.2, 0),
+                        end: Alignment(-1 + 4 * t + 0.2, 0),
+                        colors: [
+                          color.withValues(alpha: 0.45),
+                          color.withValues(alpha: 1),
+                          color.withValues(alpha: 0.45),
+                        ],
+                        stops: const [0, 0.5, 1],
+                        tileMode: TileMode.clamp,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

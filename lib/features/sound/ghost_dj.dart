@@ -136,10 +136,21 @@ class GhostDjMode extends ChangeNotifier {
   static final ValueNotifier<double?> mixing = ValueNotifier<double?>(null);
   Timer? _mixingClear;
 
+  /// "Mezclando" se queda unos segundos después del cambio, como en Apple
+  /// Music (la canción nueva entra mientras todavía dice Mezclando).
+  static const _mixingTail = Duration(seconds: 4);
+
+  void _endMixingSoon() {
+    _mixingClear?.cancel();
+    if (mixing.value == null) return;
+    mixing.value = 1;
+    _mixingClear = Timer(_mixingTail, () => mixing.value = null);
+  }
+
   void _markMixing(double value) {
     _mixingClear?.cancel();
     if (value >= 1) {
-      mixing.value = null;
+      _endMixingSoon();
       return;
     }
     final current = mixing.value;
@@ -503,8 +514,7 @@ class GhostDjMode extends ChangeNotifier {
   /// La rampa terminó o se canceló: todo vuelve a la normalidad.
   void onRampEnd() {
     GhostBeatMatch.instance.end();
-    _mixingClear?.cancel();
-    mixing.value = null;
+    _endMixingSoon();
     _endTimer?.cancel();
     _endTimer = null;
     if (progress == null && !_sentActive) return;

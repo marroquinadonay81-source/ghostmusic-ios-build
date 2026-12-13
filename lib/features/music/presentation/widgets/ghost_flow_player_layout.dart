@@ -687,10 +687,16 @@ class _FlowArtwork extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    // Cambio de portada suave (como Apple Music), también después de una
+    // mezcla del DJ.
     Widget image = AnimatedSwitcher(
       duration: trackTransitionsEnabled
-          ? const Duration(milliseconds: 420)
+          ? const Duration(milliseconds: 800)
           : Duration.zero,
+      layoutBuilder: (current, previous) => Stack(
+        fit: StackFit.expand,
+        children: [...previous, if (current != null) current],
+      ),
       switchInCurve: Curves.easeOutCubic,
       switchOutCurve: Curves.easeInCubic,
       transitionBuilder: (child, animation) => FadeTransition(

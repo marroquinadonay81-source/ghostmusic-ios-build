@@ -32,12 +32,19 @@ class GhostQualityCard extends StatelessWidget {
     this.artist,
     this.localSource,
     this.tagOnly = false,
+    this.inlineText = false,
+    this.textStyle,
     super.key,
   });
 
   /// Solo la etiqueta pequeña (OPUS, HI-RES, FLAC...) para ir a la par del
   /// nombre de la canción, como en Mochy.
   final bool tagOnly;
+
+  /// Texto simple con la calidad exacta ("FLAC · 16-bit/44.1 kHz"), para
+  /// debajo de la barra del reproductor. Al tocarlo sale la información.
+  final bool inlineText;
+  final TextStyle? textStyle;
   final String label;
   final String? trackId;
   final String? title;
@@ -171,6 +178,41 @@ class GhostQualityCard extends StatelessWidget {
       builder: (context, _) {
         final info = _resolve();
         final route = GhostAudioRouteMonitor.instance.current;
+        if (inlineText) {
+          final tier = info.tier.replaceAll('YOUTUBE', 'OPUS').toUpperCase();
+          final spec = info.spec.trim();
+          final lossless = tier.contains('FLAC') ||
+              tier.contains('HI-RES') ||
+              tier.contains('ALAC') ||
+              tier.contains('HIFI');
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => showGhostQualityInfo(
+              context,
+              tier: tier,
+              spec: info.spec,
+              color: info.color,
+              rawLabel: label,
+              routeText: route.isExternal ? route.displayText : null,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  spec.isEmpty ? tier : '$tier · $spec',
+                  maxLines: 1,
+                  style: (textStyle ?? const TextStyle()).copyWith(
+                    fontSize: (textStyle?.fontSize ?? 12) * 0.85,
+                    letterSpacing: 0.6,
+                    fontWeight: FontWeight.w800,
+                    color: lossless ? info.color : null,
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
         if (tagOnly) {
           final t = info.tier.toUpperCase();
           final short = t.contains('HI-RES')

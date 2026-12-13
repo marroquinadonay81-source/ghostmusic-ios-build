@@ -123,18 +123,26 @@ class JustAudioPlayerService
   void _ghostApplyDjTempo() {
     if (_disposed) return;
     final standby = _crossfadePlayer;
+    // La velocidad normal es la que eligió el usuario (1x casi siempre),
+    // nunca la de un reproductor que quedó estirado por una mezcla.
+    final base = ghostSpeed;
     try {
-      if (_crossfadeRamp != null && standby != null) {
+      if (_crossfadeRamp != null &&
+          standby != null &&
+          djOutgoingTempo != 1.0) {
         // Mezclando: la que se va (_player) sigue el ritmo de la que entra.
-        final target = standby.speed * djOutgoingTempo;
+        final target = base * djOutgoingTempo;
         if ((_player.speed - target).abs() > 0.001) {
           unawaited(_player.setSpeed(target).catchError((Object _) {}));
         }
-      } else if (djOutgoingTempo == 1.0 &&
-          standby != null &&
-          (standby.speed - _player.speed).abs() > 0.001) {
-        // La mezcla terminó: la que salió vuelve a su velocidad normal.
-        unawaited(standby.setSpeed(_player.speed).catchError((Object _) {}));
+      } else {
+        // Sin ajuste (o la mezcla terminó): las dos a su velocidad normal.
+        // Si una quedaba estirada, la letra se desfasaba.
+        for (final deck in <AudioPlayer?>[_player, standby]) {
+          if (deck != null && (deck.speed - base).abs() > 0.001) {
+            unawaited(deck.setSpeed(base).catchError((Object _) {}));
+          }
+        }
       }
     } catch (_) {}
   }
@@ -1699,6 +1707,9 @@ class JustAudioPlayerService
         _snapshot = nextSnapshot;
         _attachPrimaryPlayer(incoming);
         _lastCrossfadePromotionAt = DateTime.now();
+        // La que entra queda sola: nada de velocidad estirada del DJ.
+        djOutgoingTempo = 1.0;
+        _ghostApplyDjTempo();
         _emit(nextSnapshot);
         if (_disableCrossfadeAfterHandoff) {
           _disableCrossfadeAfterHandoff = false;

@@ -34,6 +34,26 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.78',
+    date: '13 dic 2026',
+    intro: 'Una pulidita al Modo DJ y al reproductor 🎧',
+    improvements: <String>[
+      'Cuando el DJ mezcla, la barra se ilumina y la cruza un destello, y '
+          '"Mezclando" se queda unos segundos después del cambio, como en '
+          'Apple Music.',
+      'La portada y el fondo del reproductor se funden suave con la '
+          'siguiente canción, ya no cambian de golpe.',
+      'Debajo de la barra ahora sale la calidad exacta de lo que estás '
+          'oyendo (por ejemplo FLAC · 16-bit/44.1 kHz u OPUS). Tocala y te '
+          'sale toda la info, como antes.',
+    ],
+    fixes: <String>[
+      'Después de una mezcla del DJ, la canción nueva se quedaba un poquito '
+          'más lenta o más rápida y la letra se desfasaba. Ya queda a su '
+          'velocidad normal.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.77',
     date: '13 dic 2026',
     intro: '¡Hola! Esta vez vienen audiolibros y un montón de arreglos que '

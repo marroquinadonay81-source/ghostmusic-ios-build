@@ -2067,21 +2067,19 @@ class _BlurredPlayerBackground extends StatelessWidget {
       return const Positioned.fill(child: _FallbackBackground());
     }
 
+    final Widget inner;
     if (PerformanceGuard.lite.value) {
       // Modo ligero: una versión diminuta de la carátula, ampliada, ya se ve
       // borrosa y no necesita el filtro de desenfoque (que es lo más pesado).
-      return Positioned.fill(
-        child: SourceImage(
-          source: source,
-          fallbackSource: fallbackUrl,
-          fit: BoxFit.cover,
-          cacheWidth: 24,
-          fallback: const _FallbackBackground(),
-        ),
+      inner = SourceImage(
+        source: source,
+        fallbackSource: fallbackUrl,
+        fit: BoxFit.cover,
+        cacheWidth: 24,
+        fallback: const _FallbackBackground(),
       );
-    }
-    return Positioned.fill(
-      child: ClipRect(
+    } else {
+      inner = ClipRect(
         child: ImageFiltered(
           imageFilter: ImageFilter.blur(sigmaX: 44, sigmaY: 44),
           child: Transform.scale(
@@ -2094,6 +2092,20 @@ class _BlurredPlayerBackground extends StatelessWidget {
             ),
           ),
         ),
+      );
+    }
+    // Al cambiar de canción el fondo se funde despacio con el nuevo (antes
+    // cambiaba de golpe, sobre todo al terminar una mezcla del DJ).
+    return Positioned.fill(
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 900),
+        switchInCurve: Curves.easeOut,
+        switchOutCurve: Curves.easeIn,
+        layoutBuilder: (current, previous) => Stack(
+          fit: StackFit.expand,
+          children: [...previous, if (current != null) current],
+        ),
+        child: KeyedSubtree(key: ValueKey('blur-bg-$source'), child: inner),
       ),
     );
   }
@@ -3258,9 +3270,23 @@ class _AppleMusicTimelineState extends ConsumerState<_AppleMusicTimeline> {
       },
     );
 
+    // Mientras se mezcla, la barra se ilumina y la cruza un destello.
+    final glowingSlider = Stack(
+      children: [
+        slider,
+        Positioned.fill(
+          child: GhostMixingBarGlow(
+            trackHeight: metal ? 10 : widget.trackHeight,
+            color: foreground,
+          ),
+        ),
+      ],
+    );
     return Column(
       key: const ValueKey('apple-player-timeline'),
-      children: widget.labelsAbove ? [labels, slider] : [slider, labels],
+      children: widget.labelsAbove
+          ? [labels, glowingSlider]
+          : [glowingSlider, labels],
     );
   }
 }
@@ -7357,16 +7383,30 @@ class _Timeline extends ConsumerWidget {
             SizedBox(height: lerpDouble(6, 4, spacingCompactness)),
             SizedBox(
               height: 48,
-              child: WavyPlaybackSeekBar(
-                position: position,
-                duration: duration,
-                isPlaying: timeline.isPlaying,
-                waveColor: progressColor,
-                colorAnimationKey: const ValueKey(
-                  'player-progress-color-animation',
-                ),
-                onSeek: (next) =>
-                    ref.read(playerControllerProvider.notifier).seek(next),
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: WavyPlaybackSeekBar(
+                      position: position,
+                      duration: duration,
+                      isPlaying: timeline.isPlaying,
+                      waveColor: progressColor,
+                      colorAnimationKey: const ValueKey(
+                        'player-progress-color-animation',
+                      ),
+                      onSeek: (next) => ref
+                          .read(playerControllerProvider.notifier)
+                          .seek(next),
+                    ),
+                  ),
+                  // Brillo de "Mezclando".
+                  Positioned.fill(
+                    child: GhostMixingBarGlow(
+                      trackHeight: 4,
+                      color: progressColor,
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -7475,21 +7515,14 @@ class _TitleWithQuality extends StatelessWidget {
   }
 }
 
-/// Debajo de la barra, entre los tiempos: "HIFI/FLAC LOSSLESS" u "OPUS".
-/// Mientras se mezcla con la siguiente, ahí dice "Mezclando".
+/// Debajo de la barra, entre los tiempos: la calidad exacta ("FLAC ·
+/// 16-bit/44.1 kHz", "HI-RES · 24-bit/96 kHz", "OPUS · 48 kHz"). Al tocarla
+/// sale la información, como antes. Mientras se mezcla, ahí dice
+/// "Mezclando".
 class _PlayerQualityText extends ConsumerWidget {
   const _PlayerQualityText({this.style});
 
   final TextStyle? style;
-
-  static bool _isLossless(String label) {
-    final upper = label.toUpperCase();
-    return upper.startsWith('FLAC') ||
-        upper.startsWith('ALAC') ||
-        upper.startsWith('PCM') ||
-        upper.startsWith('WAV') ||
-        upper.startsWith('AIFF');
-  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -7508,6 +7541,9 @@ class _PlayerQualityText extends ConsumerWidget {
         (player) => (
           label: _audioQualityForSnapshot(player.value, controller, strings),
           localSource: _localAudioQualitySource(player.value, controller),
+          trackId: player.value?.trackId,
+          title: player.value?.title,
+          artist: player.value?.artist,
         ),
       ),
     );
@@ -7525,25 +7561,24 @@ class _PlayerQualityText extends ConsumerWidget {
           bitrate: quality.bitrate,
           channels: quality.channels,
           localSource: localSource,
+          stereoLabel: strings.audioQualityStereo,
+          monoLabel: strings.audioQualityMono,
+          channelCountLabel: strings.audioQualityChannels,
         );
       }
     }
     if (label == null || label.trim().isEmpty) {
       return const SizedBox.shrink();
     }
-    final lossless = _isLossless(label);
-    return FittedBox(
-      fit: BoxFit.scaleDown,
-      child: Text(
-        lossless ? 'HIFI/FLAC LOSSLESS' : 'OPUS',
-        key: const ValueKey('player-quality-text'),
-        maxLines: 1,
-        style: (style ?? const TextStyle()).copyWith(
-          fontSize: (style?.fontSize ?? 12) * 0.85,
-          letterSpacing: 0.8,
-          color: lossless ? const Color(0xFFFFC94D) : null,
-        ),
-      ),
+    return GhostQualityCard(
+      key: const ValueKey('player-quality-text'),
+      label: label,
+      trackId: audio.trackId,
+      title: audio.title,
+      artist: audio.artist,
+      localSource: localSource,
+      inlineText: true,
+      textStyle: style,
     );
   }
 }
