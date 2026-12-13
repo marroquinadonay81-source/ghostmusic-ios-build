@@ -548,6 +548,13 @@ class JustAudioPlayerService
   Completer<void>? _crossfadePromotionCompletion;
   bool _disableCrossfadeAfterHandoff = false;
   bool _crossfadePaused = false;
+
+  /// Cuándo terminó la última mezcla (la que entra pasó a ser la principal).
+  /// La siguiente mezcla se prepara unos segundos después: cargarla justo en
+  /// el cambio hacía que la canción que entra se pausara un momento y siguiera
+  /// desde donde iba (sobre todo en iPhone).
+  DateTime _lastCrossfadePromotionAt = DateTime.fromMillisecondsSinceEpoch(0);
+  static const _crossfadeSettleAfterPromotion = Duration(seconds: 4);
   int? _crossfadeStartGeneration;
   bool _skipSilenceEnabled = false;
   bool _appliedSkipSilenceEnabled = false;
@@ -928,6 +935,16 @@ class JustAudioPlayerService
     }
     if (_crossfadeRamp != null) {
       return;
+    }
+    final sincePromotion = DateTime.now().difference(_lastCrossfadePromotionAt);
+    if (sincePromotion >= Duration.zero &&
+        sincePromotion < _crossfadeSettleAfterPromotion) {
+      await Future<void>.delayed(
+        _crossfadeSettleAfterPromotion - sincePromotion,
+      );
+      if (_disposed || !_crossfadeEnabled || _crossfadeRamp != null) {
+        return;
+      }
     }
 
     final effectiveSource = _effectiveCrossfadeSource(source);
@@ -1645,6 +1662,7 @@ class JustAudioPlayerService
         _crossfadeIncomingGain = 0;
         _snapshot = nextSnapshot;
         _attachPrimaryPlayer(incoming);
+        _lastCrossfadePromotionAt = DateTime.now();
         _emit(nextSnapshot);
         if (_disableCrossfadeAfterHandoff) {
           _disableCrossfadeAfterHandoff = false;

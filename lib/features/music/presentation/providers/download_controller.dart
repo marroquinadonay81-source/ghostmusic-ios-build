@@ -283,14 +283,9 @@ class DownloadController extends Notifier<Map<String, DownloadTaskState>> {
         continue;
       }
       final local = item.localTrack;
-      final hifiMode = GhostSoundSettings.instance.hifiMultiSource;
-      final localIsLossless =
-          local != null &&
-          (local.filePath.toLowerCase().endsWith('.flac') ||
-              local.filePath.toLowerCase().endsWith('.alac') ||
-              local.filePath.toLowerCase().endsWith('.wav'));
+      // Ya descargada (FLAC, Hi-Res u Opus): no se vuelve a bajar. Antes, con
+      // HiFi activo, las Opus se volvían a descargar cada vez.
       if (local != null &&
-          (!hifiMode || localIsLossless) &&
           await availability.putIfAbsent(
             local.filePath,
             () => probe(local.filePath),

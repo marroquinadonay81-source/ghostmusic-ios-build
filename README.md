@@ -1,3 +1,5 @@
+![GhostMusic](docs/images/ghostmusic-banner.jpg)
+
 # 👻 GhostMusic
 
 ![Versión](https://img.shields.io/badge/versión-1.6.10-7c4dff)
@@ -11,7 +13,6 @@ cualquier canción, la escuchás al instante, la descargás para oírla sin inte
 organizás tu biblioteca, todo con un diseño cuidado, temas, letras sincronizadas y
 un fantasmita con audífonos como mascota.
 
-![GhostMusic en PC](docs/images/ghostmusic-pc.png)
 
 ---
 

@@ -70,6 +70,19 @@ const List<GhostRelease> ghostReleases = <GhostRelease>[
       'Iniciar sesión con Google se trababa fuera de El Salvador (México, '
           'España, etc.): la app bloqueaba la página de Google de tu país. '
           'Ahora funciona en cualquier país.',
+      'Sin internet, si la canción que sigue no está descargada, se salta a '
+          'la próxima que sí lo esté (antes se quedaba en pausa al terminar '
+          'hasta abrir la app). Si una canción no carga, también pasa sola a '
+          'la siguiente.',
+      'Las canciones descargadas en Opus ya suenan desde el teléfono aunque '
+          'tengas HiFi activo: antes buscaba la versión HiFi en internet, '
+          'tardaba en sonar y en segundo plano se quedaba en pausa.',
+      '"Descargar todas" ya no vuelve a bajar las canciones Opus que ya '
+          'tenías descargadas.',
+      'Modo DJ: al terminar la mezcla, la canción que entra ya no se pausa '
+          'un momento.',
+      'Modo DJ: ahora también mezcla entre canciones FLAC / Hi-Res y Opus, '
+          'descargadas o de internet.',
     ],
   ),
   GhostRelease(

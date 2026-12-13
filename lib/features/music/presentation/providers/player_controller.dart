@@ -119,6 +119,11 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
   final RemotePlaybackRetryCoordinator _remoteRetry =
       RemotePlaybackRetryCoordinator();
   int? _liveTerminalAdvanceScheduledRequestId;
+
+  /// Pedido de una canción que entró sola (al terminar la anterior). Si esa
+  /// falla del todo, se pasa a la siguiente en vez de quedarse en pausa.
+  int? _ghostAutoTransitionRequestId;
+  int _ghostAutoSkipStreak = 0;
   TrackInfo? _previousRemoteTrackForCache;
   PlayerSnapshot? _pendingRemoteSnapshot;
   QualifiedPlaybackHistoryTracker? _playbackHistoryTracker;
@@ -1086,6 +1091,7 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
         _releasePlaybackIntent();
         return;
       }
+      _ghostAutoSkipStreak = 0;
       _playWhenReady = true;
       _awaitingPlayback = false;
       _cancelPlaybackRecoveryTimer();
@@ -1700,6 +1706,7 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     _remotePrefetch.invalidate();
     _invalidateCrossfadePreparations();
     final requestId = ++_playRequestId;
+    _ghostAutoTransitionRequestId = automaticTransition ? requestId : null;
     _requestPlayback();
     _changingLocalTrackRequestId = null;
     _remoteRetry.resetForSelection();
@@ -2795,6 +2802,7 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
           requestId,
           expectedQueueEntryId,
         );
+        _ghostSkipAfterAutomaticFailure(requestId);
       },
       onStale: () =>
           _clearCancelledRemoteRetryNotice(requestId, expectedQueueEntryId),
@@ -2926,6 +2934,44 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
         _decorateSnapshot(ref.read(playerServiceProvider).currentSnapshot),
       );
     }
+  }
+
+  /// Si la canción que entró sola no se pudo cargar (sin internet, no
+  /// descargada o el servidor falló), pasa a la siguiente. Máximo unas
+  /// cuantas seguidas para no quedarse saltando toda la lista.
+  void _ghostSkipAfterAutomaticFailure(int requestId) {
+    if (_ghostAutoTransitionRequestId != requestId ||
+        isLiveQueueActive ||
+        _userPaused ||
+        _explicitlyStopped ||
+        _disposed ||
+        _ghostAutoSkipStreak >= 8) {
+      return;
+    }
+    _ghostAutoSkipStreak++;
+    final navigationGeneration = _queueNavigationGeneration;
+    unawaited(
+      Future<void>(() async {
+        if (_disposed ||
+            _userPaused ||
+            _explicitlyStopped ||
+            navigationGeneration != _queueNavigationGeneration ||
+            !_isCurrentPlayRequest(requestId)) {
+          return;
+        }
+        await playNext(automatic: true);
+      }).catchError((Object error, StackTrace stackTrace) {
+        debugPrint('[PlayerController] auto skip failed: $error');
+      }),
+    );
+  }
+
+  /// ¿Esta canción de la cola puede sonar sin internet?
+  Future<bool> _ghostPlayableOffline(_QueueItem item) async {
+    if (item.local != null) return true;
+    final remote = item.remote;
+    if (remote == null) return false;
+    return await _ghostDownloadedCopy(remote) != null;
   }
 
   void _scheduleLiveAdvanceAfterTerminalRemoteFailure(
@@ -3171,8 +3217,11 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     LocalTrack track, {
     List<LocalTrack>? fallbackQueue,
   }) async {
+    // Con HiFi activo, solo se cambia al stream si el archivo no está en el
+    // equipo: una canción descargada (aunque sea Opus) suena desde el archivo.
     if (GhostSoundSettings.instance.hifiMultiSource &&
-        !_isLosslessLocalFile(track.filePath)) {
+        !_isLosslessLocalFile(track.filePath) &&
+        !await File(track.filePath).exists().catchError((_) => false)) {
       final remoteTrack = _remoteTrackFromHistoryLocal(track);
       if (remoteTrack != null) {
         final remoteQueue = fallbackQueue
@@ -3563,7 +3612,6 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
 
   Future<LocalTrack?> _ghostDownloadedCopy(TrackInfo track) async {
     try {
-      final hifiMode = GhostSoundSettings.instance.hifiMultiSource;
       final library = await ref
           .read(libraryTracksProvider.future)
           .timeout(const Duration(seconds: 3));
@@ -3594,16 +3642,10 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
         if (match == null) continue;
         final repaired = await _ghostRepairLocalPath(match);
         if (repaired != null) {
-          // Si el usuario tiene activo HIFI / FLAC y el archivo descargado
-          // anteriormente es un archivo comprimido de YouTube (.m4a/.caf/.webm),
-          // no lo forzamos para que pueda reproducir el stream HiFi / FLAC real.
-          // Pero sin internet el HiFi no puede sonar: ahí se usa la copia
-          // descargada (antes no cargaba nada al estar desconectado).
-          if (hifiMode &&
-              !_isLosslessLocalFile(repaired.filePath) &&
-              await GhostNet.isOnline()) {
-            continue;
-          }
+          // La copia descargada siempre gana, sea FLAC, Hi-Res u Opus. Antes,
+          // con HiFi activo, una Opus descargada se ignoraba para buscar el
+          // stream HiFi: tardaba en sonar y en segundo plano se quedaba en
+          // pausa hasta abrir la app.
           return repaired;
         }
       }
@@ -4029,6 +4071,53 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
         _isQueueItemDisliked(_queue[nextIndex]) &&
         automatic) {
       nextIndex = -1;
+    }
+    // Sin internet: si la siguiente no está descargada se salta a la próxima
+    // que sí esté en el equipo (antes se quedaba en pausa al terminar).
+    if (automatic &&
+        nextIndex >= 0 &&
+        nextIndex < _queue.length &&
+        !await _ghostPlayableOffline(_queue[nextIndex]) &&
+        !await GhostNet.isOnline()) {
+      if (navigationGeneration != _queueNavigationGeneration) {
+        return;
+      }
+      var guard = 0;
+      var found = -1;
+      var candidate = nextIndex;
+      while (candidate >= 0 &&
+          candidate < _queue.length &&
+          guard++ < _queue.length) {
+        if (await _ghostPlayableOffline(_queue[candidate])) {
+          found = candidate;
+          break;
+        }
+        if (_shuffleEnabled) {
+          _queueIndex = candidate;
+          _markCurrentQueueIndexPlayed();
+          final again = _nextQueueIndex(automatic: automatic);
+          if (again == candidate) break;
+          candidate = again;
+        } else if (candidate + 1 < _queue.length) {
+          candidate++;
+        } else if (_repeatMode == PlaybackRepeatMode.all) {
+          candidate = 0;
+        } else {
+          break;
+        }
+      }
+      if (navigationGeneration != _queueNavigationGeneration) {
+        return;
+      }
+      if (found < 0) {
+        _releasePlaybackIntent();
+        final current = state.value;
+        if (current != null) {
+          state = AsyncData(current.copyWith(playWhenReady: false));
+        }
+        return;
+      }
+      nextIndex = found;
     }
     // Reproducción automática: se acabó la lista y sigue con música parecida.
     if (nextIndex < 0 &&
@@ -4462,12 +4551,8 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
       }
     }
     final local = item.local;
-    final preferHiFiRemote =
-        GhostSoundSettings.instance.hifiMultiSource &&
-        local != null &&
-        item.remote != null &&
-        !_isLosslessLocalFile(local.filePath);
-    if (local != null && !preferHiFiRemote) {
+    // Si está en el equipo, suena desde el archivo (sin esperar internet).
+    if (local != null) {
       final wasLive = isLiveQueueActive;
       final previousIndex = _queueIndex;
       final operation = _playLocalTrack(
@@ -4595,6 +4680,37 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
       }
       if (nextIndex >= 0 && nextIndex < _queue.length) {
         successor = _queue[nextIndex].local;
+        final nextRemote = _queue[nextIndex].remote;
+        if (successor == null && nextRemote != null) {
+          // Modo DJ / crossfade: la que sigue es de internet pero quizá ya
+          // está descargada (FLAC, Hi-Res u Opus). Se usa el archivo para
+          // poder mezclar, y queda marcada en la cola para que al terminar
+          // la mezcla no se vuelva a cargar.
+          final expectedItem = _queue[nextIndex];
+          final requestId = _playRequestId;
+          final downloaded = await _ghostDownloadedCopy(nextRemote);
+          if (_disposed || requestId != _playRequestId) return;
+          if (downloaded != null &&
+              nextIndex < _queue.length &&
+              identical(_queue[nextIndex], expectedItem)) {
+            final copy = List<_QueueItem>.of(_queue);
+            copy[nextIndex] = _QueueItem.hybrid(
+              local: downloaded,
+              remote: nextRemote,
+              remoteQueueEntryId: expectedItem.remoteQueueEntryId,
+              logicalEntryId: expectedItem.logicalEntryId,
+            );
+            _queue = List<_QueueItem>.unmodifiable(copy);
+            successor = downloaded;
+          } else if (_queueIndex >= 0 &&
+              _queueIndex < _queue.length &&
+              _queue[_queueIndex].remote != null) {
+            // No está descargada: se prepara desde internet como en las
+            // canciones de streaming (así también mezcla FLAC ↔ Opus).
+            unawaited(_warmUpcomingRemoteTracks(_playRequestId));
+            return;
+          }
+        }
       }
     }
     await _scheduleCrossfadePreparation(

@@ -320,10 +320,8 @@ class LocalTrackDownloadHelper {
       // the downloader. Recheck immediately before starting the transfer.
       final matching = await _findMatchingLocalTrack(metadataTrack);
       _throwIfDownloadCancelled(isCancelled);
-      if (matching != null &&
-          await _isUsableAudioFile(matching.filePath) &&
-          (!GhostSoundSettings.instance.hifiMultiSource ||
-              _isLosslessFilePath(matching.filePath))) {
+      // Cualquier copia que ya funcione cuenta como descargada (también Opus).
+      if (matching != null && await _isUsableAudioFile(matching.filePath)) {
         _throwIfDownloadCancelled(isCancelled);
         await _linkCatalogDownload(metadataTrack, matching);
         _throwIfDownloadCancelled(isCancelled);
@@ -538,25 +536,11 @@ class LocalTrackDownloadHelper {
     }
   }
 
-  static bool _isLosslessFilePath(String path) {
-    final lower = path.trim().toLowerCase();
-    return lower.endsWith('.flac') ||
-        lower.endsWith('.alac') ||
-        lower.endsWith('.wav') ||
-        lower.endsWith('.wave') ||
-        lower.endsWith('.aif') ||
-        lower.endsWith('.aiff');
-  }
-
   Future<LocalTrack?> findExistingLocalTrack(TrackInfo track) async {
-    final hifiMode = GhostSoundSettings.instance.hifiMultiSource;
     final tracks = await _ref.read(libraryRepositoryProvider).getLocalTracks();
     for (final localTrack in tracks) {
       if (_matchesTrackIdentity(localTrack, track) &&
           await _isUsableAudioFile(localTrack.filePath)) {
-        if (hifiMode && !_isLosslessFilePath(localTrack.filePath)) {
-          continue;
-        }
         return localTrack;
       }
     }
