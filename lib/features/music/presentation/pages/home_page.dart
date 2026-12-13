@@ -21,7 +21,6 @@ import '../../../sound/ghost_blend.dart';
 import '../../../sound/ghost_dislikes.dart';
 import '../../../sound/ghost_flac_resolver.dart';
 import '../../../sound/ghost_sound.dart';
-import '../../../sound/ghost_sound_widgets.dart';
 import '../../../themes/ghost_themes.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
@@ -5217,8 +5216,6 @@ class _RecommendedTrackCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-                const SizedBox(height: 4),
-                GhostTrackQualityBadge(track: track, compact: true),
               ],
             ),
           ),
@@ -5460,12 +5457,9 @@ class _RecentTrackCard extends ConsumerWidget {
                 Stack(
                   children: [
                     GhostCardFrame(
-                      child: GhostQualityOverlay(
-                        quality: ghostQualityOf(track),
-                        child: _HomeArtwork(
-                          source: track.thumbnailPath ?? track.thumbnailUrl,
-                          surfaceKey: ValueKey('home-recent-artwork-${track.id}'),
-                        ),
+                      child: _HomeArtwork(
+                        source: track.thumbnailPath ?? track.thumbnailUrl,
+                        surfaceKey: ValueKey('home-recent-artwork-${track.id}'),
                       ),
                     ),
                     if (isFavorite)
@@ -5491,13 +5485,6 @@ class _RecentTrackCard extends ConsumerWidget {
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 4),
-                GhostTrackQualityBadge.fromTitleArtist(
-                  trackId: track.id,
-                  title: track.title,
-                  artist: track.artist,
-                  compact: true,
                 ),
               ],
             ),
@@ -5900,18 +5887,11 @@ class _SpotifyQuickGrid extends StatelessWidget {
                     children: [
                       SizedBox.square(
                         dimension: tileH,
-                        child: GhostQualityOverlay(
-                          compact: true,
-                          quality: ghostQualityOf(track),
-                          child: SizedBox.square(
-                            dimension: tileH,
-                            child: ProportionalArtwork(
-                              source: track.thumbnailPath ?? track.thumbnailUrl,
-                              cacheWidth: 168,
-                              fallback: const _HomeImageFallback(
-                                icon: Icons.music_note_rounded,
-                              ),
-                            ),
+                        child: ProportionalArtwork(
+                          source: track.thumbnailPath ?? track.thumbnailUrl,
+                          cacheWidth: 168,
+                          fallback: const _HomeImageFallback(
+                            icon: Icons.music_note_rounded,
                           ),
                         ),
                       ),

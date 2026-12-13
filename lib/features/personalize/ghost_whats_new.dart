@@ -36,56 +36,39 @@ const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
     version: '1.6.77',
     date: '13 dic 2026',
-    intro: 'Llegaron los audiolibros:',
+    intro: '¡Hola! Esta vez vienen audiolibros y un montón de arreglos que '
+        'ustedes mismos me reportaron. Gracias por eso 💜',
     improvements: <String>[
-      'Audiolibros en Inicio, abajo de Podcasts, y en su propia pestaña en '
-          'Radio y Podcasts. Son libros libres de LibriVox (dominio público), '
-          'con buscador por libro o autor.',
-      'Cada libro recuerda el capítulo y el minuto donde te quedaste. Con '
-          '"Seguir" lo retomás justo ahí, y al terminar un capítulo pasa solo '
-          'al siguiente.',
-      'Guardá un libro en tu Biblioteca con "Guardar en Biblioteca": sale en '
-          '"Tus audiolibros".',
-      'Agregá tus propios audiolibros (.m4b o MP3 por capítulo) con '
-          '"Agregar mi audiolibro".',
-      'En la página del libro: atrás 15 s, adelante 30 s, velocidad, '
-          'temporizador para dormir y marcadores para volver a un momento '
-          'exacto.',
-      'Descargá un libro completo para escucharlo sin internet.',
-      'Si tu .m4b trae capítulos adentro, salen en la lista y podés saltar '
-          'a cada uno.',
-      'Con un audiolibro o un podcast sonando, la pantalla de bloqueo y la '
-          'notificación traen atrás 15 s y adelante 30 s.',
-      'La portada grande de Inicio ahora ocupa toda la pantalla de lado a '
-          'lado y sube hasta arriba, detrás de la hora. Arriba se difumina '
-          'con la misma carátula, sin franjas negras.',
-      'PC: se quitó el fantasmita que flotaba abajo a la izquierda con los '
-          'temas visuales (tapaba las tarjetas de Inicio).',
-      'PC: al pasar el mouse por la X del aviso "Sonando en tu iPhone" ya no '
-          'sale un parche gris encima del texto.',
+      'Ya hay audiolibros 📚 Los encontrás en Inicio, abajo de Podcasts, y '
+          'en Radio y Podcasts. Son libros gratis de LibriVox y los podés '
+          'buscar por nombre o por autor.',
+      'El libro se acuerda de dónde te quedaste, así que lo retomás '
+          'tranquilo. Lo podés guardar en tu Biblioteca, bajarlo para '
+          'escucharlo sin internet o meter tus propios audiolibros (.m4b o '
+          'MP3).',
+      'Mientras escuchás un libro tenés para regresar 15 s, adelantar 30 s, '
+          'cambiar la velocidad, poner temporizador para dormir y dejar '
+          'marcadores.',
+      'Ahora todo suena en Opus de entrada. Si querés HiFi / FLAC, lo '
+          'activás en el Audio Lab, y si una canción no está en HiFi, suena '
+          'en Opus sin que tengas que hacer nada.',
+      'La calidad ahora sale debajo de la barra del reproductor: '
+          '"HIFI/FLAC LOSSLESS" u "OPUS". En Inicio y Búsqueda ya no aparece, '
+          'para que se vea más limpio; en Biblioteca sí la vas a ver.',
+      'La portada grande de Inicio quedó a pantalla completa, de orilla a '
+          'orilla y hasta arriba.',
     ],
     fixes: <String>[
-      'Los audiolibros no se mezclan con el DJ, el autoplay ni tus '
-          'estadísticas de música.',
-      'Iniciar sesión con Google se trababa fuera de El Salvador (México, '
-          'España, etc.): la app bloqueaba la página de Google de tu país. '
-          'Ahora funciona en cualquier país.',
-      'Sin internet, si la canción que sigue no está descargada, se salta a '
-          'la próxima que sí lo esté (antes se quedaba en pausa al terminar '
-          'hasta abrir la app). Si una canción no carga, también pasa sola a '
-          'la siguiente.',
-      'Las canciones descargadas en Opus ya suenan desde el teléfono aunque '
-          'tengas HiFi activo: antes buscaba la versión HiFi en internet, '
-          'tardaba en sonar y en segundo plano se quedaba en pausa.',
-      '"Descargar todas" ya no vuelve a bajar las canciones Opus que ya '
-          'tenías descargadas.',
-      'Modo DJ: al terminar la mezcla, la canción que entra ya no se pausa '
-          'un momento.',
-      'Modo DJ en iPhone: la canción que entra ya no suena bajita y apagada '
-          'durante la mezcla para luego subir de golpe; ahora llega a su '
-          'volumen normal de forma pareja.',
-      'Modo DJ: ahora también mezcla entre canciones FLAC / Hi-Res y Opus, '
-          'descargadas o de internet.',
+      'Iniciar sesión con Google ya funciona fuera de El Salvador 🌎 (a los '
+          'de México y España no los dejaba).',
+      'Si estás sin internet y la siguiente canción no está descargada, se '
+          'salta a la próxima que sí tengas. Ya no se queda en pausa.',
+      'Las canciones que bajaste en Opus suenan al toque, y "Descargar '
+          'todas" ya no te las vuelve a bajar.',
+      'El Modo DJ mezcla más parejo: la canción que entra ya no suena '
+          'bajita ni se pausa al final, y también mezcla entre FLAC y Opus.',
+      'En PC quité el fantasmita que flotaba encima de Inicio y el cuadro '
+          'gris que salía en el aviso de "Sonando en tu iPhone".',
     ],
   ),
   GhostRelease(
@@ -1491,7 +1474,6 @@ class GhostWhatsNewGate extends StatefulWidget {
 
 class _GhostWhatsNewGateState extends State<GhostWhatsNewGate> {
   static const _seenKey = 'ghost_whats_new_seen_v1';
-  static const _qualityAskedKey = 'ghost_listening_choice_asked_v1';
 
   @override
   void initState() {
@@ -1510,13 +1492,8 @@ class _GhostWhatsNewGateState extends State<GhostWhatsNewGate> {
       await prefs.setString(_seenKey, current);
       if (!mounted) return;
       await showGhostWhatsNew(context);
-      if (!mounted) return;
-      // Una sola vez: cómo le gusta escuchar la música.
-      if (prefs.getBool(_qualityAskedKey) != true) {
-        await prefs.setBool(_qualityAskedKey, true);
-        if (!mounted) return;
-        await showGhostListeningChoice(context);
-      }
+      // Ya no se pregunta la calidad al empezar: todo suena en Opus y HiFi /
+      // FLAC se activa en el Audio Lab.
     } catch (error) {
       debugPrint('[GhostWhatsNew] $error');
     }

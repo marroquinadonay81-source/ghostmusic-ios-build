@@ -19,6 +19,7 @@ import '../../../../services/local_media/local_media_providers.dart';
 import '../../../../services/player/player_service.dart';
 import '../../../sound/ghost_device_library.dart';
 import '../../../sound/ghost_online_artwork.dart';
+import '../../../sound/ghost_sound_widgets.dart';
 import '../../domain/entities/device_audio_track.dart';
 import '../../domain/entities/local_track.dart';
 import '../providers/music_providers.dart';
@@ -1148,6 +1149,14 @@ class _SongRow extends ConsumerWidget {
                           color: scheme.onSurface.withValues(alpha: 0.6),
                         ),
                       ),
+                    // Calidad de la canción (descargada o no).
+                    GhostTrackQualityBadge.fromTitleArtist(
+                      trackId: track.sourceId ?? track.id,
+                      title: track.title,
+                      artist: track.artist,
+                      filePath: track.filePath,
+                      compact: true,
+                    ),
                   ],
                 ),
               ),

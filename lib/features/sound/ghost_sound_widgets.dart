@@ -565,6 +565,14 @@ class _GhostTrackQualityBadgeState extends State<GhostTrackQualityBadge> {
     }
   }
 
+  /// Archivo que ya está en el equipo (no un enlace de internet).
+  bool get _isLocalFile {
+    final path = (widget.filePath ?? '').trim().toLowerCase();
+    return path.isNotEmpty &&
+        !path.startsWith('http://') &&
+        !path.startsWith('https://');
+  }
+
   void _triggerProbeIfNeeded() {
     final path = (widget.filePath ?? '').trim().toLowerCase();
     if (path.endsWith('.flac') ||
@@ -572,6 +580,8 @@ class _GhostTrackQualityBadgeState extends State<GhostTrackQualityBadge> {
         path.endsWith('.alac')) {
       return;
     }
+    // Descargada: suena desde el archivo, no hay nada que buscar.
+    if (_isLocalFile) return;
     final remote = _effectiveTrack();
     if (remote == null) return;
     final settings = GhostSoundSettings.instance;
@@ -607,6 +617,14 @@ class _GhostTrackQualityBadgeState extends State<GhostTrackQualityBadge> {
         spec: '24-bit · 48 kHz',
         color: const Color(0xFFFFC94D),
       );
+    }
+
+    // Descargada en Opus / AAC: suena así aunque HiFi esté activo.
+    if (_isLocalFile) {
+      if (path.endsWith('.m4a') || path.endsWith('.mp4') || path.endsWith('.aac')) {
+        return (tier: 'AAC', spec: '44.1 kHz', color: const Color(0xFF7FB2FF));
+      }
+      return (tier: 'OPUS', spec: '48 kHz', color: const Color(0xFF7FB2FF));
     }
 
     final settings = GhostSoundSettings.instance;

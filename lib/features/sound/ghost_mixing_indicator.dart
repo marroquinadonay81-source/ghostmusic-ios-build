@@ -13,9 +13,12 @@ import 'ghost_dj.dart';
 
 /// Texto "Mezclando" que aparece y desaparece solo.
 class GhostMixingLabel extends StatelessWidget {
-  const GhostMixingLabel({this.style, super.key});
+  const GhostMixingLabel({this.style, this.idle, super.key});
 
   final TextStyle? style;
+
+  /// Lo que se ve cuando no se está mezclando (la calidad de la canción).
+  final Widget? idle;
 
   @override
   Widget build(BuildContext context) {
@@ -46,7 +49,10 @@ class GhostMixingLabel extends StatelessWidget {
                     style: style,
                   ),
                 )
-              : const SizedBox.shrink(key: ValueKey('ghost-mixing-off')),
+              : KeyedSubtree(
+                  key: const ValueKey('ghost-mixing-off'),
+                  child: idle ?? const SizedBox.shrink(),
+                ),
         );
       },
     );

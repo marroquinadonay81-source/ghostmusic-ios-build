@@ -208,7 +208,8 @@ class _BitTopPicks extends ConsumerWidget {
                   track.thumbnailUrl,
                   track.catalogThumbnailUrl,
                 ]),
-                quality: ghostStreamQuality(),
+                // En Inicio ya no se muestra la calidad (solo en el
+                // reproductor y en Biblioteca).
                 onTap: helper._trackTap(item, ref, localTrack: local),
               ),
             );
@@ -595,8 +596,6 @@ class _BitRecentRow extends StatelessWidget {
                   const SizedBox(height: 1),
                   Row(
                     children: [
-                      GhostQualityInline(quality: ghostQualityOf(track)),
-                      const SizedBox(width: 6),
                       Expanded(
                         child: Text(
                           track.artist,

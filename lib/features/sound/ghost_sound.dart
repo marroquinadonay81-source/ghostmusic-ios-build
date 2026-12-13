@@ -79,7 +79,8 @@ class GhostSoundSettings extends ChangeNotifier {
 
   static const _key = 'ghost_sound_settings_v1';
 
-  GhostAudioQuality quality = GhostAudioQuality.hifi;
+  // Todo empieza en Opus. HiFi / FLAC solo se activa desde el Audio Lab.
+  GhostAudioQuality quality = GhostAudioQuality.high;
   GhostWatchMode watchMode = GhostWatchMode.music;
   bool eqEnabled = false;
   String eqPreset = 'flat';
@@ -90,7 +91,7 @@ class GhostSoundSettings extends ChangeNotifier {
   bool hifiEnhance = true;
 
   /// Motor multi-fuente HiFi/FLAC (Monochrome FLAC / Qobuz / Tidal HiFi-API / 320 kbps Master).
-  bool hifiMultiSource = true;
+  bool hifiMultiSource = false;
 
   /// URL opcional de instancia HiFi-API / Qobuz-REST-API personalizada.
   String flacEndpoint = '';
@@ -142,13 +143,14 @@ class GhostSoundSettings extends ChangeNotifier {
       final raw = prefs.getString(_key);
       if (raw == null) return;
       final data = jsonDecode(raw) as Map<String, dynamic>;
-      final migratedV2 = data['hifiMigratedV2'] == true;
-      quality = migratedV2
-          ? GhostAudioQuality.values.firstWhere(
-              (value) => value.name == data['quality'],
-              orElse: () => GhostAudioQuality.hifi,
-            )
-          : GhostAudioQuality.hifi;
+      // 1.6.77: todos pasan a Opus una vez (también quienes habían elegido
+      // HiFi / FLAC). Después, HiFi solo se activa desde el Audio Lab.
+      final opusDefault = data['opusDefaultV3'] == true;
+      final migratedV2 = opusDefault;
+      quality = GhostAudioQuality.values.firstWhere(
+        (value) => value.name == data['quality'],
+        orElse: () => GhostAudioQuality.high,
+      );
       watchMode = data['watchMode'] == 'video'
           ? GhostWatchMode.video
           : GhostWatchMode.music;
@@ -160,7 +162,13 @@ class GhostSoundSettings extends ChangeNotifier {
       if (gains != null && gains.length == 10) eqGains = gains;
       karaoke = data['karaoke'] == true;
       hifiEnhance = data['hifiEnhance'] as bool? ?? true;
-      hifiMultiSource = data['hifiMultiSource'] as bool? ?? true;
+      hifiMultiSource = data['hifiMultiSource'] as bool? ?? false;
+      if (!opusDefault) {
+        hifiMultiSource = false;
+        if (quality == GhostAudioQuality.hifi) {
+          quality = GhostAudioQuality.high;
+        }
+      }
       flacEndpoint = data['flacEndpoint'] as String? ?? '';
       outputDevice = data['outputDevice'] as String? ?? 'auto';
       outputDeviceName = data['outputDeviceName'] as String? ?? '';
@@ -189,6 +197,7 @@ class GhostSoundSettings extends ChangeNotifier {
         jsonEncode({
           'quality': quality.name,
           'hifiMigratedV2': true,
+          'opusDefaultV3': true,
           'watchMode': watchMode.name,
           'eqEnabled': eqEnabled,
           'eqPreset': eqPreset,

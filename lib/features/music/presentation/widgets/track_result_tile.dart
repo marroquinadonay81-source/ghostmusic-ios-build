@@ -4,10 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/platform/app_platform.dart';
-import '../../../personalize/ghost_home_hero.dart';
 import '../../../sound/ghost_dislikes.dart';
 import '../../../sound/ghost_qr.dart';
-import '../../../sound/ghost_sound_widgets.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_ui.dart';
 import '../../../../core/widgets/app_shared_widgets.dart';
@@ -212,8 +210,6 @@ class _TrackResultTileState extends ConsumerState<TrackResultTile> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-                          const SizedBox(height: 4),
-                          GhostTrackQualityBadge(track: track),
                           if (downloadState != null) ...[
                             const SizedBox(height: 5),
                             GradientProgressBar(
@@ -563,11 +559,9 @@ class _Thumbnail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GhostQualityOverlay(
-      compact: true,
-      quality: ghostStreamQuality(),
-      child: _artwork(),
-    );
+    // En la búsqueda ya no se muestra la calidad (solo en el reproductor y
+    // en Biblioteca).
+    return _artwork();
   }
 
   Widget _artwork() {

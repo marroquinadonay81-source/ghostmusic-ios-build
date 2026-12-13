@@ -3239,7 +3239,12 @@ class _AppleMusicTimelineState extends ConsumerState<_AppleMusicTimeline> {
             ),
             // "Mezclando" mientras la canción se mezcla con la siguiente.
             Expanded(
-              child: Center(child: GhostMixingLabel(style: labelStyle)),
+              child: Center(
+                child: GhostMixingLabel(
+                  style: labelStyle,
+                  idle: _PlayerQualityText(style: labelStyle),
+                ),
+              ),
             ),
             SizedBox(
               width: sideWidth,
@@ -7329,7 +7334,12 @@ class _Timeline extends ConsumerWidget {
                   ),
                   // "Mezclando" mientras se mezcla con la siguiente.
                   Expanded(
-                    child: Center(child: GhostMixingLabel(style: labelStyle)),
+                    child: Center(
+                child: GhostMixingLabel(
+                  style: labelStyle,
+                  idle: _PlayerQualityText(style: labelStyle),
+                ),
+              ),
                   ),
                   SizedBox(
                     width: sideWidth,
@@ -7452,7 +7462,8 @@ class _ArtworkAudioQualityOverlay extends StatelessWidget {
   Widget build(BuildContext context) => child;
 }
 
-/// Nombre de la canción con la etiqueta de calidad al lado.
+/// Nombre de la canción. La calidad ya no va a la par: ahora se ve debajo de
+/// la barra ([_PlayerQualityText]), donde sale "Mezclando".
 class _TitleWithQuality extends StatelessWidget {
   const _TitleWithQuality({required this.child});
 
@@ -7460,20 +7471,25 @@ class _TitleWithQuality extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Flexible(child: child),
-        const SizedBox(width: 8),
-        const _PlayerQualityTag(),
-      ],
-    );
+    return Row(children: [Flexible(child: child)]);
   }
 }
 
-/// Etiqueta pequeña con la calidad (OPUS, HI-RES, FLAC...) a la par del
-/// nombre de la canción. Al tocarla se abre la información del audio.
-class _PlayerQualityTag extends ConsumerWidget {
-  const _PlayerQualityTag();
+/// Debajo de la barra, entre los tiempos: "HIFI/FLAC LOSSLESS" u "OPUS".
+/// Mientras se mezcla con la siguiente, ahí dice "Mezclando".
+class _PlayerQualityText extends ConsumerWidget {
+  const _PlayerQualityText({this.style});
+
+  final TextStyle? style;
+
+  static bool _isLossless(String label) {
+    final upper = label.toUpperCase();
+    return upper.startsWith('FLAC') ||
+        upper.startsWith('ALAC') ||
+        upper.startsWith('PCM') ||
+        upper.startsWith('WAV') ||
+        upper.startsWith('AIFF');
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -7482,59 +7498,52 @@ class _PlayerQualityTag extends ConsumerWidget {
         (settings) => settings.value?.showAudioQuality ?? true,
       ),
     );
-    String? label;
-    String? trackId;
-    String? title;
-    String? artist;
-    String? localSource;
-    if (enabled && TickerMode.valuesOf(context).enabled) {
-      final strings = ref.watch(appStringsProvider);
-      final controller = ref.watch(playerControllerProvider.notifier);
-      // Position updates must not rebuild the cover when its format is unchanged.
-      final audio = ref.watch(
-        playerControllerProvider.select(
-          (player) => (
-            label: _audioQualityForSnapshot(player.value, controller, strings),
-            localSource: _localAudioQualitySource(player.value, controller),
-            trackId: player.value?.trackId,
-            title: player.value?.title,
-            artist: player.value?.artist,
-          ),
+    if (!enabled || !TickerMode.valuesOf(context).enabled) {
+      return const SizedBox.shrink();
+    }
+    final strings = ref.watch(appStringsProvider);
+    final controller = ref.watch(playerControllerProvider.notifier);
+    final audio = ref.watch(
+      playerControllerProvider.select(
+        (player) => (
+          label: _audioQualityForSnapshot(player.value, controller, strings),
+          localSource: _localAudioQualitySource(player.value, controller),
         ),
-      );
-      label = audio.label;
-      trackId = audio.trackId;
-      title = audio.title;
-      artist = audio.artist;
-      localSource = audio.localSource;
-      if (localSource != null) {
-        final quality = ref
-            .watch(localPlaybackAudioQualityProvider(localSource))
-            .value;
-        if (quality != null) {
-          label = playbackAudioQualityLabel(
-            codec: quality.codec,
-            mimeType: quality.mimeType,
-            sampleRate: quality.sampleRate,
-            bitrate: quality.bitrate,
-            channels: quality.channels,
-            localSource: localSource,
-            stereoLabel: strings.audioQualityStereo,
-            monoLabel: strings.audioQualityMono,
-            channelCountLabel: strings.audioQualityChannels,
-          );
-        }
+      ),
+    );
+    var label = audio.label;
+    final localSource = audio.localSource;
+    if (localSource != null) {
+      final quality = ref
+          .watch(localPlaybackAudioQualityProvider(localSource))
+          .value;
+      if (quality != null) {
+        label = playbackAudioQualityLabel(
+          codec: quality.codec,
+          mimeType: quality.mimeType,
+          sampleRate: quality.sampleRate,
+          bitrate: quality.bitrate,
+          channels: quality.channels,
+          localSource: localSource,
+        );
       }
     }
-    if (label == null) return const SizedBox.shrink();
-    return GhostQualityCard(
-      key: const ValueKey('player-audio-quality'),
-      label: label,
-      trackId: trackId,
-      title: title,
-      artist: artist,
-      localSource: localSource,
-      tagOnly: true,
+    if (label == null || label.trim().isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final lossless = _isLossless(label);
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Text(
+        lossless ? 'HIFI/FLAC LOSSLESS' : 'OPUS',
+        key: const ValueKey('player-quality-text'),
+        maxLines: 1,
+        style: (style ?? const TextStyle()).copyWith(
+          fontSize: (style?.fontSize ?? 12) * 0.85,
+          letterSpacing: 0.8,
+          color: lossless ? const Color(0xFFFFC94D) : null,
+        ),
+      ),
     );
   }
 }
