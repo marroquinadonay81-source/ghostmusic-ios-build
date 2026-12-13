@@ -209,7 +209,8 @@ public class GhostLockArtworkPlugin: NSObject, FlutterPlugin {
       func f(_ key: String) -> Float { (args[key] as? NSNumber)?.floatValue ?? 0 }
       GhostEq.setDjMix(
         active: (args["active"] as? Bool) ?? false,
-        outLow: f("outLow"), outHigh: f("outHigh"), inLow: f("inLow"), inHigh: f("inHigh")
+        outLow: f("outLow"), outHigh: f("outHigh"), inLow: f("inLow"), inHigh: f("inHigh"),
+        inStart: Double(f("inStart"))
       )
       result(nil)
     case "setDjAnalyze":
@@ -1057,6 +1058,9 @@ enum GhostEq {
   static var djOutHigh: Float = 0
   static var djInLow: Float = 0
   static var djInHigh: Float = 0
+  /// Segundo donde entra la canción nueva (Automix salta la intro). Sirve
+  /// para reconocerla aunque ya no vaya en sus primeros 20 segundos.
+  static var djInStart: Double = 0
   static var version = 0
   private static var swizzled = false
 
@@ -1087,11 +1091,12 @@ enum GhostEq {
     version &+= 1
   }
 
-  static func setDjMix(active: Bool, outLow: Float, outHigh: Float, inLow: Float, inHigh: Float) {
+  static func setDjMix(active: Bool, outLow: Float, outHigh: Float, inLow: Float, inHigh: Float, inStart: Double = 0) {
     djOutLow = max(-30, min(6, outLow))
     djOutHigh = max(-30, min(6, outHigh))
     djInLow = max(-30, min(6, inLow))
     djInHigh = max(-30, min(6, inHigh))
+    djInStart = inStart.isFinite ? max(0, inStart) : 0
     djActive = active
     version &+= 1
   }
@@ -1247,6 +1252,7 @@ final class GhostTapContext {
   // Modo DJ: estante de bajos (250 Hz) y de agudos (4 kHz) por canción.
   private var djOn = false
   private var djTargets: (Float, Float, Float, Float) = (0, 0, 0, 0)
+  private var djIncomingStart: Double = 0
   private var djLow: Float = 0
   private var djHigh: Float = 0
   private var djShelving = false
@@ -1383,6 +1389,7 @@ final class GhostTapContext {
     analyzeOn = GhostEq.djAnalyze
     djOn = GhostEq.djActive
     djTargets = (GhostEq.djOutLow, GhostEq.djOutHigh, GhostEq.djInLow, GhostEq.djInHigh)
+    djIncomingStart = GhostEq.djInStart
     beatOn = GhostBeatHaptics.shared.enabled
     beatThreshold = 1.3 + (1 - GhostBeatHaptics.shared.sensitivity) * 0.7
     orbitOn = GhostEq.orbit
@@ -1651,7 +1658,11 @@ final class GhostTapContext {
     var low: Float = 0
     var high: Float = 0
     if djOn && startTime.isFinite {
-      let incoming = startTime < 20
+      // La que entra: sus primeros 20 s, o cerca del punto donde Automix la
+      // hizo entrar. Antes, al saltar la intro, se tomaba como la que sale:
+      // sonaba apagada y al final de la mezcla el volumen subía de golpe.
+      let fromEntry = startTime - djIncomingStart
+      let incoming = startTime < 20 || (djIncomingStart > 0 && fromEntry > -3 && fromEntry < 45)
       low = incoming ? djTargets.2 : djTargets.0
       high = incoming ? djTargets.3 : djTargets.1
     }

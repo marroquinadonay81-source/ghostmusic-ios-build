@@ -189,6 +189,10 @@ class GhostDjMode extends ChangeNotifier {
   String? _rampStyle;
   bool _incomingSought = false;
 
+  /// Segundo donde entra la canción nueva en esta mezcla (0 = desde el
+  /// inicio). El iPhone lo usa para saber cuál es la que entra.
+  double incomingStart = 0;
+
   /// Largo del cambio pedido por Mix It (se aplica al empezar en la Salida).
   Duration? _cueLength;
 
@@ -432,6 +436,7 @@ class GhostDjMode extends ChangeNotifier {
       final point = GhostMixIt.instance.current;
       _rampStyle = point?.style ?? style;
       _incomingSought = false;
+      incomingStart = 0;
     }
     if (!_incomingSought && value < 0.3) {
       _incomingSought = true;
@@ -482,6 +487,7 @@ class GhostDjMode extends ChangeNotifier {
               'outHigh': t.outHigh,
               'inLow': t.inLow,
               'inHigh': t.inHigh,
+              'inStart': active ? incomingStart : 0,
             })
             .catchError((Object _) {}),
       );

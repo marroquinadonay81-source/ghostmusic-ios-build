@@ -228,6 +228,8 @@ class GhostMixIt extends ChangeNotifier {
       final p = byDuration(dur.inMilliseconds / 1000);
       final target = p?.mixIn ?? auto;
       if (target == null) continue;
+      // El iPhone reconoce a la que entra por este punto (ver Modo DJ).
+      GhostDjMode.instance.incomingStart = target;
       if (target > pos.inMilliseconds / 1000 + 0.5) {
         await player.seek(Duration(milliseconds: (target * 1000).round()));
       }

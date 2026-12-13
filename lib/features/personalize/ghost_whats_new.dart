@@ -81,6 +81,9 @@ const List<GhostRelease> ghostReleases = <GhostRelease>[
           'tenías descargadas.',
       'Modo DJ: al terminar la mezcla, la canción que entra ya no se pausa '
           'un momento.',
+      'Modo DJ en iPhone: la canción que entra ya no suena bajita y apagada '
+          'durante la mezcla para luego subir de golpe; ahora llega a su '
+          'volumen normal de forma pareja.',
       'Modo DJ: ahora también mezcla entre canciones FLAC / Hi-Res y Opus, '
           'descargadas o de internet.',
     ],
