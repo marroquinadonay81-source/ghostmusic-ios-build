@@ -1465,11 +1465,11 @@ class JustAudioPlayerService
               !identical(_crossfadePlayer, incoming)) {
             return;
           }
-          // Como Apple Music: en cuanto la nueva se oye más que la que se va,
-          // la pantalla y la letra pasan a la nueva.
+          // Como Apple Music: cuando la que se va ya casi no se oye (la nueva
+          // suena el triple), la pantalla y la letra pasan a la nueva.
           if (!earlyPromotionStarted &&
               gains.incoming > 0 &&
-              gains.incoming >= gains.outgoing &&
+              gains.outgoing * 3 <= gains.incoming &&
               !_crossfadePaused &&
               !_crossfadePromotionInProgress) {
             earlyPromotionStarted = true;

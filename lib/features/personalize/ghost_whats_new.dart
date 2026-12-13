@@ -34,6 +34,24 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.80',
+    date: '13 dic 2026',
+    intro: 'Arreglé la letra después de una mezcla 🎤',
+    improvements: <String>[
+      'La pantalla ya no se cambia a la canción nueva tan temprano: se '
+          'cambia cuando la que se va ya casi no se oye, igual que en Apple '
+          'Music.',
+      'Automix ahora calcula dónde meter la siguiente según lo que dura la '
+          'mezcla: la canción que se va termina de apagarse justo antes de '
+          'que empiece a cantar la nueva, así no se enciman las voces.',
+    ],
+    fixes: <String>[
+      'En el iPhone, cuando una canción descargada (sobre todo en FLAC) '
+          'entraba a media canción en una mezcla, el reloj y la letra iban '
+          'corridos un par de segundos del audio. Ya cae exacto.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.79',
     date: '13 dic 2026',
     intro: 'El Modo DJ ahora mezcla como Apple Music 🎧',

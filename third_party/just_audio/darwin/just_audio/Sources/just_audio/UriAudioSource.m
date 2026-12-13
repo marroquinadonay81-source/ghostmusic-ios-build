@@ -40,6 +40,14 @@
             assetOptions[AVURLAssetPreferPreciseDurationAndTimingKey] = darwinOptions[@"preferPreciseDurationAndTiming"];
         }
     }
+    // GhostMusic: en archivos descargados (FLAC sobre todo) el iPhone calcula
+    // el tiempo "a ojo" al saltar a un punto (Automix entra a media canción):
+    // el reloj decía un segundo y el audio iba en otro, y la letra quedaba
+    // corrida. Con tiempo preciso el salto cae exacto. Solo archivos locales:
+    // leerlos es rápido.
+    if ([uri hasPrefix:@"file://"] && assetOptions[AVURLAssetPreferPreciseDurationAndTimingKey] == nil) {
+        assetOptions[AVURLAssetPreferPreciseDurationAndTimingKey] = @YES;
+    }
 
     if ([uri hasPrefix:@"file://"]) {
         NSURL *fileURL = [NSURL fileURLWithPath:[[uri stringByRemovingPercentEncoding] substringFromIndex:7]];

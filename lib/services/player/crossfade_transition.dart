@@ -190,6 +190,7 @@ class CrossfadeRamp {
       return _completion.future;
     }
     _started = true;
+    GhostDjMode.rampSeconds = duration.inMilliseconds / 1000;
     _watch.start();
     _schedule();
     unawaited(_tick());

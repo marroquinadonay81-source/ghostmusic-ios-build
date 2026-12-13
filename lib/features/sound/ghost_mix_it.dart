@@ -205,10 +205,26 @@ class GhostMixIt extends ChangeNotifier {
   double? automixEntry;
   String? _automixFor;
 
+  /// Segundo en que empieza a cantar la que sigue (de su letra).
+  double? automixFirstSung;
+
+  /// Punto de entrada según lo que dura la mezcla: la que se va termina de
+  /// apagarse justo antes de que empiece la voz de la nueva (como Apple
+  /// Music: nunca se encima una voz con la otra).
+  double? get _automixTarget {
+    final sung = automixFirstSung;
+    final ramp = GhostDjMode.rampSeconds;
+    if (sung == null || ramp <= 0) return automixEntry;
+    final fadeShare = Platform.isIOS ? 0.65 : 0.85;
+    final entry = sung - ramp * fadeShare - 0.5;
+    if (entry < 6 || entry > 50) return null;
+    return entry;
+  }
+
   /// Al empezar un cambio: lleva la canción que entra a su punto de entrada.
   /// Devuelve true si ya lo hizo (o no hay nada que hacer).
   Future<bool> seekIncoming() async {
-    final auto = GhostDjMode.instance.automixActive ? automixEntry : null;
+    final auto = GhostDjMode.instance.automixActive ? _automixTarget : null;
     if (auto == null && _points.values.every((p) => p.mixIn == null)) {
       return true;
     }
@@ -291,6 +307,7 @@ void _prepareAutomix(Ref ref, GhostMixIt mix, PlayerSnapshot? snapshot) {
   final index = queue.currentIndex + 1;
   if (queue.currentIndex < 0 || index >= queue.entries.length) {
     mix.automixEntry = null;
+    mix.automixFirstSung = null;
     mix._automixFor = null;
     return;
   }
@@ -299,6 +316,7 @@ void _prepareAutomix(Ref ref, GhostMixIt mix, PlayerSnapshot? snapshot) {
   if (mix._automixFor == key) return;
   mix._automixFor = key;
   mix.automixEntry = null;
+  mix.automixFirstSung = null;
   if (next.title.trim().isEmpty) return;
   final lookup = LyricsLookup(
     title: next.title.trim(),
@@ -320,6 +338,7 @@ void _prepareAutomix(Ref ref, GhostMixIt mix, PlayerSnapshot? snapshot) {
         break;
       }
       if (firstSung == null) return;
+      mix.automixFirstSung = firstSung.inMilliseconds / 1000;
       // Entra unos segundos antes de la voz, para que el cambio termine
       // justo cuando empieza a cantar. Intros cortas no se saltan.
       final entry = firstSung.inMilliseconds / 1000 - 8;

@@ -137,6 +137,9 @@ class GhostDjMode extends ChangeNotifier {
   /// Progreso de la mezcla que suena (0–1), o null si no se está mezclando.
   /// Lo usan los reproductores para mostrar "Mezclando".
   static final ValueNotifier<double?> mixing = ValueNotifier<double?>(null);
+
+  /// Largo (segundos) de la mezcla que está sonando.
+  static double rampSeconds = 0;
   Timer? _mixingClear;
 
   /// "Mezclando" se queda unos segundos después del cambio, como en Apple
