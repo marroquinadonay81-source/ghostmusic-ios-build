@@ -182,6 +182,9 @@ class CrossfadeRamp {
 
   bool get isRunning => _started && !_cancelled && !_completion.isCompleted;
 
+  /// Ya terminó o se canceló.
+  bool get isFinished => _cancelled || _completion.isCompleted;
+
   Future<bool> start() {
     if (_started) {
       return _completion.future;

@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../../features/sound/ghost_audio_lab.dart';
+import '../../features/sound/ghost_beat_match.dart';
 
 import '../../core/errors/app_exception.dart' as app_errors;
 import '../../core/utils/image_source.dart';
@@ -126,14 +127,21 @@ class JustAudioPlayerService
     // La velocidad normal es la que eligió el usuario (1x casi siempre),
     // nunca la de un reproductor que quedó estirado por una mezcla.
     final base = ghostSpeed;
+    // La que se va: la principal mientras se mezcla, o la cola si la nueva ya
+    // pasó a ser la principal.
+    final leaving = _crossfadeRamp != null && standby != null
+        ? _player
+        : _tailPlayer;
     try {
-      if (_crossfadeRamp != null &&
-          standby != null &&
-          djOutgoingTempo != 1.0) {
-        // Mezclando: la que se va (_player) sigue el ritmo de la que entra.
+      if (leaving != null && djOutgoingTempo != 1.0) {
+        // Mezclando: la que se va sigue el ritmo de la que entra.
         final target = base * djOutgoingTempo;
-        if ((_player.speed - target).abs() > 0.001) {
-          unawaited(_player.setSpeed(target).catchError((Object _) {}));
+        for (final deck in <AudioPlayer?>[_player, standby]) {
+          if (deck == null) continue;
+          final want = identical(deck, leaving) ? target : base;
+          if ((deck.speed - want).abs() > 0.001) {
+            unawaited(deck.setSpeed(want).catchError((Object _) {}));
+          }
         }
       } else {
         // Sin ajuste (o la mezcla terminó): las dos a su velocidad normal.
@@ -153,9 +161,8 @@ class JustAudioPlayerService
     for (final deck in <AudioPlayer?>[_player, _crossfadePlayer]) {
       if (deck == null) continue;
       // Mezclando con beat-matching: la que se va lleva su ajuste de ritmo.
-      final deckTarget = identical(deck, _player) && _crossfadeRamp != null
-          ? target * djOutgoingTempo
-          : target;
+      final leaving = _crossfadeRamp != null ? _player : _tailPlayer;
+      final deckTarget = identical(deck, leaving) ? target * djOutgoingTempo : target;
       try {
         if ((deck.speed - deckTarget).abs() > 0.001) {
           unawaited(deck.setSpeed(deckTarget).catchError((Object _) {}));
@@ -593,6 +600,29 @@ class JustAudioPlayerService
   bool _disableCrossfadeAfterHandoff = false;
   bool _crossfadePaused = false;
 
+  /// Mezcla tipo Apple Music: cuando la que entra ya se oye más que la que se
+  /// va, pasa a ser la principal (pantalla, letra y controles cambian a la
+  /// nueva) y la que se va termina de apagarse por detrás ("cola").
+  CrossfadeRamp? _tailRamp;
+  AudioPlayer? _tailPlayer;
+
+  /// Corta la cola de la mezcla al instante (pausa, salto, otra canción...).
+  void _killCrossfadeTail() {
+    final ramp = _tailRamp;
+    final player = _tailPlayer;
+    _tailRamp = null;
+    _tailPlayer = null;
+    ramp?.cancel();
+    if (player != null) {
+      unawaited(player.setVolume(0).catchError((Object _) {}));
+      unawaited(player.pause().catchError((Object _) {}));
+      // La nueva quedó a medio subir: a su volumen normal.
+      unawaited(_player.setVolume(_masterVolume).catchError((Object _) {}));
+      djOutgoingTempo = 1.0;
+      _ghostApplyDjTempo();
+    }
+  }
+
   /// Cuándo terminó la última mezcla (la que entra pasó a ser la principal).
   /// La siguiente mezcla se prepara unos segundos después: cargarla justo en
   /// el cambio hacía que la canción que entra se pausara un momento y siguiera
@@ -980,6 +1010,11 @@ class JustAudioPlayerService
     if (_crossfadeRamp != null) {
       return;
     }
+    // No cargar la siguiente en el reproductor que todavía se está apagando.
+    for (var i = 0; i < 60 && _tailPlayer != null; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      if (_disposed || !_crossfadeEnabled) return;
+    }
     final sincePromotion = DateTime.now().difference(_lastCrossfadePromotionAt);
     if (sincePromotion >= Duration.zero &&
         sincePromotion < _crossfadeSettleAfterPromotion) {
@@ -1217,6 +1252,7 @@ class JustAudioPlayerService
     required bool restorePrimaryVolume,
     bool preserveStandby = false,
   }) async {
+    _killCrossfadeTail();
     _crossfadeRamp?.cancel();
     _crossfadeRamp = null;
     _crossfadeStartGeneration = null;
@@ -1404,14 +1440,48 @@ class JustAudioPlayerService
         return;
       }
       late final CrossfadeRamp ramp;
+      var earlyPromotionStarted = false;
       ramp = CrossfadeRamp(
         duration: currentRampDuration,
         applyGains: (gains) async {
+          // Después del cambio, la que se va sigue apagándose como "cola".
+          final inTail =
+              identical(_tailRamp, ramp) &&
+              identical(_tailPlayer, outgoing) &&
+              identical(_player, incoming);
+          if (inTail) {
+            final master = _masterVolume;
+            await _writeCrossfadeVolumes(
+              outgoing: outgoing,
+              incoming: incoming,
+              outgoingVolume: gains.outgoing * master,
+              incomingVolume: gains.incoming * master,
+            );
+            return;
+          }
           if (!_isCrossfadeCurrent(generation) ||
               !identical(_crossfadeRamp, ramp) ||
               !identical(_player, outgoing) ||
               !identical(_crossfadePlayer, incoming)) {
             return;
+          }
+          // Como Apple Music: en cuanto la nueva se oye más que la que se va,
+          // la pantalla y la letra pasan a la nueva.
+          if (!earlyPromotionStarted &&
+              gains.incoming > 0 &&
+              gains.incoming >= gains.outgoing &&
+              !_crossfadePaused &&
+              !_crossfadePromotionInProgress) {
+            earlyPromotionStarted = true;
+            unawaited(
+              _promoteCrossfadePlayer(
+                generation: generation,
+                outgoing: outgoing,
+                incoming: incoming,
+                source: source,
+                tailRamp: ramp,
+              ).catchError((Object _) {}),
+            );
           }
           _crossfadePrimaryGain = gains.outgoing;
           _crossfadeIncomingGain = gains.incoming;
@@ -1445,6 +1515,23 @@ class JustAudioPlayerService
         await incoming.pause();
       }
       final completed = await completion;
+      // La mezcla ya había pasado a la nueva: terminar la cola.
+      if (identical(_tailRamp, ramp)) {
+        final tail = _tailPlayer;
+        _tailRamp = null;
+        _tailPlayer = null;
+        if (tail != null) {
+          await tail.setVolume(0).catchError((Object _) {});
+          if (identical(tail, _crossfadePlayer)) {
+            _scheduleCrossfadeRetirement(tail);
+          } else {
+            await tail.pause().catchError((Object _) {});
+          }
+        }
+        djOutgoingTempo = 1.0;
+        _ghostApplyDjTempo();
+        return;
+      }
       if (!completed ||
           !_isCrossfadeCurrent(generation) ||
           !identical(_crossfadeRamp, ramp) ||
@@ -1639,6 +1726,9 @@ class JustAudioPlayerService
     required AudioPlayer outgoing,
     required AudioPlayer incoming,
     required CrossfadePlaybackSource source,
+    // Si viene, la nueva pasa a ser la principal a media mezcla y la que se
+    // va sigue apagándose con esta rampa.
+    CrossfadeRamp? tailRamp,
   }) async {
     if (_crossfadePromotionInProgress ||
         !_isCrossfadeCurrent(generation) ||
@@ -1661,14 +1751,16 @@ class JustAudioPlayerService
         // The prepared deck is already rendering the next source and owns its
         // exact decoder clock. Reassert terminal gains, then commit a pure role
         // swap: no seek, reload, or same-track settle is allowed at this seam.
-        _crossfadePrimaryGain = 0;
-        _crossfadeIncomingGain = 1;
-        await _writeCrossfadeVolumes(
-          outgoing: outgoing,
-          incoming: incoming,
-          outgoingVolume: 0,
-          incomingVolume: _masterVolume,
-        );
+        if (tailRamp == null) {
+          _crossfadePrimaryGain = 0;
+          _crossfadeIncomingGain = 1;
+          await _writeCrossfadeVolumes(
+            outgoing: outgoing,
+            incoming: incoming,
+            outgoingVolume: 0,
+            incomingVolume: _masterVolume,
+          );
+        }
         if (!_isCrossfadeCurrent(generation) ||
             !identical(outgoing, _player) ||
             !identical(incoming, _crossfadePlayer)) {
@@ -1707,15 +1799,25 @@ class JustAudioPlayerService
         _snapshot = nextSnapshot;
         _attachPrimaryPlayer(incoming);
         _lastCrossfadePromotionAt = DateTime.now();
-        // La que entra queda sola: nada de velocidad estirada del DJ.
-        djOutgoingTempo = 1.0;
-        _ghostApplyDjTempo();
+        if (tailRamp != null && !tailRamp.isFinished) {
+          // La que se va sigue sonando bajito hasta terminar la rampa.
+          _tailRamp = tailRamp;
+          _tailPlayer = outgoing;
+          GhostBeatMatch.instance.freeze();
+          _ghostApplyDjTempo();
+        } else {
+          // La que entra queda sola: nada de velocidad estirada del DJ.
+          djOutgoingTempo = 1.0;
+          _ghostApplyDjTempo();
+        }
         _emit(nextSnapshot);
         if (_disableCrossfadeAfterHandoff) {
           _disableCrossfadeAfterHandoff = false;
           _crossfadeEnabled = false;
         }
-        _scheduleCrossfadeRetirement(outgoing);
+        if (tailRamp == null || tailRamp.isFinished) {
+          _scheduleCrossfadeRetirement(outgoing);
+        }
       }, label: 'crossfadePromotion');
     } finally {
       if (!promotionCompletion.isCompleted) {
@@ -2598,6 +2700,7 @@ class JustAudioPlayerService
     _playbackExplicitlySuppressed = true;
     _crossfadePaused = true;
     _crossfadeRamp?.pause();
+    _killCrossfadeTail();
     final incoming = _crossfadePlayer;
     await Future.wait<void>([
       _player.pause(),

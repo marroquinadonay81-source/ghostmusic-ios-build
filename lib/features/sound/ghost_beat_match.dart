@@ -61,6 +61,19 @@ class GhostBeatMatch {
   DateTime? _nudgeUntil;
   double _nudgeDelta = 0;
 
+  /// La nueva ya pasó a ser la principal (a media mezcla): se deja el ritmo
+  /// como quedó y ya no se mide nada (los reproductores cambiaron de papel).
+  bool _frozen = false;
+
+  void freeze() {
+    if (!_active) return;
+    _frozen = true;
+    _nudgeUntil = null;
+    // Sin el empujón: solo el ritmo igualado.
+    final ratio = _ratio;
+    if (ratio != null) _apply(ratio);
+  }
+
   static String keyFor(String title, String artist) =>
       '${title.trim().toLowerCase()}|${artist.trim().toLowerCase()}';
 
@@ -108,7 +121,7 @@ class GhostBeatMatch {
 
   /// Reporte de la canción que se va, durante la mezcla.
   void onOutgoingBeat(double? beatAgo) {
-    if (!_active || beatAgo == null || beatAgo < 0) return;
+    if (!_active || _frozen || beatAgo == null || beatAgo < 0) return;
     // Solo cuenta lo medido con el ritmo ya igualado y sin empujón.
     final reached = _tempoReachedAt;
     if (reached == null ||
@@ -125,7 +138,7 @@ class GhostBeatMatch {
     required double confidence,
     double? beatAgo,
   }) {
-    if (!_active) return;
+    if (!_active || _frozen) return;
     if (confidence > 0.12 && bpm >= 60 && bpm <= 200) {
       _inVotes.add(bpm);
       if (_inVotes.length > 5) _inVotes.removeAt(0);
@@ -165,6 +178,7 @@ class GhostBeatMatch {
 
   /// Un paso de la mezcla ([value] 0–1) con el BPM de la que se va.
   void tick(double value, double? outBpm) {
+    if (_frozen) return;
     if (!_active) start();
     final inBpm = _inBpm;
     if (outBpm == null || inBpm == null || outBpm <= 0) return;
@@ -247,6 +261,7 @@ class GhostBeatMatch {
 
   void _reset() {
     _active = false;
+    _frozen = false;
     _inBpm = null;
     _inVotes.clear();
     _inBeat = null;

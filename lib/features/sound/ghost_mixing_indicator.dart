@@ -361,9 +361,9 @@ class _GhostMixingBarGlowState extends State<GhostMixingBarGlow>
                         begin: Alignment(-1 + 4 * t - 1.2, 0),
                         end: Alignment(-1 + 4 * t + 0.2, 0),
                         colors: [
-                          color.withValues(alpha: 0.45),
-                          color.withValues(alpha: 1),
-                          color.withValues(alpha: 0.45),
+                          color.withValues(alpha: 0.8),
+                          Colors.white,
+                          color.withValues(alpha: 0.8),
                         ],
                         stops: const [0, 0.5, 1],
                         tileMode: TileMode.clamp,

@@ -95,16 +95,19 @@ GhostDjTrims ghostDjTrimsFor(String style, double progress) {
     case 'automix':
       // La que entra llega sin bajos y con poco brillo; a la mitad se pasan
       // el bajo (como en un club) y la que se va pierde los agudos al final.
-      final swap = _smooth((p - 0.42) / 0.16);
+      // El cambio de bajos va junto con el cruce de volumen (a un tercio
+      // de la mezcla) y es más largo: antes era a la mitad, cuando la nueva
+      // ya sonaba fuerte, y al volverle el bajo se oía un salto de volumen.
+      final swap = _smooth((p - 0.18) / 0.27);
       return GhostDjTrims(
         outLow: -15 * swap,
-        outHigh: -10 * _smooth((p - 0.55) / 0.45),
-        inLow: -15 * (1 - swap),
-        inHigh: -5 * (1 - _smooth(p / 0.5)),
+        outHigh: -10 * _smooth((p - 0.3) / 0.35),
+        inLow: -12 * (1 - swap),
+        inHigh: -5 * (1 - _smooth(p / 0.35)),
       );
     case 'bass':
-      final k = _smooth((p - 0.44) / 0.12);
-      return GhostDjTrims(outLow: -14 * k, inLow: -14 * (1 - k));
+      final k = _smooth((p - 0.22) / 0.2);
+      return GhostDjTrims(outLow: -14 * k, inLow: -12 * (1 - k));
     case 'sweep':
       return GhostDjTrims(
         outLow: -14 * _smooth(p / 0.85),
