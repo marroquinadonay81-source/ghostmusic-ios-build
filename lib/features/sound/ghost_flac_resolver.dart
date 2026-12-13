@@ -1123,19 +1123,78 @@ class GhostFlacResolver extends ChangeNotifier {
       unawaited(store.migrateLegacyEndpoint(customEndpoint));
     }
 
-    // Se prueban las fuentes activas en el orden que eligió el usuario.
-    for (final source in store.enabledInOrder) {
-      if (shouldContinue != null && !shouldContinue()) return null;
-      final stream = await _trySource(
-        source,
-        title: title,
-        artist: artist,
-        durationSeconds: durationSeconds,
-        shouldContinue: shouldContinue,
-      );
-      if (stream != null) return stream;
+    // Todas las fuentes activas se prueban A LA VEZ (antes era una tras
+    // otra y, si las primeras estaban caídas, había que esperar a cada una).
+    // Gana la primera de la lista que tenga la canción. Si una fuente de
+    // arriba sigue pensando después de 2.5 s y otra FLAC de más abajo ya la
+    // encontró, se usa esa. JioSaavn (320 kbps) solo gana si ninguna FLAC
+    // la tiene.
+    final sources = store.enabledInOrder;
+    if (sources.isEmpty) return null;
+    if (shouldContinue != null && !shouldContinue()) return null;
+    final n = sources.length;
+    final results = List<GhostHiFiResolvedStream?>.filled(n, null);
+    final done = List<bool>.filled(n, false);
+    final completer = Completer<GhostHiFiResolvedStream?>();
+    final watch = Stopwatch()..start();
+    const patience = Duration(milliseconds: 2500);
+
+    void decide() {
+      if (completer.isCompleted) return;
+      if (shouldContinue != null && !shouldContinue()) {
+        completer.complete(null);
+        return;
+      }
+      for (var i = 0; i < n; i++) {
+        if (done[i] && results[i] == null) continue;
+        if (done[i]) {
+          completer.complete(results[i]);
+          return;
+        }
+        // La i todavía no contesta: ¿alguna FLAC de más abajo ya la tiene?
+        if (watch.elapsed >= patience) {
+          for (var j = i + 1; j < n; j++) {
+            if (done[j] &&
+                results[j] != null &&
+                sources[j].kind != GhostSourceKind.jiosaavn) {
+              completer.complete(results[j]);
+              return;
+            }
+          }
+        }
+        return; // hay que esperarla
+      }
+      completer.complete(null); // ninguna la tiene
     }
-    return null;
+
+    for (var i = 0; i < n; i++) {
+      final index = i;
+      unawaited(
+        _trySource(
+              sources[index],
+              title: title,
+              artist: artist,
+              durationSeconds: durationSeconds,
+              shouldContinue: shouldContinue,
+            )
+            .then<void>(
+              (stream) {
+                results[index] = stream;
+              },
+              onError: (Object _) {},
+            )
+            .whenComplete(() {
+              done[index] = true;
+              decide();
+            }),
+      );
+    }
+    final patienceTimer = Timer(patience, decide);
+    try {
+      return await completer.future;
+    } finally {
+      patienceTimer.cancel();
+    }
   }
 
   /// Llave de la zona donde cada búsqueda anota sus intentos.

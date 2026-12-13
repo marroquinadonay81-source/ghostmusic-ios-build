@@ -23,6 +23,7 @@ import '../music/domain/entities/lyrics_lookup.dart';
 import '../music/presentation/providers/music_providers.dart';
 import 'ghost_offline.dart' show ghostFindLyricsWithOffline;
 import 'ghost_audio_lab.dart';
+import 'ghost_beat_match.dart';
 import 'ghost_dj.dart';
 import 'ghost_sound.dart' show GhostAudioFx;
 
@@ -150,6 +151,10 @@ class GhostMixIt extends ChangeNotifier {
     }
     _currentId = id;
     _currentAlias = alias;
+    GhostBeatMatch.instance.currentKey = GhostBeatMatch.keyFor(
+      snapshot.title ?? '',
+      snapshot.artist ?? '',
+    );
     currentTitle = snapshot.title;
     currentArtist = snapshot.artist;
     currentDuration = duration;
@@ -247,6 +252,9 @@ final ghostMixItProvider = Provider<GhostMixIt>((ref) {
     playerControllerProvider,
     (previous, next) => scheduleMicrotask(() {
       mix.onTrack(next.value);
+      if (previous?.value?.trackId != next.value?.trackId) {
+        _noteNextForBeatMatch(ref);
+      }
       _prepareAutomix(ref, mix, next.value);
     }),
     fireImmediately: true,
@@ -257,6 +265,23 @@ final ghostMixItProvider = Provider<GhostMixIt>((ref) {
 /// Automix: cuando falta poco para que termine la canción, busca la letra
 /// de la que sigue para saber dónde empieza a cantar y entrar ahí (sin la
 /// intro), como el Automix de Apple Music.
+/// Beat-matching: anota cuál es la canción que sigue (para saber su ritmo
+/// guardado desde que empieza la mezcla).
+void _noteNextForBeatMatch(Ref ref) {
+  if (!GhostDjMode.instance.enabled || !GhostDjMode.instance.beatMatch) return;
+  try {
+    final queue = ref.read(playbackQueueProvider);
+    final index = queue.currentIndex + 1;
+    GhostBeatMatch.instance.nextKey =
+        queue.currentIndex < 0 || index >= queue.entries.length
+        ? null
+        : GhostBeatMatch.keyFor(
+            queue.entries[index].title,
+            queue.entries[index].artist,
+          );
+  } catch (_) {}
+}
+
 void _prepareAutomix(Ref ref, GhostMixIt mix, PlayerSnapshot? snapshot) {
   if (!GhostDjMode.instance.automixActive || snapshot == null) return;
   final duration = snapshot.duration;

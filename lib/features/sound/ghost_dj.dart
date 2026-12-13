@@ -24,6 +24,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'ghost_audio_lab.dart';
+import 'ghost_beat_match.dart';
 import 'ghost_mix_it.dart';
 import 'ghost_sound.dart' show GhostAudioFx, GhostSoundSettings;
 
@@ -157,6 +158,9 @@ class GhostDjMode extends ChangeNotifier {
   /// Si la canción se apaga sola al final, mezclar desde ahí.
   bool outroStart = true;
 
+  /// Beat-matching: igualar el ritmo y juntar los golpes al mezclar.
+  bool beatMatch = true;
+
   /// Ritmo de la canción que suena (null = todavía no se sabe).
   double? bpm;
   double bpmConfidence = 0;
@@ -167,7 +171,8 @@ class GhostDjMode extends ChangeNotifier {
   /// BPM: en PC no se puede medir.
   static bool get canDetectTempo => !kIsWeb && (Platform.isIOS || Platform.isAndroid);
 
-  bool get analysisWanted => enabled && (smartLength || outroStart);
+  bool get analysisWanted =>
+      enabled && (smartLength || outroStart || beatMatch);
 
   double _lastPosition = 0;
   double _trackDuration = 0;
@@ -217,8 +222,10 @@ class GhostDjMode extends ChangeNotifier {
         if (ghostDjStyles.any((x) => x.id == s)) style = s!;
         smartLength = d['smartLength'] as bool? ?? true;
         outroStart = d['outroStart'] as bool? ?? true;
+        beatMatch = d['beatMatch'] as bool? ?? true;
       }
     } catch (_) {}
+    unawaited(GhostBeatMatch.instance.load());
     notifyListeners();
     _syncAnalysis();
   }
@@ -233,6 +240,7 @@ class GhostDjMode extends ChangeNotifier {
           'style': style,
           'smartLength': smartLength,
           'outroStart': outroStart,
+          'beatMatch': beatMatch,
         }),
       );
     } catch (_) {}
@@ -248,6 +256,14 @@ class GhostDjMode extends ChangeNotifier {
 
   void setSmartLength(bool value) {
     smartLength = value;
+    notifyListeners();
+    unawaited(_save());
+    _syncAnalysis();
+  }
+
+  void setBeatMatch(bool value) {
+    beatMatch = value;
+    if (!value) GhostBeatMatch.instance.end();
     notifyListeners();
     unawaited(_save());
     _syncAnalysis();
@@ -310,11 +326,29 @@ class GhostDjMode extends ChangeNotifier {
     required double confidence,
     required double loud,
     required double time,
+    double? beatAgo,
   }) {
     if (!enabled) return;
     final fresh = DateTime.now().difference(_lastAdjustAt) < const Duration(seconds: 2);
     if (fresh) {
-      if ((time - _lastPosition).abs() > 4) return;
+      if ((time - _lastPosition).abs() > 4) {
+        // No es la que suena: es la que entra en la mezcla.
+        if (progress != null && beatMatch) {
+          GhostBeatMatch.instance.onIncomingTempo(
+            bpm: bpm,
+            confidence: confidence,
+            beatAgo: beatAgo,
+          );
+        }
+        return;
+      }
+      if (progress != null) {
+        // Durante la mezcla la que se va cambia de velocidad: su BPM medido
+        // ya no es el real. Solo sirve para saber dónde caen sus golpes.
+        if (beatMatch) GhostBeatMatch.instance.onOutgoingBeat(beatAgo);
+        _checkOutro(loud, time);
+        return;
+      }
     } else {
       // Sin noticias del crossfade: solo cuenta la canción que ya pasó sus
       // primeros segundos (la que entra va en el inicio).
@@ -330,6 +364,7 @@ class GhostDjMode extends ChangeNotifier {
       final changed = this.bpm == null || (this.bpm! - median).abs() > 0.5;
       this.bpm = median;
       bpmConfidence = confidence;
+      if (_bpmVotes.length >= 3) GhostBeatMatch.instance.rememberCurrent(median);
       if (changed) notifyListeners();
     }
     _checkOutro(loud, time);
@@ -437,7 +472,9 @@ class GhostDjMode extends ChangeNotifier {
       _rampStyle = point?.style ?? style;
       _incomingSought = false;
       incomingStart = 0;
+      if (beatMatch) GhostBeatMatch.instance.start();
     }
+    if (beatMatch) GhostBeatMatch.instance.tick(value, bpm);
     if (!_incomingSought && value < 0.3) {
       _incomingSought = true;
       unawaited(
@@ -465,6 +502,7 @@ class GhostDjMode extends ChangeNotifier {
 
   /// La rampa terminó o se canceló: todo vuelve a la normalidad.
   void onRampEnd() {
+    GhostBeatMatch.instance.end();
     _mixingClear?.cancel();
     mixing.value = null;
     _endTimer?.cancel();

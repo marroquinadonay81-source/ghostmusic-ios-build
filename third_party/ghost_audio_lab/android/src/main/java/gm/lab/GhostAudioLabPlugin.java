@@ -119,9 +119,10 @@ public class GhostAudioLabPlugin implements FlutterPlugin, MethodChannel.MethodC
     }
 
     /** Modo DJ: ritmo y volumen de una sesión. */
-    void onTempo(int session, double bpm, double confidence, double loud) {
+    void onTempo(int session, double bpm, double confidence, double loud, double beatAgo) {
         final Map<String, Object> report = new HashMap<>();
         report.put("session", session);
+        report.put("beatAgo", beatAgo);
         report.put("bpm", bpm);
         report.put("confidence", confidence);
         report.put("loud", loud);
@@ -442,6 +443,8 @@ public class GhostAudioLabPlugin implements FlutterPlugin, MethodChannel.MethodC
             lastReport = now;
             double bpm = 0;
             double confidence = 0;
+            // Beat-matching: hace cuánto sonó el último golpe (-1 = no se sabe).
+            double beatAgo = -1;
             int n = fluxCount;
             int minLag = Math.max(2, (int) Math.floor(60 / (180 * blockDur)));
             int maxLag = (int) Math.ceil(60 / (70 * blockDur));
@@ -475,11 +478,25 @@ public class GhostAudioLabPlugin implements FlutterPlugin, MethodChannel.MethodC
                     confidence = best / ac0;
                     while (bpm > 0 && bpm < 85) bpm *= 2;
                     while (bpm > 175) bpm /= 2;
+                    // Fase: el desfase cuya rejilla junta más golpes.
+                    int bestPhase = 0;
+                    double bestScore = -1;
+                    for (int k = 0; k < bestLag; k++) {
+                        double score = 0;
+                        for (int i = n - 1 - k; i >= 0; i -= bestLag) {
+                            score += flux[(start + i) % flux.length];
+                        }
+                        if (score > bestScore) {
+                            bestScore = score;
+                            bestPhase = k;
+                        }
+                    }
+                    beatAgo = bestPhase * blockDur;
                 }
             }
             double average = loudCount > 0 ? loudSum / loudCount : 0;
             double ratio = average > 0 ? loudShort / average : 1;
-            owner.onTempo(session, bpm, confidence, ratio);
+            owner.onTempo(session, bpm, confidence, ratio, beatAgo);
         }
 
         private void releaseVisualizer() {

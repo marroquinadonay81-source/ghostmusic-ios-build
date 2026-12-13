@@ -1063,6 +1063,7 @@ class SettingsController extends AsyncNotifier<SettingsState> {
     ) async {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setStringList(_enabledLyricsProvidersKey, [
+        LyricsProvider.listVersionMarker,
         for (final provider in LyricsProvider.values)
           if (selected.contains(provider)) provider.code,
       ]);

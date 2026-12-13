@@ -1,8 +1,9 @@
 // Fuentes de audio de GhostMusic: de dónde sale el FLAC / HiFi.
 // - Monochrome FLAC (tracks.monochrome.st) viene incluida.
 // - JioSaavn 320 kbps de respaldo.
-// - Podés agregar más servidores por si uno falla; se prueban en orden y,
-//   si ninguno tiene la canción, sale de una vez en Opus.
+// - Podés agregar más servidores por si uno falla; se prueban todos a la
+//   vez (gana el de más arriba que la tenga) y, si ninguno tiene la canción,
+//   sale de una vez en Opus.
 // Código propio de GhostMusic.
 
 import 'dart:async';
@@ -377,9 +378,10 @@ class _GhostAudioSourcesPage extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(14, 4, 14, 32),
             children: [
               Text(
-                'Se prueban de arriba hacia abajo. Si ninguna tiene la canción '
-                'en HiFi, suena de una vez en Opus. Arrastrá ⠿ '
-                'para cambiar el orden.',
+                'Se buscan en todas a la vez y gana la de más arriba que '
+                'tenga la canción, así una caída no te hace esperar. Si '
+                'ninguna la tiene en HiFi, suena de una vez en Opus. Arrastrá '
+                '⠿ para cambiar el orden.',
                 style: TextStyle(
                   color: scheme.onSurface.withValues(alpha: 0.65),
                   height: 1.35,

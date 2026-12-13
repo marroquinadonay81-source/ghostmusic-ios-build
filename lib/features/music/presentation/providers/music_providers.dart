@@ -36,6 +36,7 @@ import '../../../../services/live/tiktok_live_command_service.dart';
 import '../../../../services/phone_export/phone_music_exporter.dart';
 import '../../../../services/lyrics/lyrics_service.dart';
 import '../../../../services/lyrics/better_lyrics_service.dart';
+import '../../../../services/lyrics/ghost_extra_lyrics_services.dart';
 import '../../../../services/lyrics/fallback_lyrics_service.dart';
 import '../../../../services/lyrics/youlyplus_lyrics_service.dart';
 import '../../../../services/lyrics/lyrics_romanization_service.dart';
@@ -508,6 +509,20 @@ final betterLyricsServiceProvider = Provider.autoDispose<LyricsService>((ref) {
   return service;
 });
 
+final netEaseLyricsServiceProvider = Provider.autoDispose<LyricsService>((
+  ref,
+) {
+  final service = NetEaseLyricsService();
+  ref.onDispose(service.dispose);
+  return service;
+});
+
+final geniusLyricsServiceProvider = Provider.autoDispose<LyricsService>((ref) {
+  final service = GeniusLyricsService();
+  ref.onDispose(service.dispose);
+  return service;
+});
+
 final lyricsServiceProvider = Provider<LyricsService>((ref) {
   final mask = ref.watch(_enabledLyricsProvidersMaskProvider) ?? 0;
   final providers = <LyricsService>[];
@@ -519,6 +534,8 @@ final lyricsServiceProvider = Provider<LyricsService>((ref) {
       LyricsProvider.lrclib => ref.watch(lrclibLyricsServiceProvider),
       LyricsProvider.youLyPlus => ref.watch(youLyPlusLyricsServiceProvider),
       LyricsProvider.betterLyrics => ref.watch(betterLyricsServiceProvider),
+      LyricsProvider.netEase => ref.watch(netEaseLyricsServiceProvider),
+      LyricsProvider.genius => ref.watch(geniusLyricsServiceProvider),
     });
   }
   final service = FallbackLyricsService(
@@ -1043,6 +1060,51 @@ final youtubeMusicAuthenticatedHomeProvider = Provider<YouTubeMusicHome?>((
   return gateway == null
       ? null
       : ytm_account.AuthenticatedYouTubeMusicHome(account: gateway);
+});
+
+/// Explorar: lo nuevo y lo que está pegando en tu país (listas de éxitos de
+/// YouTube Music). Cada página se pide por separado: si una falla, las otras
+/// igual salen.
+final ghostExploreProvider = FutureProvider<List<HomeRecommendationSection>>((
+  ref,
+) async {
+  final search = ref.watch(youtubeMusicSearchProvider);
+  if (search is! YouTubeMusicExplore) {
+    return const <HomeRecommendationSection>[];
+  }
+  final explore = search as YouTubeMusicExplore;
+  const pages = <(String, String)>[
+    ('FEmusic_new_releases', 'explore-new'),
+    ('FEmusic_charts', 'explore-charts'),
+    ('FEmusic_explore', 'explore'),
+  ];
+  final results = await Future.wait([
+    for (final (browseId, _) in pages)
+      explore
+          .getBrowseFeed(browseId, maxSections: 6, maxItemsPerSection: 20)
+          .catchError((Object _) => const <InnerTubeHomeSection>[]),
+  ]);
+  final seenTitles = <String>{};
+  final sections = <HomeRecommendationSection>[];
+  for (var i = 0; i < pages.length; i++) {
+    for (final section in results[i]) {
+      final title = section.title.trim();
+      if (title.isEmpty || !seenTitles.add(title.toLowerCase())) continue;
+      final items = section.items
+          .map(_homeRecommendationItemFromInnerTube)
+          .whereType<HomeRecommendationItem>()
+          .toList(growable: false);
+      if (items.isEmpty) continue;
+      sections.add(
+        HomeRecommendationSection.items(
+          title: title,
+          queueSourceId: '${pages[i].$2}:$title',
+          items: items,
+        ),
+      );
+    }
+  }
+  return List<HomeRecommendationSection>.unmodifiable(sections);
 });
 
 /// The preferred `FEmusic_home` feed. A validated account is tried first and

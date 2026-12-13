@@ -72,6 +72,7 @@ import 'search_browse_category_page.dart';
 import 'search_view.dart';
 
 part 'home_bitchord.dart';
+part 'home_explore.dart';
 part 'home_mochy.dart';
 
 double _shellSystemBottomInset(BuildContext context) {
@@ -4559,6 +4560,14 @@ class _HomeView extends ConsumerWidget {
                 onAddRemoteTracksToPlaylist: onAddRemoteTracksToPlaylist,
               ),
             ),
+          // Explorar: lo nuevo, lo que pega y los géneros.
+          if (index == 0)
+            SliverToBoxAdapter(
+              child: _GhostExploreEntry(
+                onOpenPlayer: onOpenPlayer,
+                onAddRemoteTracksToPlaylist: onAddRemoteTracksToPlaylist,
+              ),
+            ),
           // Lanzamientos nuevos de los artistas que más escuchas.
           if (index == 0)
             SliverToBoxAdapter(
@@ -4568,6 +4577,13 @@ class _HomeView extends ConsumerWidget {
               ),
             ),
         ],
+        if (recommendations.isEmpty)
+          SliverToBoxAdapter(
+            child: _GhostExploreEntry(
+              onOpenPlayer: onOpenPlayer,
+              onAddRemoteTracksToPlaylist: onAddRemoteTracksToPlaylist,
+            ),
+          ),
         if (recommendations.isEmpty)
           SliverToBoxAdapter(
             child: _GhostNewReleasesShelf(

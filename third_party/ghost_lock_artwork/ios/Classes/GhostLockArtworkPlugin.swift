@@ -1708,6 +1708,9 @@ final class GhostTapContext {
     blocksSinceReport = 0
     var bpm: Float = 0
     var confidence: Float = 0
+    // Beat-matching: hace cuánto (segundos de la canción) sonó el último
+    // golpe, según la rejilla del ritmo. -1 = no se sabe.
+    var beatAgo: Double = -1
     let n = fluxCount
     let minLag = max(2, Int(floorf(60 / (180 * blockDur))))
     let maxLag = min(61, Int(ceilf(60 / (70 * blockDur))))
@@ -1739,12 +1742,29 @@ final class GhostTapContext {
         confidence = best / ac0
         while bpm > 0 && bpm < 85 { bpm *= 2 }
         while bpm > 175 { bpm /= 2 }
+        // Fase: el desfase (en bloques) cuya rejilla junta más golpes.
+        var bestPhase = 0
+        var bestScore: Float = -1
+        for k in 0..<bestLag {
+          var score: Float = 0
+          var i = n - 1 - k
+          while i >= 0 {
+            score += flux[(start + i) & 511]
+            i -= bestLag
+          }
+          if score > bestScore {
+            bestScore = score
+            bestPhase = k
+          }
+        }
+        beatAgo = Double(bestPhase) * Double(blockDur)
       }
     }
     let average = loudBlocks > 0 ? Float(loudSum / Double(loudBlocks)) : 0
     let ratio = average > 0 ? loudShort / average : 1
     let report: [String: Any] = [
       "bpm": Double(bpm), "confidence": Double(confidence), "loud": Double(ratio), "time": time,
+      "beatAgo": beatAgo,
     ]
     DispatchQueue.main.async {
       GhostBeatHaptics.shared.channel?.invokeMethod("tempo", arguments: report)

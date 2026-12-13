@@ -20,6 +20,11 @@ import 'ghost_song_tuning.dart';
 import 'ghost_usb_dac.dart';
 import 'ghost_sound.dart';
 
+/// Teléfono (iPhone o Android): ahí hay Wi-Fi y datos móviles.
+bool get _isPhone =>
+    defaultTargetPlatform == TargetPlatform.iOS ||
+    defaultTargetPlatform == TargetPlatform.android;
+
 const _bg = Color(0xFF07070A);
 const _card = Color(0xFF16161D);
 const _line = Color(0x33FFFFFF);
@@ -252,9 +257,12 @@ class GhostAudioLabPage extends ConsumerWidget {
                 title: 'Modo y calidad de audio',
                 icon: Icons.graphic_eq_rounded,
                 colors: const [Color(0xFF00E5A3), Color(0xFF00B4DB)],
-                status: GhostSoundSettings.instance.hifiMultiSource
-                    ? 'HIFI / FLAC PRIMERO'
-                    : GhostSoundSettings.instance.quality.label.toUpperCase(),
+                status: _isPhone
+                    ? 'WI-FI: ${GhostSoundSettings.instance.hifiOnWifi ? 'HIFI' : 'OPUS'}'
+                          ' · DATOS: ${GhostSoundSettings.instance.hifiOnData ? 'HIFI' : 'OPUS'}'
+                    : (GhostSoundSettings.instance.hifiMultiSource
+                          ? 'HIFI / FLAC PRIMERO'
+                          : 'OPUS'),
                 active: GhostSoundSettings.instance.hifiMultiSource,
                 art: const _WaveArt(),
                 compact: true,
@@ -272,6 +280,8 @@ class GhostAudioLabPage extends ConsumerWidget {
       showModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,
+        // No se mete debajo de la hora (en iPhone el Modo DJ tapaba todo).
+        useSafeArea: true,
         backgroundColor: const Color(0xFF101015),
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
@@ -482,69 +492,37 @@ class GhostAudioLabPage extends ConsumerWidget {
           children: [
             const _Grabber(),
             const _SheetTitle('Modo y calidad de audio'),
-            // Modo de audio: HiFi (FLAC primero) o solo YouTube.
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Row(
-                children: [
-                  for (final hifi in const [true, false])
-                    Expanded(
-                      child: Padding(
-                        padding: EdgeInsets.only(right: hifi ? 8 : 0),
-                        child: GestureDetector(
-                          onTap: () {
-                            HapticFeedback.selectionClick();
-                            if (hifi) {
-                              settings.setQuality(GhostAudioQuality.hifi);
-                              settings.setHifiMultiSource(true);
-                            } else {
-                              settings.setHifiMultiSource(false);
-                              settings.setQuality(GhostAudioQuality.high);
-                            }
-                          },
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 200),
-                            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(16),
-                              color: settings.hifiMultiSource == hifi
-                                  ? const Color(0xFF00E5A3).withValues(alpha: 0.22)
-                                  : Colors.white.withValues(alpha: 0.06),
-                              border: Border.all(
-                                color: settings.hifiMultiSource == hifi
-                                    ? const Color(0xFF00E5A3)
-                                    : Colors.transparent,
-                              ),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  hifi ? 'HiFi / FLAC' : 'Opus',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  hifi
-                                      ? 'FLAC primero; si no está, Opus de una vez'
-                                      : 'Siempre en Opus',
-                                  style: TextStyle(
-                                    color: Colors.white.withValues(alpha: 0.6),
-                                    fontSize: 11.5,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
+            // Calidad por conexión: Wi-Fi y datos móviles (las dos empiezan
+            // en Opus). En PC no hay datos móviles: una sola fila.
+            if (_isPhone)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  settings.onWifi
+                      ? 'Ahora estás en Wi-Fi'
+                      : 'Ahora estás con datos móviles',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.6),
+                    fontSize: 12.5,
+                  ),
+                ),
               ),
+            _NetworkQualityRow(
+              icon: Icons.wifi_rounded,
+              label: _isPhone ? 'Con Wi-Fi' : 'Calidad',
+              hifi: settings.hifiOnWifi,
+              current: settings.onWifi,
+              onChanged: (value) => settings.setHifiFor(wifi: true, value: value),
             ),
+            if (_isPhone)
+              _NetworkQualityRow(
+                icon: Icons.signal_cellular_alt_rounded,
+                label: 'Con datos móviles',
+                hifi: settings.hifiOnData,
+                current: !settings.onWifi,
+                onChanged: (value) => settings.setHifiFor(wifi: false, value: value),
+              ),
+            const SizedBox(height: 6),
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.extension_rounded, color: Color(0xFF00E5A3)),
@@ -559,17 +537,21 @@ class GhostAudioLabPage extends ConsumerWidget {
               trailing: const Icon(Icons.chevron_right_rounded, color: Colors.white54),
               onTap: () => unawaited(openGhostAudioSources(context)),
             ),
-            for (final q in GhostAudioQuality.values)
-              _ChoiceTile(
-                title: q.label,
-                subtitle: q.description,
-                selected: settings.quality == q,
-                onTap: () {
-                  // HiFi aquí también activa el modo HiFi (FLAC primero).
-                  settings.setQuality(q);
-                  settings.setHifiMultiSource(q == GhostAudioQuality.hifi);
-                },
+            const Padding(
+              padding: EdgeInsets.only(top: 8, bottom: 4),
+              child: Text(
+                'Calidad del Opus',
+                style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
               ),
+            ),
+            for (final q in GhostAudioQuality.values)
+              if (q != GhostAudioQuality.hifi)
+                _ChoiceTile(
+                  title: q.label,
+                  subtitle: q.description,
+                  selected: settings.quality == q,
+                  onTap: () => settings.setQuality(q),
+                ),
           ],
         ),
       ),
@@ -1148,6 +1130,95 @@ class _Grabber extends StatelessWidget {
   );
 }
 
+/// Una fila del Audio Lab: Opus o HiFi / FLAC para una conexión.
+class _NetworkQualityRow extends StatelessWidget {
+  const _NetworkQualityRow({
+    required this.icon,
+    required this.label,
+    required this.hifi,
+    required this.current,
+    required this.onChanged,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool hifi;
+  final bool current;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget option(bool value, String title, String subtitle) {
+      final selected = hifi == value;
+      return Expanded(
+        child: GestureDetector(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onChanged(value);
+          },
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              color: selected
+                  ? const Color(0xFF00E5A3).withValues(alpha: 0.22)
+                  : Colors.white.withValues(alpha: 0.06),
+              border: Border.all(
+                color: selected ? const Color(0xFF00E5A3) : Colors.transparent,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.6),
+                    fontSize: 11.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 18, color: current ? const Color(0xFF00E5A3) : Colors.white54),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              option(false, 'Opus', 'Rápido y liviano'),
+              const SizedBox(width: 8),
+              option(true, 'HiFi / FLAC', 'FLAC primero; si no está, Opus'),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _SheetTitle extends StatelessWidget {
   const _SheetTitle(this.text);
   final String text;
@@ -1155,14 +1226,30 @@ class _SheetTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: 14),
-    child: Text(
-      text,
-      style: const TextStyle(
-        color: Colors.white,
-        fontSize: 24,
-        fontWeight: FontWeight.w900,
-        letterSpacing: -0.4,
-      ),
+    child: Row(
+      children: [
+        // Regresar (la hoja puede ocupar toda la pantalla).
+        IconButton(
+          tooltip: 'Regresar',
+          visualDensity: VisualDensity.compact,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+          onPressed: () => Navigator.of(context).maybePop(),
+          icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 20),
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            text,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 24,
+              fontWeight: FontWeight.w900,
+              letterSpacing: -0.4,
+            ),
+          ),
+        ),
+      ],
     ),
   );
 }
@@ -2102,6 +2189,18 @@ class _DjSheet extends ConsumerWidget {
                         ? 'El cambio dura 8 compases de la canción'
                         : 'El cambio dura 8 compases: '
                               '${(8 * 4 * 60 / dj.bpm!).clamp(6, 20).toStringAsFixed(0)} s a este ritmo',
+                    style: TextStyle(color: Colors.white.withValues(alpha: 0.55), fontSize: 12),
+                  ),
+                ),
+              if (GhostDjMode.canDetectTempo)
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: dj.beatMatch,
+                  onChanged: dj.setBeatMatch,
+                  title: const Text('Igualar el ritmo', style: TextStyle(color: Colors.white)),
+                  subtitle: Text(
+                    'Al mezclar, la que se va se pone al ritmo de la que entra y '
+                    'sus golpes caen juntos (sin cambiar el tono)',
                     style: TextStyle(color: Colors.white.withValues(alpha: 0.55), fontSize: 12),
                   ),
                 ),

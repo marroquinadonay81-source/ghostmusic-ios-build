@@ -261,6 +261,7 @@ class GhostAudioLab extends ChangeNotifier {
           confidence: n('confidence'),
           loud: m.containsKey('loud') ? n('loud') : 1,
           time: time,
+          beatAgo: m.containsKey('beatAgo') ? n('beatAgo') : null,
         );
       }
       return null;

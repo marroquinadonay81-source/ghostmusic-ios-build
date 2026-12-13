@@ -85,8 +85,10 @@ class JustAudioPlayerService
     _attachPrimaryPlayer(_player);
     // GhostMusic (iPhone): velocidad de la música. Se revisa seguido porque
     // el crossfade cambia de reproductor entre canciones.
+    // Modo DJ (beat-matching): en iPhone y Android se puede cambiar la
+    // velocidad de la canción que se va durante la mezcla.
+    _ghostInstances.add(this);
     if (Platform.isIOS) {
-      _ghostInstances.add(this);
       _ghostSpeedTimer = Timer.periodic(
         const Duration(milliseconds: 1500),
         (_) => _ghostEnforceSpeed(),
@@ -107,14 +109,48 @@ class JustAudioPlayerService
     }
   }
 
+  /// Modo DJ (beat-matching): velocidad extra de la canción que se va
+  /// mientras se mezcla (1 = normal). La que entra no se toca.
+  static double djOutgoingTempo = 1.0;
+
+  static void applyDjOutgoingTempo(double factor) {
+    djOutgoingTempo = factor.clamp(0.85, 1.15).toDouble();
+    for (final instance in _ghostInstances.toList()) {
+      instance._ghostApplyDjTempo();
+    }
+  }
+
+  void _ghostApplyDjTempo() {
+    if (_disposed) return;
+    final standby = _crossfadePlayer;
+    try {
+      if (_crossfadeRamp != null && standby != null) {
+        // Mezclando: la que se va (_player) sigue el ritmo de la que entra.
+        final target = standby.speed * djOutgoingTempo;
+        if ((_player.speed - target).abs() > 0.001) {
+          unawaited(_player.setSpeed(target).catchError((Object _) {}));
+        }
+      } else if (djOutgoingTempo == 1.0 &&
+          standby != null &&
+          (standby.speed - _player.speed).abs() > 0.001) {
+        // La mezcla terminó: la que salió vuelve a su velocidad normal.
+        unawaited(standby.setSpeed(_player.speed).catchError((Object _) {}));
+      }
+    } catch (_) {}
+  }
+
   void _ghostEnforceSpeed() {
     if (_disposed) return;
     final target = ghostSpeed;
     for (final deck in <AudioPlayer?>[_player, _crossfadePlayer]) {
       if (deck == null) continue;
+      // Mezclando con beat-matching: la que se va lleva su ajuste de ritmo.
+      final deckTarget = identical(deck, _player) && _crossfadeRamp != null
+          ? target * djOutgoingTempo
+          : target;
       try {
-        if ((deck.speed - target).abs() > 0.001) {
-          unawaited(deck.setSpeed(target).catchError((Object _) {}));
+        if ((deck.speed - deckTarget).abs() > 0.001) {
+          unawaited(deck.setSpeed(deckTarget).catchError((Object _) {}));
         }
       } catch (_) {}
     }

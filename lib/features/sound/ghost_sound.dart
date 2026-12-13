@@ -93,6 +93,77 @@ class GhostSoundSettings extends ChangeNotifier {
   /// Motor multi-fuente HiFi/FLAC (Monochrome FLAC / Qobuz / Tidal HiFi-API / 320 kbps Master).
   bool hifiMultiSource = false;
 
+  /// HiFi / FLAC según la conexión. Las dos empiezan en Opus; se cambian en
+  /// el Audio Lab. [hifiMultiSource] es lo que vale ahora mismo.
+  bool hifiOnWifi = false;
+  bool hifiOnData = false;
+
+  /// true = en Wi-Fi (en PC siempre, porque ahí no hay datos móviles).
+  bool onWifi = true;
+  Timer? _networkTimer;
+
+  void _refreshHifi() {
+    final value = onWifi ? hifiOnWifi : hifiOnData;
+    if (value == hifiMultiSource) return;
+    hifiMultiSource = value;
+    notifyListeners();
+  }
+
+  /// Cambia la calidad para Wi-Fi ([wifi] true) o para datos móviles.
+  void setHifiFor({required bool wifi, required bool value}) {
+    if (wifi) {
+      hifiOnWifi = value;
+    } else {
+      hifiOnData = value;
+    }
+    hifiMultiSource = onWifi ? hifiOnWifi : hifiOnData;
+    _changed();
+  }
+
+  /// Revisa cada rato si el teléfono está en Wi-Fi o en datos.
+  void _watchNetwork() {
+    if (kIsWeb || !(Platform.isIOS || Platform.isAndroid)) return;
+    _networkTimer?.cancel();
+    unawaited(_checkNetwork());
+    _networkTimer = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) => unawaited(_checkNetwork()),
+    );
+  }
+
+  Future<void> _checkNetwork() async {
+    try {
+      final interfaces = await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+      );
+      if (interfaces.isEmpty) return; // sin internet: se queda como estaba
+      var wifi = false;
+      var cellular = false;
+      for (final item in interfaces) {
+        final name = item.name.toLowerCase();
+        final usable = item.addresses.any(
+          (address) =>
+              !address.isLoopback && !address.address.startsWith('169.254.'),
+        );
+        if (!usable) continue;
+        if (Platform.isIOS ? name == 'en0' : name.startsWith('wlan')) {
+          wifi = true;
+        } else if (name.startsWith('pdp_ip') ||
+            name.startsWith('rmnet') ||
+            name.startsWith('ccmni') ||
+            name.startsWith('v4-rmnet')) {
+          cellular = true;
+        }
+      }
+      if (!wifi && !cellular) return;
+      if (wifi != onWifi) {
+        onWifi = wifi;
+        _refreshHifi();
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
   /// URL opcional de instancia HiFi-API / Qobuz-REST-API personalizada.
   String flacEndpoint = '';
 
@@ -141,7 +212,10 @@ class GhostSoundSettings extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_key);
-      if (raw == null) return;
+      if (raw == null) {
+        _watchNetwork();
+        return;
+      }
       final data = jsonDecode(raw) as Map<String, dynamic>;
       // 1.6.77: todos pasan a Opus una vez (también quienes habían elegido
       // HiFi / FLAC). Después, HiFi solo se activa desde el Audio Lab.
@@ -163,12 +237,16 @@ class GhostSoundSettings extends ChangeNotifier {
       karaoke = data['karaoke'] == true;
       hifiEnhance = data['hifiEnhance'] as bool? ?? true;
       hifiMultiSource = data['hifiMultiSource'] as bool? ?? false;
+      hifiOnWifi = data['hifiOnWifi'] as bool? ?? hifiMultiSource;
+      hifiOnData = data['hifiOnData'] as bool? ?? hifiMultiSource;
       if (!opusDefault) {
-        hifiMultiSource = false;
+        hifiOnWifi = false;
+        hifiOnData = false;
         if (quality == GhostAudioQuality.hifi) {
           quality = GhostAudioQuality.high;
         }
       }
+      hifiMultiSource = onWifi ? hifiOnWifi : hifiOnData;
       flacEndpoint = data['flacEndpoint'] as String? ?? '';
       outputDevice = data['outputDevice'] as String? ?? 'auto';
       outputDeviceName = data['outputDeviceName'] as String? ?? '';
@@ -186,6 +264,7 @@ class GhostSoundSettings extends ChangeNotifier {
     } on Object {
       // Ajustes dañados: se usan los valores por defecto.
     }
+    _watchNetwork();
     notifyListeners();
   }
 
@@ -205,6 +284,8 @@ class GhostSoundSettings extends ChangeNotifier {
           'karaoke': karaoke,
           'hifiEnhance': hifiEnhance,
           'hifiMultiSource': hifiMultiSource,
+          'hifiOnWifi': hifiOnWifi,
+          'hifiOnData': hifiOnData,
           'flacEndpoint': flacEndpoint,
           'outputDevice': outputDevice,
           'outputDeviceName': outputDeviceName,
@@ -278,7 +359,10 @@ class GhostSoundSettings extends ChangeNotifier {
     _changed(audio: true);
   }
 
+  /// Las dos conexiones a la vez (Wi-Fi y datos).
   void setHifiMultiSource(bool value) {
+    hifiOnWifi = value;
+    hifiOnData = value;
     hifiMultiSource = value;
     _changed();
   }

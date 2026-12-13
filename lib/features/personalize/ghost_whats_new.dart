@@ -50,13 +50,31 @@ const List<GhostRelease> ghostReleases = <GhostRelease>[
           'cambiar la velocidad, poner temporizador para dormir y dejar '
           'marcadores.',
       'Ahora todo suena en Opus de entrada. Si querés HiFi / FLAC, lo '
-          'activás en el Audio Lab, y si una canción no está en HiFi, suena '
-          'en Opus sin que tengas que hacer nada.',
+          'activás en Audio Lab › Modo y calidad de audio, y podés elegirlo '
+          'aparte para Wi-Fi y para datos (por ejemplo HiFi en la casa y Opus '
+          'en la calle). Si una canción no está en HiFi, suena en Opus sin que '
+          'hagás nada.',
+      'Con HiFi activo, la canción se busca en todas tus fuentes de audio a '
+          'la vez. Si un servidor está caído o lento, ya no te hace esperar: '
+          'agarra el siguiente que la tenga.',
       'La calidad ahora sale debajo de la barra del reproductor: '
           '"HIFI/FLAC LOSSLESS" u "OPUS". En Inicio y Búsqueda ya no aparece, '
           'para que se vea más limpio; en Biblioteca sí la vas a ver.',
       'La portada grande de Inicio quedó a pantalla completa, de orilla a '
           'orilla y hasta arriba.',
+      'Nuevo: Explorar 🔥 En Inicio hay una tarjeta que te lleva a lo nuevo, '
+          'lo que está pegando en tu país y los géneros, todo en un solo '
+          'lugar.',
+      'En la página de cada artista ahora sale su biografía y botones a sus '
+          'redes (Instagram, TikTok, X, YouTube, Spotify y su página).',
+      'Más letras: si no se encontraba la letra de una canción, ahora '
+          'también se busca en NetEase (con tiempos) y en Genius. Los podés '
+          'apagar en Ajustes, donde están los proveedores de letras.',
+      'El Modo DJ ahora iguala el ritmo 🎧 Cuando mezcla, la canción que se '
+          'va se pone al mismo ritmo que la que entra y los golpes caen '
+          'juntos, sin cambiar el tono. Se nota más con canciones de ritmo '
+          'parecido. Lo podés apagar en Audio Lab › Modo DJ › "Igualar el '
+          'ritmo". (iPhone y Android)',
     ],
     fixes: <String>[
       'Iniciar sesión con Google ya funciona fuera de El Salvador 🌎 (a los '
@@ -69,6 +87,8 @@ const List<GhostRelease> ghostReleases = <GhostRelease>[
           'bajita ni se pausa al final, y también mezcla entre FLAC y Opus.',
       'En PC quité el fantasmita que flotaba encima de Inicio y el cuadro '
           'gris que salía en el aviso de "Sonando en tu iPhone".',
+      'En el iPhone, las ventanas del Audio Lab (como Modo DJ) ya no tapan '
+          'toda la pantalla y traen su botón para regresar.',
     ],
   ),
   GhostRelease(

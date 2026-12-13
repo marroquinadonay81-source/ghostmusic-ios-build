@@ -9,6 +9,7 @@ import '../../../../core/theme/app_ui.dart';
 import '../../../../core/widgets/horizontal_shelf_scroll_behavior.dart';
 import '../../../../services/youtube_music/account/youtube_music_account.dart';
 import '../../../../services/youtube_music/innertube_search_service.dart';
+import '../../../sound/ghost_artist_info.dart';
 import '../../data/datasources/remote_music_datasource.dart';
 import '../../domain/entities/track_info.dart';
 import '../providers/music_providers.dart';
@@ -823,6 +824,13 @@ class _ArtistHeader extends StatelessWidget {
                     textAlign: wide ? TextAlign.start : TextAlign.center,
                   ),
                 ],
+                // Biografía de Wikipedia (si YouTube Music no trae) y redes.
+                GhostArtistInfoSection(
+                  artistName: profile.artist.name,
+                  hasOwnDescription:
+                      description != null && description.isNotEmpty,
+                  center: !wide,
+                ),
                 const SizedBox(height: 16),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.center,

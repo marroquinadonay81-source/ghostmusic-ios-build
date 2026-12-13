@@ -81,6 +81,16 @@ abstract interface class YouTubeMusicHome {
   });
 }
 
+/// Explorar de YouTube Music: lo nuevo (`FEmusic_explore`,
+/// `FEmusic_new_releases`) y las listas de éxitos (`FEmusic_charts`).
+abstract interface class YouTubeMusicExplore {
+  Future<List<InnerTubeHomeSection>> getBrowseFeed(
+    String browseId, {
+    int maxSections = 6,
+    int maxItemsPerSection = 12,
+  });
+}
+
 /// Discovers YouTube Music's localized moods and genres and follows one of its
 /// opaque browse targets.
 abstract interface class YouTubeMusicMoodsAndGenres {
@@ -203,6 +213,7 @@ class InnerTubeSearchService
         YouTubeMusicTrackLookup,
         YouTubeMusicDurationLookup,
         YouTubeMusicHome,
+        YouTubeMusicExplore,
         YouTubeMusicMoodsAndGenres,
         YouTubeMusicCollectionLookup,
         YouTubeMusicCollectionDetailLookup,
@@ -625,6 +636,19 @@ class InnerTubeSearchService
   Future<List<InnerTubeHomeSection>> getHome({
     int maxSections = 2,
     int maxItemsPerSection = 8,
+  }) => getBrowseFeed(
+    'FEmusic_home',
+    maxSections: maxSections,
+    maxItemsPerSection: maxItemsPerSection,
+  );
+
+  /// Cualquier página tipo Inicio (estantes con canciones, álbumes y
+  /// artistas): Inicio, Explorar, Lo nuevo o las listas de éxitos.
+  @override
+  Future<List<InnerTubeHomeSection>> getBrowseFeed(
+    String browseId, {
+    int maxSections = 6,
+    int maxItemsPerSection = 12,
   }) async {
     _ensureActive();
     if (maxSections < 1 || maxSections > maxHomeSections) {
@@ -640,13 +664,10 @@ class InnerTubeSearchService
     }
 
     var configuration = await _configuration();
-    var response = await _requestBrowse(
-      configuration,
-      browseId: 'FEmusic_home',
-    );
+    var response = await _requestBrowse(configuration, browseId: browseId);
     if (_needsFreshConfiguration(response.statusCode)) {
       configuration = await _freshConfiguration();
-      response = await _requestBrowse(configuration, browseId: 'FEmusic_home');
+      response = await _requestBrowse(configuration, browseId: browseId);
     }
 
     var page = await _parseHomeResponse(
