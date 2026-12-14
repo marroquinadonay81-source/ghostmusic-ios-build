@@ -55,7 +55,8 @@ class GhostBeatMatch {
   DateTime? _outBeat;
   double _appliedFactor = 1;
   double? _ratio;
-  double? _glideFrom;
+  /// Último cambio de velocidad mandado al reproductor.
+  DateTime? _lastApplyAt;
   DateTime? _tempoReachedAt;
   int _nudges = 0;
   DateTime? _nudgeUntil;
@@ -71,7 +72,7 @@ class GhostBeatMatch {
     _nudgeUntil = null;
     // Sin el empujón: solo el ritmo igualado.
     final ratio = _ratio;
-    if (ratio != null) _apply(ratio);
+    if (ratio != null) _apply(ratio, force: true);
   }
 
   static String keyFor(String title, String artist) =>
@@ -191,17 +192,16 @@ class GhostBeatMatch {
         return;
       }
       ratio = _ratio = r;
-      _glideFrom = value;
       _tempoReachedAt = null;
       _outBeat = null;
     }
     if (value >= 0.92) return;
-    // Llega al ritmo de la otra en un 8 % de la mezcla (suave).
-    final glide = ((value - (_glideFrom ?? value)) / 0.08).clamp(0.0, 1.0);
-    var factor = 1 + (ratio - 1) * glide;
-    if (glide >= 1 && _tempoReachedAt == null) {
-      _tempoReachedAt = DateTime.now();
-    }
+    // El ritmo se iguala de un solo paso. Antes subía poquito a poquito
+    // (un cambio cada 40 ms) y en el iPhone cada cambio de velocidad frena
+    // un instante el reproductor: la canción que se va se callaba como un
+    // segundo y medio al empezar la mezcla.
+    var factor = ratio;
+    _tempoReachedAt ??= DateTime.now();
 
     final now = DateTime.now();
     final until = _nudgeUntil;
@@ -235,7 +235,7 @@ class GhostBeatMatch {
     if (diff.abs() < 0.025) return;
     // Golpe de la que entra después → la que se va se frena un momento.
     _nudgeDelta = diff > 0 ? -_nudge : _nudge;
-    final seconds = (diff.abs() / _nudge).clamp(0.2, 6.0);
+    final seconds = (diff.abs() / _nudge).clamp(0.6, 6.0);
     _nudgeUntil = DateTime.now().add(
       Duration(milliseconds: (seconds * 1000).round()),
     );
@@ -246,8 +246,18 @@ class GhostBeatMatch {
     );
   }
 
-  void _apply(double factor) {
+  void _apply(double factor, {bool force = false}) {
     if ((factor - _appliedFactor).abs() < 0.002) return;
+    // Pocos cambios de velocidad: como mucho uno cada medio segundo.
+    final now = DateTime.now();
+    final last = _lastApplyAt;
+    if (!force &&
+        factor != 1 &&
+        last != null &&
+        now.difference(last) < const Duration(milliseconds: 500)) {
+      return;
+    }
+    _lastApplyAt = now;
     _appliedFactor = factor;
     JustAudioPlayerService.applyDjOutgoingTempo(factor);
   }
@@ -268,7 +278,7 @@ class GhostBeatMatch {
     _outBeat = null;
     _appliedFactor = 1;
     _ratio = null;
-    _glideFrom = null;
+    _lastApplyAt = null;
     _tempoReachedAt = null;
     _nudges = 0;
     _nudgeUntil = null;

@@ -34,6 +34,21 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.81',
+    date: '13 dic 2026',
+    intro: 'Adiós al silencio raro al empezar la mezcla 🎧',
+    improvements: <String>[
+      'Con "Igualar el ritmo" prendido, el ritmo de las dos canciones ahora '
+          'se iguala de un solo paso y con muy pocos cambios.',
+    ],
+    fixes: <String>[
+      'Al empezar una mezcla, la canción que se iba se callaba como un '
+          'segundo y medio, como si se pausara sola. Era el cambio de ritmo '
+          'del Modo DJ, que el iPhone no aguantaba tan seguido. Ya no se '
+          'corta.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.80',
     date: '13 dic 2026',
     intro: 'Arreglé la letra después de una mezcla 🎤',
