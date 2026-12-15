@@ -166,7 +166,8 @@ class _GhostDownloadsIndicatorState
     } else {
       _arrow.stop();
       if (_done.isNotEmpty || _failed.isNotEmpty) {
-        // Muestra "Listo" un ratito y después se esconde.
+        // Muestra "Listo" un ratito y después se esconde (si quedaron
+        // canciones sin bajar, la lista sigue a la vista hasta que la quites).
         _showFinished = true;
         _hideTimer?.cancel();
         _hideTimer = Timer(const Duration(seconds: 4), () {
@@ -222,9 +223,11 @@ class _GhostDownloadsIndicatorState
       _onTasks,
     );
     final tasks = ref.watch(downloadControllerProvider);
+    final failures = ref.watch(downloadFailuresProvider);
     final summary = _summary(tasks);
     final busy = summary.running + summary.queued > 0;
-    final visible = busy || _showFinished;
+    final visible = busy || _showFinished || failures.isNotEmpty;
+    final pendingFailures = !busy && failures.isNotEmpty;
 
     if (busy) {
       unawaited(
@@ -269,14 +272,29 @@ class _GhostDownloadsIndicatorState
                               .cancelDownload(url),
                         ),
                         onCancelAll: () => unawaited(_cancelAll(tasks)),
+                        failures: failures,
+                        onRetryFailed: () => unawaited(
+                          ref
+                              .read(downloadControllerProvider.notifier)
+                              .retryFailed(),
+                        ),
+                        onClearFailed: () {
+                          ref.read(downloadFailuresProvider.notifier).clear();
+                          setState(() => _expanded = false);
+                        },
                       )
                     : _DownloadsPill(
                         arrow: _arrow,
                         busy: busy,
-                        failedOnly: !busy && _failed.isNotEmpty && _done.isEmpty,
+                        failedOnly:
+                            pendingFailures ||
+                            (!busy && _failed.isNotEmpty && _done.isEmpty),
                         progress: summary.progress,
                         label: busy
                             ? '${summary.finished}/${summary.total}'
+                            : pendingFailures
+                            ? '${failures.length} no '
+                                  '${failures.length == 1 ? 'bajó' : 'bajaron'}'
                             : (_failed.isNotEmpty && _done.isEmpty
                                   ? 'Error'
                                   : 'Listo'),
@@ -404,8 +422,14 @@ class _DownloadsCard extends StatelessWidget {
     required this.onClose,
     required this.onCancel,
     required this.onCancelAll,
+    required this.failures,
+    required this.onRetryFailed,
+    required this.onClearFailed,
   });
 
+  final List<DownloadFailure> failures;
+  final VoidCallback onRetryFailed;
+  final VoidCallback onClearFailed;
   final Map<String, DownloadTaskState> tasks;
   final ({int total, int finished, double progress, int running, int queued})
   summary;
@@ -525,7 +549,8 @@ class _DownloadsCard extends StatelessWidget {
                             task.progress == null
                                 ? 'Descargando…'
                                 : 'Descargando ${((task.progress ?? 0) * 100).round()}%',
-                          DownloadProgressStatus.queued => 'En espera',
+                          DownloadProgressStatus.queued =>
+                            task.errorMessage ?? 'En espera',
                           DownloadProgressStatus.completed => 'Lista',
                           DownloadProgressStatus.failed =>
                             task.errorMessage ?? 'No se pudo descargar',
@@ -543,9 +568,71 @@ class _DownloadsCard extends StatelessWidget {
                             )
                           : null,
                     ),
+                  if (failures.isNotEmpty) ...[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
+                      child: Text(
+                        'No se pudieron bajar (${failures.length})',
+                        style: const TextStyle(
+                          color: Colors.redAccent,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                    for (final failure in failures.take(60))
+                      ListTile(
+                        dense: true,
+                        visualDensity: VisualDensity.compact,
+                        onTap: () => _showFullDownloadError(
+                          context,
+                          failure.track.title,
+                          failure.message,
+                        ),
+                        leading: const Icon(
+                          Icons.error_outline_rounded,
+                          color: Colors.redAccent,
+                          size: 20,
+                        ),
+                        title: Text(
+                          failure.track.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white),
+                        ),
+                        subtitle: Text(
+                          failure.track.artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white60),
+                        ),
+                      ),
+                  ],
                 ],
               ),
             ),
+            if (failures.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextButton.icon(
+                        onPressed: onRetryFailed,
+                        icon: const Icon(Icons.refresh_rounded),
+                        label: const Text('Reintentar todas'),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: onClearFailed,
+                      child: const Text(
+                        'Quitar lista',
+                        style: TextStyle(color: Colors.white60),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             if (summary.running + summary.queued > 0)
               Padding(
                 padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),

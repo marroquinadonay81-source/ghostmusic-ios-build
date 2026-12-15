@@ -46,6 +46,7 @@ import '../../../themes/ghost_aether.dart'
     show GhostAetherPrefs, GhostLyricsStyle, GhostLyricsStylePicker;
 import '../../../themes/ghost_player_controls.dart' show showGhostControlsEditor;
 import '../../../personalize/ghost_recap.dart';
+import '../../../personalize/ghost_screen_awake.dart';
 import '../../../sound/ghost_audio_lab.dart';
 import '../../../sound/ghost_audio_lab_page.dart';
 import '../../../sound/ghost_import_hub.dart';
@@ -4731,6 +4732,32 @@ class _CrossfadeSettings extends StatelessWidget {
                 );
                 },
               ),
+              if (AppPlatform.isMobile) ...[
+                const Divider(height: 1),
+                // Pantalla encendida (como el "Keep screen on" de BitChord).
+                ValueListenableBuilder<bool>(
+                  valueListenable: GhostScreenAwake.enabled,
+                  builder: (context, keepOn, _) {
+                    unawaited(GhostScreenAwake.load());
+                    return SwitchListTile.adaptive(
+                      key: const ValueKey('settings-keep-screen-on-switch'),
+                      value: keepOn,
+                      onChanged: (value) =>
+                          unawaited(GhostScreenAwake.set(value)),
+                      secondary: const Icon(Icons.light_mode_rounded),
+                      title: const Text(
+                        'Mantener pantalla encendida',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      subtitle: Text(
+                        'Con el reproductor abierto el celular no se apaga '
+                        'solo. Con la letra abierta ya pasa siempre.',
+                        style: appListCardSubtitleStyle(context),
+                      ),
+                    );
+                  },
+                ),
+              ],
               const Divider(height: 1),
               SwitchListTile.adaptive(
                 key: const ValueKey('settings-crossfade-switch'),

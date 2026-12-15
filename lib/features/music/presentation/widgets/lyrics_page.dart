@@ -11,7 +11,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_ui.dart';
 import '../../../../core/utils/duration_formatter.dart';
 import '../../../../core/widgets/marquee_text.dart';
-import '../../../../platform_channels/android_screen_channel.dart';
+import '../../../personalize/ghost_screen_awake.dart';
 import '../../../../platform_channels/lyrics_presentation_chrome.dart';
 import '../../../../services/lyrics/lyrics_romanization_service.dart';
 import '../../../../services/lyrics/lyrics_translation_service.dart';
@@ -143,7 +143,6 @@ class _LyricsPageState extends ConsumerState<LyricsPage>
   static const _mobileLayoutTransitionDuration = Duration(milliseconds: 500);
 
   final _manualSearchController = TextEditingController();
-  final _screenChannel = const AndroidScreenChannel();
   late final AnimationController _mobileLayoutController;
   late final Animation<double> _mobileSideLayoutAnimation;
   String? _lookupIdentity;
@@ -188,8 +187,11 @@ class _LyricsPageState extends ConsumerState<LyricsPage>
   }
 
   void _setKeepScreenOn(bool enabled) {
-    if (AppPlatform.isMobile) {
-      unawaited(_screenChannel.setKeepScreenOn(enabled));
+    // Con la letra abierta el celular no se apaga (iPhone y Android).
+    if (enabled) {
+      GhostScreenAwake.lyricsOpened();
+    } else {
+      GhostScreenAwake.lyricsClosed();
     }
   }
 

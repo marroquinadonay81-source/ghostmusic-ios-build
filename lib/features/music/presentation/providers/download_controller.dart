@@ -7,6 +7,44 @@ final downloadControllerProvider =
 
 const _unsetDownloadTaskValue = Object();
 
+/// Una canción que no se pudo bajar ni con los reintentos.
+class DownloadFailure {
+  const DownloadFailure(this.track, this.message);
+
+  final TrackInfo track;
+  final String message;
+}
+
+/// Las canciones que no bajaron (como en Monochrome: al final te dice
+/// cuáles fallaron y las podés reintentar todas juntas).
+final downloadFailuresProvider =
+    NotifierProvider<DownloadFailures, List<DownloadFailure>>(
+      DownloadFailures.new,
+    );
+
+class DownloadFailures extends Notifier<List<DownloadFailure>> {
+  @override
+  List<DownloadFailure> build() => const [];
+
+  void add(TrackInfo track, String message) {
+    state = [
+      for (final failure in state)
+        if (failure.track.url != track.url) failure,
+      DownloadFailure(track, message),
+    ];
+  }
+
+  void remove(String url) {
+    if (!state.any((failure) => failure.track.url == url)) return;
+    state = [
+      for (final failure in state)
+        if (failure.track.url != url) failure,
+    ];
+  }
+
+  void clear() => state = const [];
+}
+
 final playlistDownloadPreparationsProvider =
     NotifierProvider<_PlaylistDownloadPreparations, Set<String>>(
       _PlaylistDownloadPreparations.new,
@@ -96,7 +134,20 @@ class DownloadController extends Notifier<Map<String, DownloadTaskState>> {
   /// Se bajan varias canciones a la vez y por turnos entre tandas: si
   /// descargas un álbum y después otro, los dos avanzan (antes el segundo
   /// parecía cancelar al primero).
-  static const _maxParallel = 3;
+  ///
+  /// Hasta 6 a la vez (como Monochrome).
+  static const _maxParallel = 6;
+
+  /// Intentos por canción antes de darla por fallida.
+  static const _maxAttempts = 3;
+
+  /// Una descarga sin avanzar este rato se da por trabada y se reintenta.
+  static const _stallLimit = Duration(seconds: 75);
+  final _attempts = <String, int>{};
+  final _lastActivity = <String, DateTime>{};
+  final _stalledTasks = <String>{};
+  final _retryTimers = <String, Timer>{};
+  Timer? _stallTimer;
   final _queue = <_QueuedDownload>[];
   int _batchCounter = 0;
   int _lastBatch = -1;
@@ -122,6 +173,12 @@ class DownloadController extends Notifier<Map<String, DownloadTaskState>> {
         timer.cancel();
       }
       _cleanupTimers.clear();
+      for (final timer in _retryTimers.values) {
+        timer.cancel();
+      }
+      _retryTimers.clear();
+      _stallTimer?.cancel();
+      _stallTimer = null;
       for (final batch in _playlistEnqueues.values) {
         batch.cancelled = true;
       }
@@ -137,6 +194,7 @@ class DownloadController extends Notifier<Map<String, DownloadTaskState>> {
           if (existing == null) {
             return;
           }
+          _lastActivity[existing.taskId] = DateTime.now();
           final nextStatus = _nextStatusForProgress(existing, progress);
           final restartingAfterFailure =
               existing.status == DownloadProgressStatus.failed &&
@@ -323,6 +381,8 @@ class DownloadController extends Notifier<Map<String, DownloadTaskState>> {
     if (task == null || !task.isCancellable) return false;
 
     _cleanupTimers.remove(url)?.cancel();
+    _retryTimers.remove(url)?.cancel();
+    _attempts.remove(url);
     _queue.removeWhere((item) => item.track.url == url);
     state = Map<String, DownloadTaskState>.from(state)..remove(url);
 
@@ -421,7 +481,7 @@ class DownloadController extends Notifier<Map<String, DownloadTaskState>> {
       if (!state.containsKey(next.track.url)) continue;
       _active++;
       unawaited(
-        _download(next.track).whenComplete(() {
+        _download(next.track, next.batch).whenComplete(() {
           _active--;
           if (ref.mounted) _processQueue();
         }),
@@ -429,7 +489,7 @@ class DownloadController extends Notifier<Map<String, DownloadTaskState>> {
     }
   }
 
-  Future<void> _download(TrackInfo track) async {
+  Future<void> _download(TrackInfo track, int batch) async {
     final queued = state[track.url];
     if (queued == null) {
       return;
@@ -437,13 +497,19 @@ class DownloadController extends Notifier<Map<String, DownloadTaskState>> {
     final taskId = queued.taskId;
     state = {
       ...state,
-      track.url: queued.copyWith(status: DownloadProgressStatus.running),
+      track.url: queued.copyWith(
+        status: DownloadProgressStatus.running,
+        errorMessage: null,
+      ),
     };
+    _lastActivity[taskId] = DateTime.now();
+    _ensureStallWatch();
 
     final helper = ref.read(localTrackDownloadHelperProvider);
     helper.registerCancellationProbe(
       taskId,
-      () => state[track.url]?.taskId != taskId,
+      () =>
+          state[track.url]?.taskId != taskId || _stalledTasks.contains(taskId),
     );
     try {
       final outcome = await helper.resolveForLibrary(
@@ -475,6 +541,8 @@ class DownloadController extends Notifier<Map<String, DownloadTaskState>> {
           reusedExisting: outcome.reusedExisting,
         ),
       };
+      _attempts.remove(track.url);
+      ref.read(downloadFailuresProvider.notifier).remove(track.url);
       _scheduleCleanup(track.url, const Duration(seconds: 3));
       // GhostMusic: copia también la canción a Música/GhostMusic del teléfono.
       unawaited(
@@ -490,16 +558,119 @@ class DownloadController extends Notifier<Map<String, DownloadTaskState>> {
         return;
       }
       debugPrint('Audio download failed: $error\n$stackTrace');
+      final stalled = _stalledTasks.remove(taskId);
+      final message = stalled
+          ? 'La descarga se quedó trabada.'
+          : _ghostDownloadErrorText(error);
+      final attempt = (_attempts[track.url] ?? 0) + 1;
+      if (attempt < _maxAttempts && GhostLicenseService.instance.isUnlocked) {
+        _attempts[track.url] = attempt;
+        _scheduleRetry(track, active!, batch, attempt, message, stalled);
+        return;
+      }
+      _attempts.remove(track.url);
       state = {
         ...state,
         track.url: active!.copyWith(
           status: DownloadProgressStatus.failed,
-          errorMessage: _ghostDownloadErrorText(error),
+          errorMessage: message,
         ),
       };
+      ref.read(downloadFailuresProvider.notifier).add(track, message);
       _scheduleCleanup(track.url, const Duration(seconds: 10));
     } finally {
       helper.unregisterCancellationProbe(taskId);
+      _lastActivity.remove(taskId);
+      _stalledTasks.remove(taskId);
+    }
+  }
+
+  /// La vuelve a poner en la cola después de un ratito. Si el servidor dijo
+  /// "demasiadas peticiones" (429), espera bastante más antes de insistir.
+  void _scheduleRetry(
+    TrackInfo track,
+    DownloadTaskState active,
+    int batch,
+    int attempt,
+    String message,
+    bool stalled,
+  ) {
+    final lower = message.toLowerCase();
+    final throttled = lower.contains('429') || lower.contains('too many');
+    final wait = throttled
+        ? Duration(seconds: 20 * attempt)
+        : Duration(seconds: stalled ? 1 : 3 * attempt);
+    final retryId = const Uuid().v4();
+    _cleanupTimers.remove(track.url)?.cancel();
+    state = {
+      ...state,
+      track.url: DownloadTaskState(
+        url: track.url,
+        taskId: retryId,
+        mediaType: active.mediaType,
+        status: DownloadProgressStatus.queued,
+        title: active.title,
+        errorMessage: 'Reintento ${attempt + 1} de $_maxAttempts',
+      ),
+    };
+    _retryTimers.remove(track.url)?.cancel();
+    _retryTimers[track.url] = Timer(wait, () {
+      _retryTimers.remove(track.url);
+      if (!ref.mounted) return;
+      // Si la cancelaron mientras esperaba, ya no se reintenta.
+      if (state[track.url]?.taskId != retryId) return;
+      _queue.add(_QueuedDownload(track, batch));
+      _processQueue();
+    });
+  }
+
+  /// Vuelve a intentar todas las que no bajaron.
+  Future<int> retryFailed() async {
+    final failures = ref.read(downloadFailuresProvider);
+    ref.read(downloadFailuresProvider.notifier).clear();
+    final batch = ++_batchCounter;
+    var queued = 0;
+    for (final failure in failures) {
+      _attempts.remove(failure.track.url);
+      await downloadAudio(failure.track, batch: batch);
+      queued++;
+    }
+    return queued;
+  }
+
+  void _ensureStallWatch() {
+    _stallTimer ??= Timer.periodic(
+      const Duration(seconds: 15),
+      (_) => _checkStalls(),
+    );
+  }
+
+  /// Descargas trabadas (sin avanzar un buen rato): se cortan y se
+  /// reintentan solas.
+  void _checkStalls() {
+    if (!ref.mounted) return;
+    final now = DateTime.now();
+    var running = false;
+    for (final task in state.values) {
+      if (task.status != DownloadProgressStatus.running) continue;
+      running = true;
+      final last = _lastActivity[task.taskId];
+      if (last == null || _stalledTasks.contains(task.taskId)) continue;
+      if (now.difference(last) < _stallLimit) continue;
+      _stalledTasks.add(task.taskId);
+      debugPrint('[GhostDownloads] trabada: ${task.title ?? task.url}');
+      final downloader = ref.read(downloaderServiceProvider);
+      if (downloader is CancellableDownloaderService) {
+        unawaited(
+          (downloader as CancellableDownloaderService)
+              .cancelDownload(task.taskId)
+              .catchError((Object _) {}),
+        );
+      }
+    }
+    if (!running && _active == 0) {
+      _stallTimer?.cancel();
+      _stallTimer = null;
     }
   }
 

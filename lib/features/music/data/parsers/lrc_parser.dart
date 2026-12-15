@@ -34,7 +34,7 @@ class LrcParser {
         continue;
       }
 
-      final text = leadingTags.group(2)!.trim();
+      final text = decodeLyricEntities(leadingTags.group(2)!.trim());
       for (final timestamp in timestamps) {
         final shiftedMilliseconds = timestamp.inMilliseconds + offset;
         parsed.add(
@@ -130,6 +130,34 @@ class LrcParser {
     r'\[\s*offset\s*:\s*([+-]?\d+)\s*\]',
     caseSensitive: false,
   );
+}
+
+/// Algunas letras vienen con signos escritos "en código" (`&amp;`, `&#39;`,
+/// `\'`...) y en pantalla salía tal cual. Aquí se vuelven a su signo.
+String decodeLyricEntities(String text) {
+  if (!text.contains('&') && !text.contains('\\')) return text;
+  var out = text.replaceAllMapped(RegExp(r'&#(x?)([0-9a-fA-F]+);'), (m) {
+    final code = int.tryParse(m[2]!, radix: m[1]!.isEmpty ? 10 : 16);
+    if (code == null || code <= 0 || code > 0x10FFFF) return m[0]!;
+    return String.fromCharCode(code);
+  });
+  const named = <String, String>{
+    '&quot;': '"',
+    '&apos;': "'",
+    '&lt;': '<',
+    '&gt;': '>',
+    '&nbsp;': ' ',
+    '&rsquo;': '\u2019',
+    '&lsquo;': '\u2018',
+    '&ldquo;': '\u201C',
+    '&rdquo;': '\u201D',
+    '&hellip;': '\u2026',
+  };
+  named.forEach((key, value) => out = out.replaceAll(key, value));
+  // &amp; al final, para no romper "&amp;quot;".
+  out = out.replaceAll('&amp;', '&');
+  out = out.replaceAll("\\'", "'").replaceAll('\\"', '"');
+  return out;
 }
 
 class _IndexedLyricLine {

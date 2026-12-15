@@ -5,10 +5,12 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
+import '../../core/constants/app_constants.dart';
 import '../../features/music/domain/entities/track_info.dart';
 import '../../services/downloader/audio_stream_resolver.dart';
 import 'ghost_audio_sources.dart';
 import 'ghost_license.dart';
+import 'ghost_monochrome_support.dart';
 import 'ghost_sound.dart';
 
 /// Etiqueta técnica real de una canción (sin textos genéricos como "Normal").
@@ -221,6 +223,12 @@ class GhostFlacResolver extends ChangeNotifier {
   }
   static const String hifiIdPrefix = 'hifi:';
   static const String _qobuzWidgetAppId = '735532640';
+  /// Como se presenta GhostMusic ante los servidores de Monochrome y HiFi:
+  /// con su propio nombre y versión, no haciéndose pasar por un navegador
+  /// (igual que hace Mochy). Así los que mantienen esos servidores saben
+  /// quién les pide y no nos confunden con un bot.
+  static const String ghostUserAgent =
+      'GhostMusic/${AppConstants.appVersion} (+https://github.com/GhostMusicApp/GhostMusic)';
   static const String _userAgent =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36';
@@ -634,7 +642,7 @@ class GhostFlacResolver extends ChangeNotifier {
       );
       final json = await _getJson(
         uri,
-        headers: const {'Accept': 'application/json', 'User-Agent': _userAgent},
+        headers: const {'Accept': 'application/json', 'User-Agent': ghostUserAgent},
         timeout: const Duration(milliseconds: 3500),
       );
       final rawList = json?['tracks'];
@@ -1047,6 +1055,11 @@ class GhostFlacResolver extends ChangeNotifier {
       final info = resolved.qualityInfo;
       _lastActiveStreamQuality = info;
       _lastActiveStreamUrl = resolved.uri.toString();
+      // Suena desde los servidores de Monochrome: cuenta para la tarjetita
+      // de apoyo (una vez al día, a la canción 15).
+      if (resolved.providerKey.startsWith('monochrome')) {
+        GhostMonochromeSupport.instance.countSong(cacheKey);
+      }
       if (title.isNotEmpty) _qualityByTrackKey[titleKey] = info;
       if (id.isNotEmpty) _qualityByVideoId[id] = info;
       notifyListeners();
@@ -1449,7 +1462,7 @@ class GhostFlacResolver extends ChangeNotifier {
           searchUri,
           headers: const {
             'Accept': 'application/json',
-            'User-Agent': _userAgent,
+            'User-Agent': ghostUserAgent,
           },
           timeout: const Duration(milliseconds: 3000),
         );
@@ -1799,7 +1812,7 @@ class GhostFlacResolver extends ChangeNotifier {
   }) async {
     final json = await _getJson(
       Uri.parse('$base/search/?s=${Uri.encodeQueryComponent(query)}'),
-      headers: const {'Accept': 'application/json', 'User-Agent': _userAgent},
+      headers: const {'Accept': 'application/json', 'User-Agent': ghostUserAgent},
       timeout: timeout,
     );
     if (json == null) return null;
@@ -1900,7 +1913,7 @@ class GhostFlacResolver extends ChangeNotifier {
         Uri.parse(
           '$base/track/?id=${Uri.encodeQueryComponent(trackId)}&quality=$tier',
         ),
-        headers: const {'Accept': 'application/json', 'User-Agent': _userAgent},
+        headers: const {'Accept': 'application/json', 'User-Agent': ghostUserAgent},
         timeout: const Duration(milliseconds: 2600),
       );
       if (payload == null) {
@@ -2021,7 +2034,7 @@ class GhostFlacResolver extends ChangeNotifier {
       final searchUri = Uri.parse('$cleanBase/search/?s=$query');
       final searchJson = await _getJson(
         searchUri,
-        headers: const {'Accept': 'application/json', 'User-Agent': _userAgent},
+        headers: const {'Accept': 'application/json', 'User-Agent': ghostUserAgent},
         timeout: const Duration(milliseconds: 2800),
       );
       if (searchJson == null) return null;
@@ -2069,7 +2082,7 @@ class GhostFlacResolver extends ChangeNotifier {
         );
         final payload = await _getJson(
           trackUri,
-          headers: const {'Accept': 'application/json', 'User-Agent': _userAgent},
+          headers: const {'Accept': 'application/json', 'User-Agent': ghostUserAgent},
           timeout: const Duration(milliseconds: 3000),
         );
         if (payload == null) continue;

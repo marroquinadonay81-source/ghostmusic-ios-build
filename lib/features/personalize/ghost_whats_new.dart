@@ -34,6 +34,33 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.82',
+    date: '15 dic 2026',
+    intro: 'Descargas que no se rinden y cambios de calidad suavecitos 💚',
+    improvements: <String>[
+      'Las descargas ahora bajan hasta 6 canciones a la vez.',
+      'Si una canción falla, se vuelve a intentar sola (hasta 3 veces). Si '
+          'una descarga se queda trabada, se corta y arranca de nuevo.',
+      'Las que de plano no bajaron te quedan en una lista en el circulito de '
+          'descargas, con un botón para reintentarlas todas juntas.',
+      'Cuando cambiás entre Opus y HiFi en el Audio Lab, la canción que suena '
+          'se pasa a la nueva calidad ahí mismo, con un fundido suave y en el '
+          'mismo punto donde iba (en iPhone y Android).',
+      'Ya podés prender y apagar AutoMix desde la cola de reproducción.',
+      'Nueva opción en Ajustes › Reproductor: mantener la pantalla encendida '
+          'con el reproductor abierto. Con la letra abierta ya no se apaga '
+          'nunca, ahora también en iPhone.',
+      'El HiFi / FLAC de GhostMusic viene de los servidores de Monochrome. '
+          'Ahora la app se presenta con su propio nombre ante ellos, y en el '
+          'Audio Lab hay un botón para apoyarlos. Una vez al día, si escuchás '
+          'bastante en HiFi, te sale una tarjetita para echarles la mano.',
+    ],
+    fixes: <String>[
+      'Las letras que traían signos raros como &amp; o &#39; ya se ven con '
+          'su signo normal.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.81',
     date: '13 dic 2026',
     intro: 'Adiós al silencio raro al empezar la mezcla 🎧',

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/widgets.dart';
@@ -113,6 +114,58 @@ class JustAudioPlayerService
   /// Modo DJ (beat-matching): velocidad extra de la canción que se va
   /// mientras se mezcla (1 = normal). La que entra no se toca.
   static double djOutgoingTempo = 1.0;
+
+  /// Cambio de calidad a media canción (Opus ↔ FLAC, como Mochy): la que
+  /// suena baja suave, se carga la otra en silencio en el mismo punto y sube
+  /// suave. Sin el corte seco de antes.
+  bool _ghostSwapSilent = false;
+
+  static Future<void> ghostSwapFadeOut() async {
+    for (final instance in _ghostInstances.toList()) {
+      await instance._ghostSwapFade(out: true);
+    }
+  }
+
+  static Future<void> ghostSwapFadeIn() async {
+    for (final instance in _ghostInstances.toList()) {
+      await instance._ghostSwapFade(out: false);
+    }
+  }
+
+  Future<void> _ghostSwapFade({required bool out}) async {
+    if (_disposed) return;
+    if (!out && !_ghostSwapSilent) return;
+    // En plena mezcla no se toca: el volumen lo lleva la mezcla.
+    if (_crossfadeRamp != null || _tailRamp != null) {
+      _ghostSwapSilent = false;
+      return;
+    }
+    _ghostSwapSilent = out;
+    final player = _player;
+    final target = _masterVolume.clamp(0.0, 1.0).toDouble();
+    const steps = 12;
+    final total = out ? 360 : 700;
+    for (var i = 1; i <= steps; i++) {
+      if (_disposed || !identical(player, _player)) return;
+      // Si en medio del cambio se volvió a pedir lo contrario, se para aquí.
+      if (_ghostSwapSilent != out) return;
+      final t = i / steps;
+      // Curva suave (seno): sin escalones que se oigan.
+      final eased = 0.5 - 0.5 * math.cos(math.pi * t);
+      final volume = out ? target * (1 - eased) : target * eased;
+      try {
+        await player.setVolume(volume);
+      } catch (_) {
+        return;
+      }
+      await Future<void>.delayed(Duration(milliseconds: total ~/ steps));
+    }
+    if (!out) {
+      try {
+        await player.setVolume(_masterVolume.clamp(0.0, 1.0).toDouble());
+      } catch (_) {}
+    }
+  }
 
   static void applyDjOutgoingTempo(double factor) {
     djOutgoingTempo = factor.clamp(0.85, 1.15).toDouble();
@@ -2114,7 +2167,9 @@ class JustAudioPlayerService
         await _applyPlaybackOptions();
         if (Platform.isIOS) {
           try {
-            await _player.setVolume(_masterVolume.clamp(0.0, 1.0));
+            await _player.setVolume(
+              _ghostSwapSilent ? 0 : _masterVolume.clamp(0.0, 1.0),
+            );
           } catch (_) {}
         }
         if (generation != _playbackGeneration) {
@@ -2516,7 +2571,9 @@ class JustAudioPlayerService
         await _applyPlaybackOptions();
         if (Platform.isIOS) {
           try {
-            await _player.setVolume(_masterVolume.clamp(0.0, 1.0));
+            await _player.setVolume(
+              _ghostSwapSilent ? 0 : _masterVolume.clamp(0.0, 1.0),
+            );
           } catch (_) {}
         }
         if (generation != _playbackGeneration) {

@@ -84,6 +84,7 @@ import 'track_change_transition.dart';
 import 'uniform_playback_slider_track_shape.dart';
 import 'wavy_playback_seek_bar.dart';
 import '../../../radio/ghost_live.dart';
+import '../../../personalize/ghost_screen_awake.dart';
 
 part 'classic_vinyl_player_layout.dart';
 part 'spotify_player_layout.dart';
@@ -423,8 +424,24 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    // Pantalla encendida con el reproductor abierto (opción de Ajustes).
+    GhostScreenAwake.setPlayerVisible(widget.active);
+  }
+
+  @override
+  void dispose() {
+    GhostScreenAwake.setPlayerVisible(false);
+    super.dispose();
+  }
+
+  @override
   void didUpdateWidget(covariant PlayerPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.active != widget.active) {
+      GhostScreenAwake.setPlayerVisible(widget.active);
+    }
     // The full player is retained behind the browsing tabs. Open the queue
     // once per visit, not on playback updates or dependency changes, so the
     // user can still close it for the remainder of the current visit.
@@ -3861,6 +3878,64 @@ class _PlaybackQueuePanelState extends ConsumerState<_PlaybackQueuePanel> {
                           ),
                         ),
                       ],
+                    ),
+                    // AutoMix directo desde la cola (como BitChord): prende
+                    // o apaga la mezcla tipo DJ sin ir al Audio Lab.
+                    const SizedBox(height: 6),
+                    ListenableBuilder(
+                      listenable: GhostDjMode.instance,
+                      builder: (context, _) {
+                        final dj = GhostDjMode.instance;
+                        final on = dj.automixActive;
+                        return SwitchListTile.adaptive(
+                          key: const ValueKey('queue-automix-toggle'),
+                          contentPadding: const EdgeInsets.only(left: 4),
+                          dense: true,
+                          value: on,
+                          secondary: Icon(
+                            Icons.auto_awesome_rounded,
+                            color: on
+                                ? colors.primary
+                                : AppColors.contentSubtitleFor(context),
+                          ),
+                          title: const Text(
+                            'AutoMix',
+                            style: TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                          subtitle: Text(
+                            on
+                                ? 'Las canciones se mezclan como DJ'
+                                : 'Mezcla las canciones como DJ',
+                            style: TextStyle(
+                              color: AppColors.contentSubtitleFor(context),
+                              fontSize: 12,
+                            ),
+                          ),
+                          onChanged: (value) {
+                            unawaited(HapticFeedback.selectionClick());
+                            if (value) {
+                              dj.setStyle('automix');
+                              dj.setEnabled(true);
+                              final settings = ref
+                                  .read(settingsControllerProvider)
+                                  .value;
+                              if (settings?.crossfadeEnabled != true) {
+                                final controller = ref.read(
+                                  settingsControllerProvider.notifier,
+                                );
+                                unawaited(controller.setCrossfadeEnabled(true));
+                                unawaited(
+                                  controller.setCrossfadeDuration(
+                                    const Duration(seconds: 8),
+                                  ),
+                                );
+                              }
+                            } else {
+                              dj.setEnabled(false);
+                            }
+                          },
+                        );
+                      },
                     ),
                   ],
                 ),

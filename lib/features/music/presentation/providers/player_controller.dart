@@ -2635,17 +2635,32 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
 
   /// GhostMusic: vuelve a pedir el audio de la canción que suena (por
   /// ejemplo después de elegir otra fuente a mano) y sigue desde donde iba.
+  ///
+  /// El cambio va con fundido (como Mochy al pasar de Opus a FLAC): la
+  /// canción sigue sonando mientras se busca la otra calidad; ya que está,
+  /// baja suave, se cambia en el punto exacto donde iba y sube suave.
   Future<void> ghostReloadCurrentStream() async {
     if (_disposed) return;
     final track = _playingRemoteTrack;
     if (track == null) return;
     final position = state.value?.position ?? Duration.zero;
-    await _refreshAndReplayRemote(
-      track,
-      _playRequestId,
-      resumePosition: position,
-      expectedQueueEntryId: _currentRemoteQueueEntryId,
-    );
+    var faded = false;
+    try {
+      await _refreshAndReplayRemote(
+        track,
+        _playRequestId,
+        resumePosition: position,
+        expectedQueueEntryId: _currentRemoteQueueEntryId,
+        beforeLoad: () async {
+          await JustAudioPlayerService.ghostSwapFadeOut();
+          faded = true;
+          // Donde va ahora (siguió sonando mientras se buscaba).
+          return state.value?.position;
+        },
+      );
+    } finally {
+      if (faded) await JustAudioPlayerService.ghostSwapFadeIn();
+    }
   }
 
   Future<void> _refreshAndReplayRemote(
@@ -2655,6 +2670,7 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     required String? expectedQueueEntryId,
     AudioResolutionMode mode = AudioResolutionMode.primaryThenFallback,
     void Function(TrackInfo track)? onResolved,
+    Future<Duration?> Function()? beforeLoad,
   }) async {
     if (!_isCurrentRemoteSelection(track, requestId, expectedQueueEntryId)) {
       return;
@@ -2681,6 +2697,13 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     }
 
     onResolved?.call(refreshed);
+    if (beforeLoad != null) {
+      final at = await beforeLoad();
+      if (at != null && at > Duration.zero) resumePosition = at;
+      if (!_isCurrentRemoteSelection(track, requestId, expectedQueueEntryId)) {
+        return;
+      }
+    }
     _replaceCurrentRemoteTrack(refreshed);
     _remotePrefetch.invalidate();
     final service = ref.read(playerServiceProvider);

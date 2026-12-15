@@ -228,6 +228,14 @@ public class GhostLockArtworkPlugin: NSObject, FlutterPlugin {
         sensitivity: (args["sensitivity"] as? NSNumber)?.floatValue ?? 0.5
       )
       result(nil)
+    case "setKeepScreenOn":
+      // Pantalla encendida con la letra o el reproductor abiertos.
+      let args = call.arguments as? [String: Any] ?? [:]
+      let enabled = (args["enabled"] as? Bool) ?? false
+      DispatchQueue.main.async {
+        UIApplication.shared.isIdleTimerDisabled = enabled
+      }
+      result(nil)
     case "setKaraoke":
       // Karaoke en iPhone: quita la voz del centro de la canción.
       let args = call.arguments as? [String: Any] ?? [:]
