@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import '../../features/music/domain/entities/track_info.dart';
 import '../../features/sound/ghost_flac_resolver.dart';
+import '../../features/sound/ghost_sound.dart';
 import '../youtube_music/playback/innertube_playback_service.dart';
 import '../youtube_music/playback/innertube_video_id.dart';
 import 'audio_stream_resolver.dart';
@@ -47,10 +50,32 @@ final class InnerTubeAudioResolver
       );
     }
     if (mode != AudioResolutionMode.fallbackOnly) {
-      final hifiResolved = await GhostFlacResolver.instance.resolveForTrack(
+      final hifiFuture = GhostFlacResolver.instance.resolveForTrack(
         track,
         shouldContinue: shouldContinue,
       );
+      // Se espera al HiFi solo un rato (Ajustes del Audio Lab). Si tarda
+      // más, la canción arranca ya en Opus y el HiFi se sigue buscando por
+      // detrás: cuando llega, la canción se pasa sola (con fundido).
+      final waitMs = (GhostSoundSettings.instance.hifiWaitSeconds * 1000)
+          .round();
+      AudioStreamResolution? hifiResolved;
+      try {
+        hifiResolved = await hifiFuture.timeout(
+          Duration(milliseconds: waitMs),
+        );
+      } on TimeoutException {
+        unawaited(
+          hifiFuture.then(
+            (late) {
+              if (late != null && late.isUsable) {
+                GhostFlacResolver.instance.announceLateHiFi(track);
+              }
+            },
+            onError: (Object _) {},
+          ),
+        );
+      }
       if (hifiResolved != null && hifiResolved.isUsable) {
         return hifiResolved;
       }

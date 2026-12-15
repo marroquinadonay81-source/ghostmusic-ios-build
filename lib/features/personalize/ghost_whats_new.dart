@@ -34,6 +34,23 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.83',
+    date: '15 dic 2026',
+    intro: 'El HiFi ya no te deja sin música 🎶',
+    improvements: <String>[
+      'Nuevo en el Audio Lab: "Esperar al HiFi". Escogés cuántos segundos '
+          'esperar al FLAC (de 1 a 10, viene en 4). Si tarda más, la canción '
+          'arranca de una vez en Opus y, cuando el FLAC llega, se pasa sola '
+          'a HiFi con un fundido suave, sin que tengás que hacer nada.',
+    ],
+    fixes: <String>[
+      'Con HiFi prendido, algunas canciones salían en AAC y no sonaban. '
+          'Ahora, si el servidor no tiene el FLAC, la canción suena en Opus.',
+      'La app vuelve a presentarse ante los servidores de música como antes: '
+          'con el cambio de la versión pasada el HiFi podía dejar de salir.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.82',
     date: '15 dic 2026',
     intro: 'Descargas que no se rinden y cambios de calidad suavecitos 💚',

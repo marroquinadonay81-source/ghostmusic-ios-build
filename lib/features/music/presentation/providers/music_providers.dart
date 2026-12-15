@@ -127,6 +127,7 @@ import 'audio_stream_quality.dart';
 import 'player_font.dart';
 import '../../../sound/ghost_license.dart';
 import '../../../sound/ghost_sound.dart';
+import '../../../sound/ghost_flac_resolver.dart' show GhostFlacResolver;
 import 'youtube_music_auth_controller.dart';
 import 'player/catalog_playback_item.dart';
 import 'player/catalog_playlist_playback.dart';

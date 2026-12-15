@@ -536,6 +536,26 @@ class GhostAudioLabPage extends ConsumerWidget {
                 onChanged: (value) => apply(wifi: false, value: value),
               ),
             const SizedBox(height: 6),
+            // Cuánto esperar al FLAC (como el "provider wait" de Mochy).
+            _SliderRow(
+              icon: Icons.hourglass_bottom_rounded,
+              label: 'Esperar al HiFi',
+              value: (settings.hifiWaitSeconds - 1) / 9,
+              display: '${settings.hifiWaitSeconds.round()} s',
+              onChanged: (v) =>
+                  settings.setHifiWaitSeconds((1 + v * 9).roundToDouble()),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6, left: 4, right: 4),
+              child: Text(
+                'Si el FLAC tarda más que esto, la canción arranca de una vez '
+                'en Opus y se pasa sola a HiFi cuando llegue, con un fundido.',
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.6),
+                  fontSize: 12,
+                ),
+              ),
+            ),
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.extension_rounded, color: Color(0xFF00E5A3)),

@@ -436,6 +436,9 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
       _sessionSaveTimer?.cancel();
       _sessionSaveTimer = null;
     });
+    // HiFi que llegó tarde (la canción arrancó en Opus por esperar poco).
+    final lateHiFi = GhostFlacResolver.lateHiFi.listen(_onLateHiFi);
+    ref.onDispose(() => unawaited(lateHiFi.cancel()));
     final hasTrack =
         (initialSnapshot.title?.isNotEmpty ?? false) ||
         (initialSnapshot.trackId?.isNotEmpty ?? false);
@@ -2639,6 +2642,30 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
   /// El cambio va con fundido (como Mochy al pasar de Opus a FLAC): la
   /// canción sigue sonando mientras se busca la otra calidad; ya que está,
   /// baja suave, se cambia en el punto exacto donde iba y sube suave.
+  /// Llegó el FLAC de una canción que arrancó en Opus: si es la que suena,
+  /// se pasa a HiFi ahí mismo (con fundido, en el mismo punto). Si es una de
+  /// las que siguen, se olvida lo ya preparado para que entre en HiFi.
+  String? _lateHiFiDoneFor;
+
+  void _onLateHiFi(TrackInfo track) {
+    if (_disposed) return;
+    bool same(TrackInfo a, TrackInfo b) =>
+        (a.url.isNotEmpty && a.url == b.url) ||
+        (a.id.isNotEmpty && a.id == b.id);
+    final current = _playingRemoteTrack;
+    if (current != null && same(current, track)) {
+      if (current.streamExtension?.toLowerCase() == 'flac') return;
+      if (!GhostSoundSettings.instance.hifiMultiSource) return;
+      // Una sola vez por canción (nada de cambiar y cambiar).
+      final key = current.url.isNotEmpty ? current.url : current.id;
+      if (_lateHiFiDoneFor == key) return;
+      _lateHiFiDoneFor = key;
+      unawaited(ghostReloadCurrentStream());
+      return;
+    }
+    _remotePrefetch.invalidate();
+  }
+
   Future<void> ghostReloadCurrentStream() async {
     if (_disposed) return;
     final track = _playingRemoteTrack;

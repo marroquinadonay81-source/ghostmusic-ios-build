@@ -98,6 +98,11 @@ class GhostSoundSettings extends ChangeNotifier {
   bool hifiOnWifi = false;
   bool hifiOnData = false;
 
+  /// Cuánto esperar al HiFi / FLAC antes de arrancar la canción en Opus (como
+  /// el "provider wait" de Mochy). Si el FLAC llega después, la canción se
+  /// pasa sola a HiFi con un fundido.
+  double hifiWaitSeconds = 4;
+
   /// true = en Wi-Fi (en PC siempre, porque ahí no hay datos móviles).
   bool onWifi = true;
   Timer? _networkTimer;
@@ -239,6 +244,9 @@ class GhostSoundSettings extends ChangeNotifier {
       hifiMultiSource = data['hifiMultiSource'] as bool? ?? false;
       hifiOnWifi = data['hifiOnWifi'] as bool? ?? hifiMultiSource;
       hifiOnData = data['hifiOnData'] as bool? ?? hifiMultiSource;
+      hifiWaitSeconds = ((data['hifiWaitSeconds'] as num?)?.toDouble() ?? 4)
+          .clamp(1.0, 10.0)
+          .toDouble();
       if (!opusDefault) {
         hifiOnWifi = false;
         hifiOnData = false;
@@ -286,6 +294,7 @@ class GhostSoundSettings extends ChangeNotifier {
           'hifiMultiSource': hifiMultiSource,
           'hifiOnWifi': hifiOnWifi,
           'hifiOnData': hifiOnData,
+          'hifiWaitSeconds': hifiWaitSeconds,
           'flacEndpoint': flacEndpoint,
           'outputDevice': outputDevice,
           'outputDeviceName': outputDeviceName,
@@ -352,6 +361,11 @@ class GhostSoundSettings extends ChangeNotifier {
     karaoke = value;
     _changed(structural: true);
     _syncAndroidKaraoke();
+  }
+
+  void setHifiWaitSeconds(double value) {
+    hifiWaitSeconds = value.clamp(1.0, 10.0).toDouble();
+    _changed();
   }
 
   void setHifiEnhance(bool value) {
