@@ -173,30 +173,57 @@ class JustAudioPlayerService
       return;
     }
     _ghostSwapSilent = out;
+    if (out) _ghostSwapSilentSince = DateTime.now();
     final player = _player;
     final target = _deckVolume(player, _masterVolume);
     const steps = 12;
     final total = out ? 360 : 700;
-    for (var i = 1; i <= steps; i++) {
-      if (_disposed || !identical(player, _player)) return;
-      // Si en medio del cambio se volvió a pedir lo contrario, se para aquí.
-      if (_ghostSwapSilent != out) return;
-      final t = i / steps;
-      // Curva suave (seno): sin escalones que se oigan.
-      final eased = 0.5 - 0.5 * math.cos(math.pi * t);
-      final volume = out ? target * (1 - eased) : target * eased;
-      try {
-        await player.setVolume(volume);
-      } catch (_) {
-        return;
+    var superseded = false;
+    try {
+      for (var i = 1; i <= steps; i++) {
+        if (_disposed || !identical(player, _player)) break;
+        // Si en medio del cambio se volvió a pedir lo contrario, se para aquí.
+        if (_ghostSwapSilent != out) {
+          superseded = true;
+          return;
+        }
+        final t = i / steps;
+        // Curva suave (seno): sin escalones que se oigan.
+        final eased = 0.5 - 0.5 * math.cos(math.pi * t);
+        final volume = out ? target * (1 - eased) : target * eased;
+        try {
+          await player.setVolume(volume);
+        } catch (_) {
+          break;
+        }
+        await Future<void>.delayed(Duration(milliseconds: total ~/ steps));
       }
-      await Future<void>.delayed(Duration(milliseconds: total ~/ steps));
+    } finally {
+      if (!out && !_disposed && !superseded) {
+        // Siempre se termina con volumen, aunque el reproductor haya
+        // cambiado a media subida (antes se podía quedar todo en silencio y
+        // ninguna canción volvía a sonar).
+        _ghostSwapSilent = false;
+        try {
+          await _player.setVolume(_deckVolume(_player, _masterVolume));
+        } catch (_) {}
+      }
     }
-    if (!out) {
-      try {
-        await player.setVolume(_deckVolume(player, _masterVolume));
-      } catch (_) {}
+  }
+
+  /// Desde cuándo está en silencio por un cambio de calidad.
+  DateTime _ghostSwapSilentSince = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// En silencio por un cambio de calidad, pero nunca más de 15 s (por si el
+  /// fundido de subida no llegó a correr).
+  bool get _swapSilentNow {
+    if (!_ghostSwapSilent) return false;
+    if (DateTime.now().difference(_ghostSwapSilentSince) >
+        const Duration(seconds: 15)) {
+      _ghostSwapSilent = false;
+      return false;
     }
+    return true;
   }
 
   static void applyDjOutgoingTempo(double factor) {
@@ -2220,7 +2247,7 @@ class JustAudioPlayerService
         // prendido). En Android antes se quedaba el de la canción anterior.
         try {
           await _player.setVolume(
-            _ghostSwapSilent ? 0 : _deckVolume(_player, _masterVolume),
+            _swapSilentNow ? 0 : _deckVolume(_player, _masterVolume),
           );
         } catch (_) {}
         if (generation != _playbackGeneration) {
@@ -2624,7 +2651,7 @@ class JustAudioPlayerService
         // prendido). En Android antes se quedaba el de la canción anterior.
         try {
           await _player.setVolume(
-            _ghostSwapSilent ? 0 : _deckVolume(_player, _masterVolume),
+            _swapSilentNow ? 0 : _deckVolume(_player, _masterVolume),
           );
         } catch (_) {}
         if (generation != _playbackGeneration) {

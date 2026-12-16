@@ -229,9 +229,10 @@ class GhostFlacResolver extends ChangeNotifier {
   /// HiFi que llegó tarde: la canción ya había arrancado en Opus porque el
   /// FLAC tardó más de lo que se espera (Audio Lab). El reproductor escucha
   /// esto y, si es la que suena, se pasa a HiFi con un fundido.
-  /// El enlace directo `/track/<id>` de Monochrome ya no suena desde la app
-  /// (desde dic 2026 piden una verificación en su página). Queda apagado.
-  static bool monochromeDirectStillWorks = false;
+  /// Enlace directo `/track/<id>` de Monochrome como último recurso, igual
+  /// que antes de la 1.6.85 (con eso sí sonaban las canciones del catálogo
+  /// HiFi cuando no aparecían en YouTube).
+  static bool monochromeDirectStillWorks = true;
 
   static final StreamController<TrackInfo> _lateHiFi =
       StreamController<TrackInfo>.broadcast();

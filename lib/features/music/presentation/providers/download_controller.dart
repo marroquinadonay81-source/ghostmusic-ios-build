@@ -135,8 +135,8 @@ class DownloadController extends Notifier<Map<String, DownloadTaskState>> {
   /// descargas un álbum y después otro, los dos avanzan (antes el segundo
   /// parecía cancelar al primero).
   ///
-  /// Hasta 6 a la vez (como Monochrome).
-  static const _maxParallel = 6;
+  /// 3 a la vez, como antes: con 6 YouTube frenaba las descargas.
+  static const _maxParallel = 3;
 
   /// Intentos por canción antes de darla por fallida.
   static const _maxAttempts = 3;

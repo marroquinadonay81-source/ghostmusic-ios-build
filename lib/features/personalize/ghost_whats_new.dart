@@ -34,6 +34,23 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.91',
+    date: '15 dic 2026',
+    intro: 'Arreglos para que todo vuelva a sonar 🔧',
+    improvements: <String>[
+      'Las descargas vuelven a bajar de 3 en 3, como antes, que era más '
+          'estable.',
+    ],
+    fixes: <String>[
+      'Después de cambiar entre Opus y HiFi, a veces la música se quedaba en '
+          'silencio y ninguna canción volvía a sonar. Ya no pasa.',
+      'Las canciones del catálogo HiFi que no aparecen en YouTube vuelven a '
+          'sonar como antes.',
+      'En el Audio Lab, "Modo y calidad de audio" ya se puede deslizar: con '
+          'las opciones nuevas no cabía y se quedaba trabado.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.90',
     date: '15 dic 2026',
     intro: 'Volumen parejo 🎚️',

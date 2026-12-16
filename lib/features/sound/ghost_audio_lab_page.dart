@@ -499,7 +499,10 @@ class GhostAudioLabPage extends ConsumerWidget {
       context,
       ListenableBuilder(
         listenable: settings,
-        builder: (context, _) => Column(
+        // Se puede deslizar: con las opciones nuevas ya no cabía en la
+        // pantalla y se quedaba trabado.
+        builder: (context, _) => SingleChildScrollView(
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -619,6 +622,7 @@ class GhostAudioLabPage extends ConsumerWidget {
                   onTap: () => settings.setQuality(q),
                 ),
           ],
+        ),
         ),
       ),
     );
