@@ -15,6 +15,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'ghost_flac_resolver.dart';
+
 /// Tipo de servidor.
 enum GhostSourceKind {
   /// Como tracks.monochrome.st: `/search/tracks?q=` y `/track/<id>`.
@@ -319,8 +321,33 @@ class GhostAudioSources extends ChangeNotifier {
     }
   }
 
-  /// Prueba rápida: busca una canción conocida y mide cuánto tarda.
-  static Future<String> test(GhostAudioSource source) async {
+  /// Prueba de verdad: pide una canción conocida a esa fuente y revisa los
+  /// primeros bytes del audio. Solo sale ✅ si de verdad da FLAC (antes
+  /// bastaba con que la búsqueda respondiera, y Monochrome salía "Funciona"
+  /// aunque ya no diera el FLAC).
+  static Future<String> test(GhostAudioSource source) =>
+      GhostFlacResolver.instance.testSourceForReal(source);
+
+  /// Probando todas a la vez (para el botón de arriba).
+  final ValueNotifier<bool> testingAll = ValueNotifier<bool>(false);
+
+  Future<void> testAll() async {
+    if (testingAll.value) return;
+    testingAll.value = true;
+    try {
+      await Future.wait(
+        _sources.where((s) => s.enabled).map((source) async {
+          final result = await test(source);
+          report(source.id, ok: result.startsWith('✅'), note: result);
+        }),
+      );
+    } finally {
+      testingAll.value = false;
+    }
+  }
+
+  /// Prueba vieja (solo la búsqueda). Se deja por si hace falta.
+  static Future<String> quickTest(GhostAudioSource source) async {
     final watch = Stopwatch()..start();
     switch (source.kind) {
       case GhostSourceKind.monochrome:
@@ -385,6 +412,24 @@ class _GhostAudioSourcesPage extends StatelessWidget {
                 style: TextStyle(
                   color: scheme.onSurface.withValues(alpha: 0.65),
                   height: 1.35,
+                ),
+              ),
+              const SizedBox(height: 10),
+              ValueListenableBuilder<bool>(
+                valueListenable: store.testingAll,
+                builder: (context, testing, _) => FilledButton.tonalIcon(
+                  onPressed: testing ? null : () => unawaited(store.testAll()),
+                  icon: testing
+                      ? const SizedBox.square(
+                          dimension: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.fact_check_rounded),
+                  label: Text(
+                    testing
+                        ? 'Probando cuáles dan FLAC…'
+                        : 'Probar cuáles dan FLAC de verdad',
+                  ),
                 ),
               ),
               const SizedBox(height: 12),

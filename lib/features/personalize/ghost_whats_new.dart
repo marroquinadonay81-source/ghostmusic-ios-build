@@ -34,6 +34,21 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.84',
+    date: '15 dic 2026',
+    intro: 'Sabé cuáles fuentes de verdad te dan FLAC 🔎',
+    improvements: <String>[
+      'En Audio Lab › Fuentes de audio hay un botón nuevo: "Probar cuáles '
+          'dan FLAC de verdad". Le pide una canción a cada fuente y te dice '
+          'si te da FLAC (con los bits y kHz), si solo da calidad normal o si '
+          'no dio nada. Así sabés cuáles dejar arriba y cuáles apagar.',
+    ],
+    fixes: <String>[
+      'Monochrome salía "Funciona" aunque ya no diera el FLAC, porque solo se '
+          'revisaba la búsqueda. Ahora la prueba revisa el audio de verdad.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.83',
     date: '15 dic 2026',
     intro: 'El HiFi ya no te deja sin música 🎶',

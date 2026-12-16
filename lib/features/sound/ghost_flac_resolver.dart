@@ -1221,6 +1221,35 @@ class GhostFlacResolver extends ChangeNotifier {
   static const Symbol _attemptsZoneKey = #ghostResolveAttempts;
 
   /// Prueba UNA fuente y anota cómo le fue.
+  /// Prueba de verdad una fuente (Fuentes de audio): le pide una canción
+  /// conocida y revisa que el audio que manda sea FLAC (o ALAC) sin pérdida.
+  Future<String> testSourceForReal(GhostAudioSource source) async {
+    final watch = Stopwatch()..start();
+    GhostHiFiResolvedStream? stream;
+    try {
+      stream = await _trySource(
+        source,
+        title: 'Blinding Lights',
+        artist: 'The Weeknd',
+        durationSeconds: 200,
+        ignoreRest: true,
+        timeScale: 2,
+      );
+    } catch (_) {
+      stream = null;
+    }
+    final ms = watch.elapsedMilliseconds;
+    if (stream == null) return '❌ No dio la canción ($ms ms)';
+    final codec = stream.codec.toLowerCase();
+    if (codec != 'flac' && codec != 'alac') {
+      final kbps = stream.bitrate > 0 ? ' ${stream.bitrate ~/ 1000} kbps' : '';
+      return '⚠️ Da$kbps, no es HiFi ($ms ms)';
+    }
+    final khz = (stream.sampleRate / 1000)
+        .toStringAsFixed(stream.sampleRate % 1000 == 0 ? 0 : 1);
+    return '✅ ${codec.toUpperCase()} ${stream.bitDepth}-bit · $khz kHz ($ms ms)';
+  }
+
   Future<GhostHiFiResolvedStream?> _trySource(
     GhostAudioSource source, {
     required String title,
