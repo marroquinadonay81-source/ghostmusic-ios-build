@@ -20,6 +20,32 @@ class GhostScreenAwake {
 
   /// Opción de Ajustes: mantener la pantalla encendida en el reproductor.
   static final ValueNotifier<bool> enabled = ValueNotifier<bool>(false);
+
+  /// Opción de Ajustes: efecto vidrio en las canciones de las listas (como
+  /// el "Liquid Glass" de AuraMusic: transparente y con brillo, sin
+  /// desenfoque para que no pese al deslizar).
+  static final ValueNotifier<bool> glassSongs = ValueNotifier<bool>(false);
+  static const _glassKey = 'ghost_glass_song_tiles';
+
+  static Future<void> setGlassSongs(bool value) async {
+    glassSongs.value = value;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_glassKey, value);
+    } catch (_) {}
+  }
+
+  /// Opción de Ajustes: ocultar la rayita de arriba del reproductor.
+  static final ValueNotifier<bool> hideGrabber = ValueNotifier<bool>(false);
+  static const _grabberKey = 'ghost_hide_player_grabber';
+
+  static Future<void> setHideGrabber(bool value) async {
+    hideGrabber.value = value;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_grabberKey, value);
+    } catch (_) {}
+  }
   static bool _loaded = false;
   static bool _playerVisible = false;
   static int _lyricsOpen = 0;
@@ -34,6 +60,8 @@ class GhostScreenAwake {
     try {
       final prefs = await SharedPreferences.getInstance();
       enabled.value = prefs.getBool(_prefsKey) ?? false;
+      hideGrabber.value = prefs.getBool(_grabberKey) ?? false;
+      glassSongs.value = prefs.getBool(_glassKey) ?? false;
     } catch (_) {}
     _apply();
   }

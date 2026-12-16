@@ -1,3 +1,4 @@
+import '../../player/ghost_loudness.dart';
 import 'innertube_stream_models.dart';
 
 /// Parses the public shape of an InnerTube player JSON response.
@@ -40,6 +41,13 @@ final class InnerTubePlayerResponseParser {
       videoOnly: true,
     );
     final details = _asMap(payload['videoDetails']);
+    // Volumen parejo: qué tan fuerte viene grabada la canción.
+    final audioConfig = _asMap(_asMap(payload['playerConfig'])?['audioConfig']);
+    final loudness = audioConfig?['loudnessDb'];
+    final loudVideo = _text(details?['videoId']);
+    if (loudness is num && loudVideo != null) {
+      GhostLoudness.remember(loudVideo, loudness.toDouble());
+    }
 
     return InnerTubeParsedPlayerResponse(
       clientId: normalizedClientId,

@@ -85,6 +85,7 @@ import 'uniform_playback_slider_track_shape.dart';
 import 'wavy_playback_seek_bar.dart';
 import '../../../radio/ghost_live.dart';
 import '../../../personalize/ghost_screen_awake.dart';
+import '../../../sound/ghost_devices.dart';
 
 part 'classic_vinyl_player_layout.dart';
 part 'spotify_player_layout.dart';
@@ -2575,7 +2576,23 @@ class _ApplePlayerGrabber extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final indicator = Center(
+    // Opción de Ajustes (como BitChord): ocultar la rayita de arriba. Se
+    // sigue pudiendo tocar o deslizar ahí para cerrar el reproductor.
+    final indicator = ValueListenableBuilder<bool>(
+      valueListenable: GhostScreenAwake.hideGrabber,
+      builder: (context, hidden, child) => AnimatedOpacity(
+        opacity: hidden ? 0 : 1,
+        duration: const Duration(milliseconds: 200),
+        child: child,
+      ),
+      child: _grabberBar(context),
+    );
+    final collapse = onCollapse;
+    return _grabberShell(indicator, collapse);
+  }
+
+  Widget _grabberBar(BuildContext context) {
+    return Center(
       child: Container(
         width: 52,
         height: 5,
@@ -2587,7 +2604,9 @@ class _ApplePlayerGrabber extends StatelessWidget {
         ),
       ),
     );
-    final collapse = onCollapse;
+  }
+
+  Widget _grabberShell(Widget indicator, VoidCallback? collapse) {
     if (collapse == null) {
       return ExcludeSemantics(
         child: SizedBox(
@@ -3748,6 +3767,22 @@ class _PlaybackQueuePanelState extends ConsumerState<_PlaybackQueuePanel> {
                                   ),
                           ),
                         ),
+                        // Escuchar en otro equipo (Mis dispositivos).
+                        SizedBox.square(
+                          dimension: 48,
+                          child: IconButton(
+                            key: const ValueKey('queue-devices'),
+                            tooltip: 'Escuchar en…',
+                            padding: EdgeInsets.zero,
+                            icon: const Icon(
+                              Icons.speaker_group_rounded,
+                              size: 24,
+                            ),
+                            color: AppColors.contentHeadingFor(context),
+                            onPressed: () =>
+                                unawaited(showGhostDevices(context)),
+                          ),
+                        ),
                         SizedBox.square(
                           dimension: 48,
                           child: IconButton(
@@ -3793,7 +3828,7 @@ class _PlaybackQueuePanelState extends ConsumerState<_PlaybackQueuePanel> {
                               ),
                             ),
                             style: FilledButton.styleFrom(
-                              minimumSize: const Size.fromHeight(42),
+                              minimumSize: const Size.fromHeight(36),
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 8,
                               ),
@@ -3804,9 +3839,8 @@ class _PlaybackQueuePanelState extends ConsumerState<_PlaybackQueuePanel> {
                                   .withValues(alpha: 0.35),
                               disabledForegroundColor: colors.onPrimary
                                   .withValues(alpha: 0.75),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
+                              // Píldoras finas como la cola de Apple Music.
+                              shape: const StadiumBorder(),
                             ),
                           ),
                         ),
@@ -3820,7 +3854,7 @@ class _PlaybackQueuePanelState extends ConsumerState<_PlaybackQueuePanel> {
                                 ? _scrollToCurrentEntry
                                 : null,
                             style: FilledButton.styleFrom(
-                              minimumSize: const Size.fromHeight(42),
+                              minimumSize: const Size.fromHeight(36),
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 4,
                               ),
@@ -3833,9 +3867,8 @@ class _PlaybackQueuePanelState extends ConsumerState<_PlaybackQueuePanel> {
                                   .withValues(alpha: 0.35),
                               disabledForegroundColor: colors.onPrimary
                                   .withValues(alpha: 0.75),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
+                              // Píldoras finas como la cola de Apple Music.
+                              shape: const StadiumBorder(),
                             ),
                             child: FittedBox(
                               fit: BoxFit.scaleDown,
@@ -3860,7 +3893,7 @@ class _PlaybackQueuePanelState extends ConsumerState<_PlaybackQueuePanel> {
                               child: Text(strings.next, maxLines: 1),
                             ),
                             style: FilledButton.styleFrom(
-                              minimumSize: const Size.fromHeight(42),
+                              minimumSize: const Size.fromHeight(36),
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 8,
                               ),
@@ -3871,9 +3904,8 @@ class _PlaybackQueuePanelState extends ConsumerState<_PlaybackQueuePanel> {
                                   .withValues(alpha: 0.35),
                               disabledForegroundColor: colors.onPrimary
                                   .withValues(alpha: 0.75),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
+                              // Píldoras finas como la cola de Apple Music.
+                              shape: const StadiumBorder(),
                             ),
                           ),
                         ),

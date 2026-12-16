@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'ghost_audio_lab.dart';
@@ -868,9 +869,67 @@ class _GhostYoutubeVideoFrameState extends State<GhostYoutubeVideoFrame> {
   String? _flash;
   Timer? _flashTimer;
 
+  /// Controles bloqueados (como AuraMusic): los toques no hacen nada, solo
+  /// aparece el botón para desbloquear.
+  bool _locked = false;
+  bool _showUnlock = false;
+  Timer? _unlockTimer;
+
+  /// Marcas de SponsorBlock del video (partes que no son la canción).
+  List<GhostSponsorSegment> _segments = const [];
+  String? _segmentsFor;
+
   @override
   void initState() {
     super.initState();
+    _scheduleHide();
+    _loadSegments();
+  }
+
+  @override
+  void didUpdateWidget(covariant GhostYoutubeVideoFrame oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.url != widget.url) _loadSegments();
+  }
+
+  void _loadSegments() {
+    final id = YouTubeClipCanvasResolver
+        .videoIdByUrl[widget.url.removeFragment().toString()];
+    if (id == null || id == _segmentsFor) return;
+    _segmentsFor = id;
+    _segments = const [];
+    unawaited(
+      GhostSponsorBlock.segmentsFor(id).then((list) {
+        if (mounted && _segmentsFor == id) setState(() => _segments = list);
+      }),
+    );
+  }
+
+  void _tapLocked() {
+    setState(() => _showUnlock = true);
+    _unlockTimer?.cancel();
+    _unlockTimer = Timer(const Duration(milliseconds: 2500), () {
+      if (mounted) setState(() => _showUnlock = false);
+    });
+  }
+
+  void _setLocked(bool locked) {
+    HapticFeedback.mediumImpact();
+    _unlockTimer?.cancel();
+    setState(() {
+      _locked = locked;
+      _showUnlock = false;
+      _controls = !locked;
+    });
+    if (!locked) _scheduleHide();
+  }
+
+  void _cycleSpeed() {
+    const rates = <double>[0.75, 1.0, 1.25, 1.5, 2.0];
+    final settings = GhostSoundSettings.instance;
+    final index = rates.indexWhere((r) => (r - settings.playbackRate).abs() < 0.01);
+    settings.setPlaybackRate(rates[(index + 1) % rates.length]);
+    HapticFeedback.selectionClick();
     _scheduleHide();
   }
 
@@ -878,6 +937,7 @@ class _GhostYoutubeVideoFrameState extends State<GhostYoutubeVideoFrame> {
   void dispose() {
     _hide?.cancel();
     _flashTimer?.cancel();
+    _unlockTimer?.cancel();
     super.dispose();
   }
 
@@ -983,6 +1043,33 @@ class _GhostYoutubeVideoFrameState extends State<GhostYoutubeVideoFrame> {
                 ),
               ],
             ),
+            // Bloqueado: tapa todos los toques; solo deja ver el botón para
+            // desbloquear.
+            if (_locked)
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _tapLocked,
+                  child: AnimatedOpacity(
+                    opacity: _showUnlock ? 1 : 0,
+                    duration: const Duration(milliseconds: 180),
+                    child: Center(
+                      child: IgnorePointer(
+                        ignoring: !_showUnlock,
+                        child: FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: Colors.black87,
+                            foregroundColor: Colors.white,
+                          ),
+                          onPressed: () => _setLocked(false),
+                          icon: const Icon(Icons.lock_open_rounded),
+                          label: const Text('Desbloquear'),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             if (_flash != null)
               Center(
                 child: Container(
@@ -1005,6 +1092,17 @@ class _GhostYoutubeVideoFrameState extends State<GhostYoutubeVideoFrame> {
                     GestureDetector(
                       onTap: _toggleControls,
                       child: const ColoredBox(color: Color(0x66000000)),
+                    ),
+                    // Bloquear los controles (arriba a la izquierda).
+                    Positioned(
+                      top: widget.fullscreen ? 16 : 6,
+                      left: 6,
+                      child: IconButton(
+                        color: Colors.white,
+                        tooltip: 'Bloquear controles',
+                        icon: const Icon(Icons.lock_outline_rounded),
+                        onPressed: () => _setLocked(true),
+                      ),
                     ),
                     Center(
                       child: Row(
@@ -1058,6 +1156,31 @@ class _GhostYoutubeVideoFrameState extends State<GhostYoutubeVideoFrame> {
                             ),
                           ),
                           const Spacer(),
+                          // Chip de velocidad (como AuraMusic).
+                          ListenableBuilder(
+                            listenable: GhostSoundSettings.instance,
+                            builder: (context, _) {
+                              final rate = GhostSoundSettings.instance.playbackRate;
+                              final label = rate == rate.roundToDouble()
+                                  ? '${rate.round()}x'
+                                  : '${rate}x';
+                              return TextButton(
+                                style: TextButton.styleFrom(
+                                  foregroundColor: Colors.white,
+                                  backgroundColor: Colors.white.withValues(alpha: 0.14),
+                                  minimumSize: const Size(44, 30),
+                                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                                  shape: const StadiumBorder(),
+                                ),
+                                onPressed: _cycleSpeed,
+                                child: Text(
+                                  label,
+                                  style: const TextStyle(fontWeight: FontWeight.w800),
+                                ),
+                              );
+                            },
+                          ),
+                          const SizedBox(width: 4),
                           IconButton(
                             color: Colors.white,
                             tooltip: widget.fullscreen ? 'Salir' : 'Pantalla completa',
@@ -1076,6 +1199,7 @@ class _GhostYoutubeVideoFrameState extends State<GhostYoutubeVideoFrame> {
               ),
             ),
             // Barra roja de progreso (siempre visible, más gruesa con controles).
+            if (!_locked)
             Positioned(
               left: 0,
               right: 0,
@@ -1119,6 +1243,8 @@ class _GhostYoutubeVideoFrameState extends State<GhostYoutubeVideoFrame> {
                       painter: _YtBarPainter(
                         progress: progress,
                         thick: _controls || _scrub != null,
+                        segments: _segments,
+                        totalSeconds: total / 1000,
                       ),
                     ),
                   ),
@@ -1158,9 +1284,16 @@ class _YtRoundButton extends StatelessWidget {
 }
 
 class _YtBarPainter extends CustomPainter {
-  _YtBarPainter({required this.progress, required this.thick});
+  _YtBarPainter({
+    required this.progress,
+    required this.thick,
+    this.segments = const [],
+    this.totalSeconds = 0,
+  });
   final double progress;
   final bool thick;
+  final List<GhostSponsorSegment> segments;
+  final double totalSeconds;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1170,6 +1303,18 @@ class _YtBarPainter extends CustomPainter {
       Rect.fromLTWH(0, y, size.width, h),
       Paint()..color = Colors.white24,
     );
+    // Marcas de SponsorBlock (patrocinio, intro, partes sin música…).
+    if (totalSeconds > 0) {
+      for (final s in segments) {
+        final a = (s.start / totalSeconds).clamp(0.0, 1.0);
+        final b = (s.end / totalSeconds).clamp(0.0, 1.0);
+        if (b <= a) continue;
+        canvas.drawRect(
+          Rect.fromLTWH(size.width * a, y, size.width * (b - a), h),
+          Paint()..color = s.color,
+        );
+      }
+    }
     canvas.drawRect(
       Rect.fromLTWH(0, y, size.width * progress, h),
       Paint()..color = const Color(0xFFFF0033),
@@ -1185,7 +1330,83 @@ class _YtBarPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _YtBarPainter old) =>
-      old.progress != progress || old.thick != thick;
+      old.progress != progress ||
+      old.thick != thick ||
+      !identical(old.segments, segments) ||
+      old.totalSeconds != totalSeconds;
+}
+
+/// Una parte marcada en SponsorBlock (en segundos del video).
+class GhostSponsorSegment {
+  const GhostSponsorSegment(this.start, this.end, this.category);
+  final double start;
+  final double end;
+  final String category;
+
+  /// Los mismos colores que usa SponsorBlock.
+  Color get color => switch (category) {
+    'sponsor' => const Color(0xFF00D400),
+    'selfpromo' => const Color(0xFFFFFF00),
+    'interaction' => const Color(0xFFCC00FF),
+    'intro' => const Color(0xFF00FFFF),
+    'outro' => const Color(0xFF0202ED),
+    'preview' => const Color(0xFF008FD6),
+    'music_offtopic' => const Color(0xFFFF9900),
+    'filler' => const Color(0xFF7300FF),
+    _ => Colors.white70,
+  };
+}
+
+/// SponsorBlock (sponsor.ajay.app, gratis y sin cuenta): marca en la barra
+/// del video las partes que no son la canción (intros, patrocinios, partes
+/// sin música). Solo se manda el id del video.
+class GhostSponsorBlock {
+  GhostSponsorBlock._();
+
+  static final Map<String, List<GhostSponsorSegment>> _cache = {};
+
+  static Future<List<GhostSponsorSegment>> segmentsFor(String videoId) async {
+    final cached = _cache[videoId];
+    if (cached != null) return cached;
+    const categories =
+        '["sponsor","selfpromo","interaction","intro","outro","preview","music_offtopic","filler"]';
+    final uri = Uri.https('sponsor.ajay.app', '/api/skipSegments', {
+      'videoID': videoId,
+      'categories': categories,
+    });
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+    var result = const <GhostSponsorSegment>[];
+    try {
+      final req = await client.getUrl(uri).timeout(const Duration(seconds: 6));
+      final res = await req.close().timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        final body = await res.transform(utf8.decoder).join();
+        final data = jsonDecode(body);
+        if (data is List) {
+          result = [
+            for (final item in data)
+              if (item is Map &&
+                  item['segment'] is List &&
+                  (item['segment'] as List).length == 2)
+                GhostSponsorSegment(
+                  ((item['segment'] as List)[0] as num).toDouble(),
+                  ((item['segment'] as List)[1] as num).toDouble(),
+                  '${item['category'] ?? ''}',
+                ),
+          ];
+        }
+      } else {
+        await res.drain<void>();
+      }
+    } catch (_) {
+      return const [];
+    } finally {
+      client.close(force: true);
+    }
+    _cache[videoId] = result;
+    if (_cache.length > 60) _cache.remove(_cache.keys.first);
+    return result;
+  }
 }
 
 /// true mientras se ve el video en horizontal (pantalla completa).

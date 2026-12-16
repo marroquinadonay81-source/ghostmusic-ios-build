@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/platform/app_platform.dart';
 import '../../../sound/ghost_dislikes.dart';
 import '../../../sound/ghost_qr.dart';
+import '../../../personalize/ghost_screen_awake.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_ui.dart';
 import '../../../../core/widgets/app_shared_widgets.dart';
@@ -64,6 +65,22 @@ class TrackResultTile extends ConsumerStatefulWidget {
 class _TrackResultTileState extends ConsumerState<TrackResultTile> {
   bool _hovered = false;
 
+  @override
+  void initState() {
+    super.initState();
+    GhostScreenAwake.glassSongs.addListener(_onGlassChanged);
+  }
+
+  @override
+  void dispose() {
+    GhostScreenAwake.glassSongs.removeListener(_onGlassChanged);
+    super.dispose();
+  }
+
+  void _onGlassChanged() {
+    if (mounted) setState(() {});
+  }
+
   TrackInfo get track => widget.track;
   VoidCallback get onOpenPlayer => widget.onOpenPlayer;
 
@@ -119,6 +136,7 @@ class _TrackResultTileState extends ConsumerState<TrackResultTile> {
       track,
       preferCatalogArtwork: widget.preferCatalogArtwork,
     );
+    final glass = GhostScreenAwake.glassSongs.value;
 
     return GhostQueueSwipe(
       swipeKey: ValueKey('track-result-swipe-$identity'),
@@ -143,11 +161,41 @@ class _TrackResultTileState extends ConsumerState<TrackResultTile> {
           duration: const Duration(milliseconds: 240),
           curve: Curves.easeOutCubic,
           clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            color: surfaceColor,
-            borderRadius: borderRadius,
-            border: Border.all(color: borderColor, width: _hovered ? 1.4 : 1),
-          ),
+          decoration: glass
+              // Efecto vidrio (como AuraMusic): transparente, con un brillo
+              // en diagonal y borde claro. Sin desenfoque: no pesa al
+              // deslizar listas largas.
+              ? BoxDecoration(
+                  borderRadius: borderRadius,
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      Colors.white.withValues(alpha: isCurrent ? 0.20 : 0.15),
+                      Colors.white.withValues(alpha: 0.04),
+                      Colors.white.withValues(alpha: 0.09),
+                    ],
+                    stops: const [0, 0.55, 1],
+                  ),
+                  border: Border.all(
+                    color: selected || isCurrent
+                        ? colors.primary
+                        : Colors.white.withValues(alpha: 0.22),
+                    width: _hovered ? 1.4 : 1,
+                  ),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x22000000),
+                      blurRadius: 12,
+                      offset: Offset(0, 4),
+                    ),
+                  ],
+                )
+              : BoxDecoration(
+                  color: surfaceColor,
+                  borderRadius: borderRadius,
+                  border: Border.all(color: borderColor, width: _hovered ? 1.4 : 1),
+                ),
           child: Material(
             color: Colors.transparent,
             child: InkWell(

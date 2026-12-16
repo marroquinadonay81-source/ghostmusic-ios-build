@@ -536,6 +536,22 @@ class GhostAudioLabPage extends ConsumerWidget {
                 onChanged: (value) => apply(wifi: false, value: value),
               ),
             const SizedBox(height: 6),
+            // Volumen parejo entre canciones (como Spotify / Apple Music).
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              value: settings.normalizeVolume,
+              onChanged: settings.setNormalizeVolume,
+              secondary: const Icon(Icons.equalizer_rounded, color: Color(0xFF00E5A3)),
+              title: const Text(
+                'Volumen parejo',
+                style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+              ),
+              subtitle: Text(
+                'Todas las canciones suenan al mismo volumen: baja las que '
+                'vienen grabadas muy fuertes.',
+                style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 12),
+              ),
+            ),
             // Cuánto esperar al FLAC (como el "provider wait" de Mochy).
             _SliderRow(
               icon: Icons.hourglass_bottom_rounded,

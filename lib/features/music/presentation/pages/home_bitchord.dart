@@ -626,6 +626,199 @@ class _BitRecentRow extends StatelessWidget {
   }
 }
 
+/// Canciones sin repetir (la misma canción escuchada varias veces sale una
+/// sola vez).
+List<LocalTrack> _bitUniqueTracks(List<LocalTrack> history, int max) {
+  final seen = <String>{};
+  final out = <LocalTrack>[];
+  for (final track in history) {
+    final key = (track.sourceId?.trim().isNotEmpty ?? false)
+        ? track.sourceId!.trim()
+        : '${track.title.toLowerCase()}|${track.artist.toLowerCase()}';
+    if (!seen.add(key)) continue;
+    out.add(track);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+/// "Volver a escuchar": cuadrícula de 3 columnas con las portadas de lo que
+/// más reciente escuchaste (como el Speed dial de BitChord / YouTube Music).
+class _BitSpeedDial extends StatelessWidget {
+  const _BitSpeedDial({required this.tracks, required this.onTrackSelected});
+
+  final List<LocalTrack> tracks;
+  final void Function(LocalTrack track, List<LocalTrack> queue) onTrackSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    if (tracks.isEmpty) return const SizedBox.shrink();
+    final width = MediaQuery.sizeOf(context).width;
+    final columns = width >= 900 ? 6 : (width >= 600 ? 4 : 3);
+    final shown = tracks.take(columns * 3).toList(growable: false);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: _bitSectionGap),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const _BitSectionHeader('Volver a escuchar'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: _bitGutter),
+            child: GridView.builder(
+              shrinkWrap: true,
+              padding: EdgeInsets.zero,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: shown.length,
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: columns,
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+              ),
+              itemBuilder: (context, index) {
+                final track = shown[index];
+                return _BitSpeedDialTile(
+                  track: track,
+                  onTap: () => onTrackSelected(track, tracks),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BitSpeedDialTile extends StatelessWidget {
+  const _BitSpeedDialTile({required this.track, required this.onTap});
+
+  final LocalTrack track;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            SourceImage(
+              source: track.thumbnailPath ?? track.thumbnailUrl,
+              fallbackSource: track.thumbnailUrl,
+              cacheWidth: 300,
+              fallback: const _HomeImageFallback(
+                icon: Icons.music_note_rounded,
+              ),
+            ),
+            // Degradado abajo para que se lea el nombre.
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Colors.transparent, Color(0xCC000000)],
+                  stops: [0.45, 1],
+                ),
+              ),
+            ),
+            Positioned(
+              left: 8,
+              right: 8,
+              bottom: 7,
+              child: Text(
+                track.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  height: 1.15,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Chips de categorías arriba de Inicio (como YouTube Music / BitChord).
+class _BitCategoryChips extends ConsumerWidget {
+  const _BitCategoryChips({
+    required this.onOpenPlayer,
+    required this.onAddRemoteTracksToPlaylist,
+  });
+
+  final VoidCallback onOpenPlayer;
+  final AddRemoteTracksToPlaylist onAddRemoteTracksToPlaylist;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final strings = ref.watch(appStringsProvider);
+    final cached = ref.watch(searchBrowseCachedCatalogProvider).asData?.value;
+    final categories = (cached?.categories ??
+            fallbackSearchBrowseCategories(strings))
+        .take(14)
+        .toList(growable: false);
+    if (categories.isEmpty) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, bottom: 14),
+      child: SizedBox(
+        height: 38,
+        child: HorizontalShelfScroll(
+          child: ListView.separated(
+            padding: const EdgeInsets.symmetric(horizontal: _bitGutter),
+            scrollDirection: Axis.horizontal,
+            itemCount: categories.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 8),
+            itemBuilder: (context, index) {
+              final category = categories[index];
+              return Material(
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.08),
+                shape: StadiumBorder(
+                  side: BorderSide(
+                    color: theme.colorScheme.onSurface.withValues(alpha: 0.12),
+                  ),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute<void>(
+                      builder: (_) => SearchBrowseCategoryPage(
+                        category: category,
+                        onOpenPlayer: onOpenPlayer,
+                        onAddToPlaylist: onAddRemoteTracksToPlaylist,
+                      ),
+                    ),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Center(
+                      child: Text(
+                        category.title,
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// "Encuentra tu mood": mosaicos cuadrados de color con el nombre abajo.
 class _BitMoodShelf extends ConsumerWidget {
   const _BitMoodShelf({
@@ -649,14 +842,20 @@ class _BitMoodShelf extends ConsumerWidget {
     (Color(0xFFC2287A), Color(0xFFFFC0E0)),
   ];
 
+  /// Cada vez que abrís la app (o jalás para refrescar) los moods salen en
+  /// otro orden, como en BitChord.
+  static int _seed = DateTime.now().millisecondsSinceEpoch;
+  static void reshuffle() => _seed = DateTime.now().millisecondsSinceEpoch;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final strings = ref.watch(appStringsProvider);
     final cached = ref.watch(searchBrowseCachedCatalogProvider).asData?.value;
     final categories = (cached?.categories ??
             fallbackSearchBrowseCategories(strings))
-        .take(10)
-        .toList(growable: false);
+        .toList()
+      ..shuffle(math.Random(_seed));
+    categories.length = math.min(categories.length, 10);
     if (categories.isEmpty) return const SizedBox.shrink();
     final tile = MediaQuery.sizeOf(context).width >= 700 ? 168.0 : 140.0;
     final theme = Theme.of(context);

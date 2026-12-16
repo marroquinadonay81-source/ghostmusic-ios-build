@@ -15,6 +15,7 @@ import '../../core/utils/image_source.dart';
 import '../../features/music/domain/entities/local_track.dart';
 import '../../features/music/domain/entities/track_info.dart';
 import 'crossfade_transition.dart';
+import 'ghost_loudness.dart';
 import 'notification_artwork_service.dart';
 import 'player_service.dart';
 
@@ -115,10 +116,41 @@ class JustAudioPlayerService
   /// mientras se mezcla (1 = normal). La que entra no se toca.
   static double djOutgoingTempo = 1.0;
 
+  /// Volumen parejo: multiplicador de la canción que tiene cargada [player]
+  /// (1 si está apagado o YouTube no dijo qué tan fuerte viene).
+  static double _loudnessGainOf(AudioPlayer player) {
+    if (!GhostLoudness.enabled) return 1;
+    try {
+      final tag = player.sequenceState.currentSource?.tag;
+      if (tag is MediaItem) return GhostLoudness.gainFor(tag.id);
+    } catch (_) {}
+    return 1;
+  }
+
+  /// Volumen final para un reproductor: el que toca × el del volumen parejo.
+  double _deckVolume(AudioPlayer player, double volume) =>
+      (volume * _loudnessGainOf(player)).clamp(0.0, 1.0).toDouble();
+
+  /// Se prendió o apagó el volumen parejo: se aplica a lo que suena ya.
+  static void reapplyLoudness() {
+    for (final instance in _ghostInstances.toList()) {
+      if (instance._disposed || instance._crossfadeRamp != null) continue;
+      if (instance._tailRamp != null || instance._ghostSwapSilent) continue;
+      unawaited(
+        instance._player
+            .setVolume(instance._deckVolume(instance._player, instance._masterVolume))
+            .catchError((Object _) {}),
+      );
+    }
+  }
+
   /// Cambio de calidad a media canción (Opus ↔ FLAC, como Mochy): la que
   /// suena baja suave, se carga la otra en silencio en el mismo punto y sube
   /// suave. Sin el corte seco de antes.
   bool _ghostSwapSilent = false;
+
+  /// Canción a la que ya se le puso el volumen parejo.
+  String? _loudnessAppliedFor;
 
   static Future<void> ghostSwapFadeOut() async {
     for (final instance in _ghostInstances.toList()) {
@@ -142,7 +174,7 @@ class JustAudioPlayerService
     }
     _ghostSwapSilent = out;
     final player = _player;
-    final target = _masterVolume.clamp(0.0, 1.0).toDouble();
+    final target = _deckVolume(player, _masterVolume);
     const steps = 12;
     final total = out ? 360 : 700;
     for (var i = 1; i <= steps; i++) {
@@ -162,7 +194,7 @@ class JustAudioPlayerService
     }
     if (!out) {
       try {
-        await player.setVolume(_masterVolume.clamp(0.0, 1.0).toDouble());
+        await player.setVolume(_deckVolume(player, _masterVolume));
       } catch (_) {}
     }
   }
@@ -424,6 +456,21 @@ class JustAudioPlayerService
       player.sequenceStateStream.listen((state) {
         if (identical(player, _player)) {
           _handlePrimarySequenceState(state);
+          // Volumen parejo: si la siguiente de la cola entró sola en este
+          // mismo reproductor, se le pone su volumen.
+          final id = (state.currentSource?.tag as Object?) is MediaItem
+              ? (state.currentSource!.tag as MediaItem).id
+              : null;
+          if (GhostLoudness.enabled && id != _loudnessAppliedFor) {
+            _loudnessAppliedFor = id;
+            if (_crossfadeRamp == null && _tailRamp == null && !_ghostSwapSilent) {
+              unawaited(
+                player
+                    .setVolume(_deckVolume(player, _masterVolume))
+                    .catchError((Object _) {}),
+              );
+            }
+          }
         }
       }),
     ]);
@@ -670,7 +717,11 @@ class JustAudioPlayerService
       unawaited(player.setVolume(0).catchError((Object _) {}));
       unawaited(player.pause().catchError((Object _) {}));
       // La nueva quedó a medio subir: a su volumen normal.
-      unawaited(_player.setVolume(_masterVolume).catchError((Object _) {}));
+      unawaited(
+        _player
+            .setVolume(_deckVolume(_player, _masterVolume))
+            .catchError((Object _) {}),
+      );
       djOutgoingTempo = 1.0;
       _ghostApplyDjTempo();
     }
@@ -1962,8 +2013,8 @@ class JustAudioPlayerService
         return;
       }
       await Future.wait<void>([
-        outgoing.setVolume(outgoingVolume.clamp(0, 1).toDouble()),
-        incoming.setVolume(incomingVolume.clamp(0, 1).toDouble()),
+        outgoing.setVolume(_deckVolume(outgoing, outgoingVolume)),
+        incoming.setVolume(_deckVolume(incoming, incomingVolume)),
       ]);
     });
     _crossfadeVolumeWriteTail = write.then<void>(
@@ -1980,7 +2031,7 @@ class JustAudioPlayerService
         return;
       }
       if (identical(primary, _player)) {
-        await primary.setVolume(volume.clamp(0, 1).toDouble());
+        await primary.setVolume(_deckVolume(primary, volume));
       }
     });
     _crossfadeVolumeWriteTail = write.then<void>(
@@ -2165,13 +2216,13 @@ class JustAudioPlayerService
           name: 'GhostPlayback',
         );
         await _applyPlaybackOptions();
-        if (Platform.isIOS) {
-          try {
-            await _player.setVolume(
-              _ghostSwapSilent ? 0 : _masterVolume.clamp(0.0, 1.0),
-            );
-          } catch (_) {}
-        }
+        // Volumen de la canción nueva (con el volumen parejo, si está
+        // prendido). En Android antes se quedaba el de la canción anterior.
+        try {
+          await _player.setVolume(
+            _ghostSwapSilent ? 0 : _deckVolume(_player, _masterVolume),
+          );
+        } catch (_) {}
         if (generation != _playbackGeneration) {
           return;
         }
@@ -2569,13 +2620,13 @@ class JustAudioPlayerService
           return;
         }
         await _applyPlaybackOptions();
-        if (Platform.isIOS) {
-          try {
-            await _player.setVolume(
-              _ghostSwapSilent ? 0 : _masterVolume.clamp(0.0, 1.0),
-            );
-          } catch (_) {}
-        }
+        // Volumen de la canción nueva (con el volumen parejo, si está
+        // prendido). En Android antes se quedaba el de la canción anterior.
+        try {
+          await _player.setVolume(
+            _ghostSwapSilent ? 0 : _deckVolume(_player, _masterVolume),
+          );
+        } catch (_) {}
         if (generation != _playbackGeneration) {
           return;
         }
@@ -2917,7 +2968,7 @@ class JustAudioPlayerService
       );
       return;
     }
-    await _player.setVolume(normalized);
+    await _player.setVolume(_deckVolume(_player, normalized));
   }
 
   @override

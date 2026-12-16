@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../services/player/just_audio_player_service.dart'
     show JustAudioPlayerService;
+import '../../services/player/ghost_loudness.dart';
 import '../../services/spotify_canvas/clip_debug_log.dart';
 import 'ghost_audio_lab.dart' show GhostAudioLab;
 import 'ghost_dj.dart' show GhostDjTrims;
@@ -102,6 +103,16 @@ class GhostSoundSettings extends ChangeNotifier {
   /// el "provider wait" de Mochy). Si el FLAC llega después, la canción se
   /// pasa sola a HiFi con un fundido.
   double hifiWaitSeconds = 4;
+
+  /// Volumen parejo entre canciones (como "Normalizar volumen" de Spotify).
+  bool normalizeVolume = false;
+
+  void setNormalizeVolume(bool value) {
+    normalizeVolume = value;
+    GhostLoudness.enabled = value;
+    JustAudioPlayerService.reapplyLoudness();
+    _changed();
+  }
 
   /// true = en Wi-Fi (en PC siempre, porque ahí no hay datos móviles).
   bool onWifi = true;
@@ -244,6 +255,8 @@ class GhostSoundSettings extends ChangeNotifier {
       hifiMultiSource = data['hifiMultiSource'] as bool? ?? false;
       hifiOnWifi = data['hifiOnWifi'] as bool? ?? hifiMultiSource;
       hifiOnData = data['hifiOnData'] as bool? ?? hifiMultiSource;
+      normalizeVolume = data['normalizeVolume'] == true;
+      GhostLoudness.enabled = normalizeVolume;
       hifiWaitSeconds = ((data['hifiWaitSeconds'] as num?)?.toDouble() ?? 4)
           .clamp(1.0, 10.0)
           .toDouble();
@@ -295,6 +308,7 @@ class GhostSoundSettings extends ChangeNotifier {
           'hifiOnWifi': hifiOnWifi,
           'hifiOnData': hifiOnData,
           'hifiWaitSeconds': hifiWaitSeconds,
+          'normalizeVolume': normalizeVolume,
           'flacEndpoint': flacEndpoint,
           'outputDevice': outputDevice,
           'outputDeviceName': outputDeviceName,

@@ -86,12 +86,16 @@ final class InnerTubeAudioResolver
       // El FLAC no respondió: se busca la misma canción en YouTube para que
       // suene de todos modos (antes se mandaba el FLAC caído y la canción
       // no cargaba, regresando a la anterior).
-      try {
-        youtubeForHiFi = await findYouTubeVideoId!(
-          track,
-        ).timeout(const Duration(seconds: 6));
-      } on Object {
-        youtubeForHiFi = null;
+      // Dos intentos (la búsqueda a veces tarda o falla una vez).
+      for (var attempt = 0; attempt < 2 && youtubeForHiFi == null; attempt++) {
+        try {
+          youtubeForHiFi = await findYouTubeVideoId!(
+            track,
+          ).timeout(Duration(seconds: attempt == 0 ? 8 : 10));
+        } on Object {
+          youtubeForHiFi = null;
+        }
+        if (shouldContinue != null && !shouldContinue()) break;
       }
       if (shouldContinue != null && !shouldContinue()) {
         throw const AudioStreamResolverException(
@@ -100,6 +104,16 @@ final class InnerTubeAudioResolver
       }
     }
     if (directMonoId != null && youtubeForHiFi == null) {
+      // (dic 2026) Monochrome ya no entrega el audio directo a otras apps
+      // (pide una verificación en su página), así que mandar su enlace
+      // dejaba la canción sin sonar. Si no hay FLAC ni se encontró en Opus,
+      // se avisa del error y el reproductor sigue con la siguiente.
+      if (mode == AudioResolutionMode.fallbackOnly ||
+          !GhostFlacResolver.monochromeDirectStillWorks) {
+        throw const AudioStreamResolverException(
+          'No se encontró esta canción en HiFi ni en Opus.',
+        );
+      }
       final rawUrl = '${GhostFlacResolver.monochromeBaseUrl}/track/$directMonoId';
       final proxiedUrl = await GhostFlacResolver.instance
           .wrapStreamUrlForLocalProxy(rawUrl, extension: 'flac');

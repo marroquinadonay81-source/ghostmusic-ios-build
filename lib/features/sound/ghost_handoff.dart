@@ -13,6 +13,7 @@ import '../../services/youtube_music/account/youtube_music_account_models.dart';
 import '../music/domain/entities/track_info.dart';
 import '../music/presentation/providers/music_providers.dart';
 import '../music/presentation/providers/youtube_music_auth_controller.dart';
+import 'ghost_devices.dart';
 import 'ghost_license.dart';
 
 /// Nombre de la playlist privada (en tu cuenta de YouTube Music) donde
@@ -120,6 +121,12 @@ class _GhostHandoffState extends ConsumerState<GhostHandoff> {
   void initState() {
     super.initState();
     if (!_enabled) return;
+    // Mis dispositivos: si ya hay grupo, se conecta solo al abrir la app.
+    unawaited(
+      GhostDevices.instance.ensureStarted(
+        ProviderScope.containerOf(context, listen: false),
+      ),
+    );
     unawaited(_load());
     _lifecycle = AppLifecycleListener(
       onResume: () => unawaited(_pull()),

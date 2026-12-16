@@ -34,6 +34,102 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.90',
+    date: '15 dic 2026',
+    intro: 'Volumen parejo 🎚️',
+    improvements: <String>[
+      'Nuevo en el Audio Lab: "Volumen parejo". Si lo prendés, las canciones '
+          'que vienen grabadas muy fuertes se bajan solas, así ya no tenés que '
+          'andar moviéndole al volumen entre una y otra (como "Normalizar '
+          'volumen" de Spotify). Funciona en iPhone y Android con las '
+          'canciones en Opus.',
+    ],
+    fixes: <String>[
+      'En Android, al cambiar de canción a veces se quedaba el volumen de la '
+          'anterior.',
+    ],
+  ),
+  GhostRelease(
+    version: '1.6.89',
+    date: '15 dic 2026',
+    intro: 'Efecto vidrio ✨',
+    improvements: <String>[
+      'Nueva opción en Ajustes › Reproductor: "Efecto vidrio en las '
+          'canciones". Las canciones de las listas se ven como vidrio '
+          'transparente con un brillito, sin que la app se ponga pesada.',
+      'Los botones de la cola de reproducción ahora son píldoras más finas, '
+          'como en Apple Music.',
+    ],
+    fixes: <String>[
+      'Ajustes menores de diseño.',
+    ],
+  ),
+  GhostRelease(
+    version: '1.6.88',
+    date: '15 dic 2026',
+    intro: 'El modo video, mejorado 🎬',
+    improvements: <String>[
+      'Candado en el video: lo bloqueás y ya no se pausa ni se adelanta si lo '
+          'tocás sin querer (ideal en el carro o en la bolsa). Tocás y sale el '
+          'botón para desbloquear.',
+      'Chip de velocidad en el video: tocalo para ir entre 0.75x, 1x, 1.25x, '
+          '1.5x y 2x.',
+      'Marcas de SponsorBlock en la barra del video: ves de colores las '
+          'partes que no son la canción (intros, patrocinios, partes sin '
+          'música).',
+    ],
+    fixes: <String>[
+      'Ajustes menores en el modo video.',
+    ],
+  ),
+  GhostRelease(
+    version: '1.6.87',
+    date: '15 dic 2026',
+    intro: 'Inicio renovado 🏠',
+    improvements: <String>[
+      'Arriba de Inicio ahora está "Volver a escuchar": una cuadrícula con '
+          'las portadas de lo último que escuchaste, para ponerlo de un toque.',
+      'Chips de categorías hasta arriba (Relax, Fiesta, Entrenar…) para '
+          'brincar directo a lo que andás buscando.',
+      '"Encuentra tu mood" sale en otro orden cada vez que abrís la app.',
+      'Jalá Inicio hacia abajo para refrescar las recomendaciones.',
+    ],
+    fixes: <String>[
+      'En "Recientes" ya no se repite la misma canción varias veces.',
+    ],
+  ),
+  GhostRelease(
+    version: '1.6.86',
+    date: '15 dic 2026',
+    intro: 'Elegí en qué equipo suena 🔊',
+    improvements: <String>[
+      'Nuevo: Mis dispositivos. Uní tu iPhone, tu PC y tu Android con un '
+          'código y elegí en cuál suena la música, aunque no estén en el mismo '
+          'Wi-Fi. Con "Mandar" lo que suena se pasa al otro equipo en el mismo '
+          'segundo (y aquí se pausa); con "Traer" te jalás lo que suena allá.',
+      'Lo encontrás en Ajustes › Mis dispositivos y con el botón de bocinas '
+          'en la cola de reproducción.',
+    ],
+    fixes: <String>[
+      'Ajustes menores para que todo vaya más fluido.',
+    ],
+  ),
+  GhostRelease(
+    version: '1.6.85',
+    date: '15 dic 2026',
+    intro: 'Que no se quede ninguna canción sin sonar 🔊',
+    improvements: <String>[
+      'Nueva opción en Ajustes › Reproductor: ocultar la rayita de arriba del '
+          'reproductor. Igual lo podés cerrar deslizando hacia abajo.',
+    ],
+    fixes: <String>[
+      'Con HiFi prendido, las canciones que salían de la búsqueda HiFi y no '
+          'tenían FLAC se quedaban sin sonar en vez de pasarse a Opus. Ahora '
+          'la app las busca mejor para tocarlas en Opus (prueba dos veces, y '
+          'también solo con el nombre de la canción).',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.84',
     date: '15 dic 2026',
     intro: 'Sabé cuáles fuentes de verdad te dan FLAC 🔎',

@@ -26,6 +26,9 @@ class YouTubeClipCanvasResolver {
   /// Cabeceras HTTP que necesita cada video (se buscan por la dirección).
   static final Map<String, Map<String, String>> headersByUrl = {};
 
+  /// Id de YouTube del video de cada enlace (para SponsorBlock).
+  static final Map<String, String> videoIdByUrl = {};
+
   final YouTubeMusicSearch _search;
   final InnerTubePlaybackService _playback;
   final Map<SpotifyCanvasTrack, _CachedClip> _cache = {};
@@ -305,6 +308,9 @@ class YouTubeClipCanvasResolver {
           '$fragmentPrefix${start.inMilliseconds},${clipLength.inMilliseconds}',
     );
     headersByUrl[uri.removeFragment().toString()] = resolved.headers;
+    // Para las marcas de SponsorBlock en la barra del video.
+    videoIdByUrl[uri.removeFragment().toString()] = videoId;
+    if (videoIdByUrl.length > 40) videoIdByUrl.remove(videoIdByUrl.keys.first);
     clipLog('Clip listo ${uri.host} inicio=${start.inSeconds}s headers=${resolved.headers.keys.join(',')}');
     if (headersByUrl.length > 40) headersByUrl.remove(headersByUrl.keys.first);
     return uri;

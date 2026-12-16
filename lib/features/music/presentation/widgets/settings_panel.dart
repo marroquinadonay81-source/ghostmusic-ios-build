@@ -1,6 +1,7 @@
 import '../../../sound/ghost_auto_downloads.dart';
 import '../../../sound/ghost_library_transfer.dart';
 import '../../../sound/ghost_link.dart';
+import '../../../sound/ghost_devices.dart';
 import '../../../sound/ghost_player_studio.dart';
 import '../../../sound/ghost_tv.dart';
 import '../../../sound/ghost_sound_widgets.dart';
@@ -1125,6 +1126,14 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         subtitle: 'Controlá la PC desde el cel o mandale lo que suena',
         keywords: 'control remoto pc wifi dispositivos conectar mandar',
         onTap: () => unawaited(openGhostLink(context)),
+      ),
+      GhostSettingsCategory(
+        icon: Icons.speaker_group_rounded,
+        colors: (const Color(0xFF7F7FD5), const Color(0xFF5B5BD6)),
+        title: 'Mis dispositivos',
+        subtitle: 'Elegí en qué equipo suena, aunque estén lejos',
+        keywords: 'dispositivos equipos mandar traer escuchar en connect sonar',
+        onTap: () => unawaited(showGhostDevices(context)),
       ),
       GhostSettingsCategory(
         icon: Icons.tv_rounded,
@@ -4758,6 +4767,52 @@ class _CrossfadeSettings extends StatelessWidget {
                   },
                 ),
               ],
+              const Divider(height: 1),
+              ValueListenableBuilder<bool>(
+                valueListenable: GhostScreenAwake.glassSongs,
+                builder: (context, glass, _) {
+                  unawaited(GhostScreenAwake.load());
+                  return SwitchListTile.adaptive(
+                    key: const ValueKey('settings-glass-songs-switch'),
+                    value: glass,
+                    onChanged: (value) =>
+                        unawaited(GhostScreenAwake.setGlassSongs(value)),
+                    secondary: const Icon(Icons.blur_on_rounded),
+                    title: const Text(
+                      'Efecto vidrio en las canciones',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    subtitle: Text(
+                      'Las canciones de las listas se ven como vidrio '
+                      'transparente con brillo.',
+                      style: appListCardSubtitleStyle(context),
+                    ),
+                  );
+                },
+              ),
+              const Divider(height: 1),
+              ValueListenableBuilder<bool>(
+                valueListenable: GhostScreenAwake.hideGrabber,
+                builder: (context, hidden, _) {
+                  unawaited(GhostScreenAwake.load());
+                  return SwitchListTile.adaptive(
+                    key: const ValueKey('settings-hide-grabber-switch'),
+                    value: hidden,
+                    onChanged: (value) =>
+                        unawaited(GhostScreenAwake.setHideGrabber(value)),
+                    secondary: const Icon(Icons.horizontal_rule_rounded),
+                    title: const Text(
+                      'Ocultar la rayita del reproductor',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    subtitle: Text(
+                      'Quita la barrita de arriba. Igual podés deslizar hacia '
+                      'abajo para cerrarlo.',
+                      style: appListCardSubtitleStyle(context),
+                    ),
+                  );
+                },
+              ),
               const Divider(height: 1),
               SwitchListTile.adaptive(
                 key: const ValueKey('settings-crossfade-switch'),

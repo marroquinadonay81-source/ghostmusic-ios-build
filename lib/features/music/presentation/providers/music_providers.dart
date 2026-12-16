@@ -3050,7 +3050,11 @@ Future<String?> _findYouTubeIdForHiFi(
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
   final wanted = norm(title);
-  final songs = await search.searchSongs('$artist $title', limit: 6);
+  var songs = await search.searchSongs('$artist $title', limit: 6);
+  if (songs.isEmpty && artist.isNotEmpty) {
+    // Con el artista escrito distinto a veces no sale: solo el título.
+    songs = await search.searchSongs(title, limit: 6);
+  }
   for (final song in songs) {
     final found = norm(song.title);
     if (found.isNotEmpty &&

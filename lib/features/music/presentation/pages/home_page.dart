@@ -4490,13 +4490,41 @@ class _HomeView extends ConsumerWidget {
           ),
         if (showSignInHint)
           const SliverToBoxAdapter(child: GhostSignInHint()),
+        // Chips de categorías (como YouTube Music / BitChord).
+        if (!spotifyLook)
+          SliverToBoxAdapter(
+            child: _BitCategoryChips(
+              onOpenPlayer: onOpenPlayer,
+              onAddRemoteTracksToPlaylist: onAddRemoteTracksToPlaylist,
+            ),
+          ),
+        // "Volver a escuchar" en cuadrícula hasta arriba (como BitChord).
         if (!spotifyLook && hasHistory)
+          SliverToBoxAdapter(
+            child: GhostRise(
+              id: 'home-speed-dial',
+              order: 1,
+              child: _BitSpeedDial(
+                tracks: _bitUniqueTracks(history.value!, 9),
+                onTrackSelected: (track, queue) {
+                  final playFuture = ref
+                      .read(playerControllerProvider.notifier)
+                      .playFromHistory(track, fallbackQueue: queue);
+                  onOpenPlayer();
+                  unawaited(playFuture);
+                },
+              ),
+            ),
+          ),
+        if (!spotifyLook && hasHistory && history.value!.length > 9)
           SliverToBoxAdapter(
             child: GhostRise(
               id: 'home-recents',
               order: 1,
               child: _BitRecentsPager(
-              tracks: history.value!.take(16).toList(growable: false),
+              tracks: _bitUniqueTracks(history.value!, 25)
+                  .skip(9)
+                  .toList(growable: false),
               onTrackSelected: (track, queue) {
                 final playFuture = ref
                     .read(playerControllerProvider.notifier)
@@ -4614,7 +4642,17 @@ class _HomeView extends ConsumerWidget {
                   bottom: false,
                   child: frame,
                 )
-              : frame,
+              // Jalar hacia abajo para refrescar Inicio (como BitChord).
+          : RefreshIndicator(
+              edgeOffset: MediaQuery.paddingOf(context).top,
+              onRefresh: () async {
+                _BitMoodShelf.reshuffle();
+                await ref
+                    .read(homeRecommendationsProvider.notifier)
+                    .refresh();
+              },
+              child: frame,
+            ),
         ),
         Positioned(
           right: 16,
