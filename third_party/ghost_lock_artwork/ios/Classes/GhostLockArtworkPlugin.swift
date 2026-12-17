@@ -1236,7 +1236,8 @@ final class GhostTapContext {
   private var version = -1
   private var on = false
   private var karaoke = false
-  // Cantar: solo se quita el centro en la zona de la voz (150 Hz a 7 kHz).
+  // Cantar: se quita todo el centro (exacto, así la voz se cancela de
+  // verdad) y se devuelven solo los graves y los agudos del centro.
   // El bajo, el bombo y los platillos quedan como estaban y la canción
   // sigue en estéreo; no se suma nada, así no se satura.
   private var karaokeCut: Float = 0.85
@@ -1409,8 +1410,8 @@ final class GhostTapContext {
     on = GhostEq.enabled
     karaoke = GhostEq.karaoke
     karaokeCut = 1 - max(0, min(1, GhostEq.karaokeVocals))
-    kLo = GhostTapContext.lowpass(150, sampleRate)
-    kHi = GhostTapContext.lowpass(7000, sampleRate)
+    kLo = GhostTapContext.biquad(120, sampleRate, highpass: false)
+    kHi = GhostTapContext.biquad(10000, sampleRate, highpass: true)
     pitchRatio = GhostEq.pitch
     shifting = abs(pitchRatio - 1) > 0.002
     gain = powf(10, GhostEq.preampDb / 20)
@@ -1857,18 +1858,20 @@ final class GhostTapContext {
     }
   }
 
-  private static func lowpass(
-    _ freq: Float, _ rate: Float
+  private static func biquad(
+    _ freq: Float, _ rate: Float, highpass: Bool
   ) -> (b0: Float, b1: Float, b2: Float, a1: Float, a2: Float) {
     let w0 = 2 * Float.pi * min(freq, rate * 0.45) / rate
     let cosw = cosf(w0)
     let alpha = sinf(w0) / (2 * 0.7071)
     let a0 = 1 + alpha
-    let b0 = (1 - cosw) / 2 / a0
-    return (b0: b0, b1: (1 - cosw) / a0, b2: b0, a1: -2 * cosw / a0, a2: (1 - alpha) / a0)
+    let b0 = (highpass ? (1 + cosw) : (1 - cosw)) / 2 / a0
+    let b1 = (highpass ? -(1 + cosw) : (1 - cosw)) / a0
+    return (b0: b0, b1: b1, b2: b0, a1: -2 * cosw / a0, a2: (1 - alpha) / a0)
   }
 
-  /// La parte del centro donde va la voz (150 Hz a 7 kHz).
+  /// La parte del centro donde va la voz: el centro entero menos sus graves
+  /// (bajo y bombo) y sus agudos (platillos).
   @inline(__always) private func karaokeBand(_ mid: Float) -> Float {
     let hi = kHi.b0 * mid + kHiZ1
     kHiZ1 = kHi.b1 * mid - kHi.a1 * hi + kHiZ2
@@ -1876,7 +1879,7 @@ final class GhostTapContext {
     let lo = kLo.b0 * mid + kLoZ1
     kLoZ1 = kLo.b1 * mid - kLo.a1 * lo + kLoZ2
     kLoZ2 = kLo.b2 * mid - kLo.a2 * lo
-    return hi - lo
+    return mid - lo - hi
   }
 
   func process(
