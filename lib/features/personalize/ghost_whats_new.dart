@@ -36,31 +36,27 @@ const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
     version: '1.6.92',
     date: '16 dic 2026',
-    intro: 'A cantar se ha dicho 🎤',
+    intro: '¡Ahora sí, a cantar! 🎤',
     improvements: <String>[
-      'Nuevo botón de micrófono en la letra, como en Apple Music: lo tocás y '
-          'la voz de la canción se baja para que cantés vos. Al lado te sale '
-          'un deslizador para dejar un poquito de voz si te ayuda a no '
-          'perderte.',
-      'En iPhone, con "Cantar" prendido aparece la cámara: te grabás con la '
-          'cámara de enfrente mientras la letra va pasando. Podés ponerle eco, '
-          'estudio, estadio o radio a tu voz, y al terminar lo guardás en '
-          'Fotos o lo compartís. Funciona con cualquier canción que tenga '
-          'letra sincronizada.',
-      'El karaoke ahora deja los bajos y el bombo, así la canción no se oye '
-          'tan vacía cuando le quita la voz.',
-      'Descargas en M4A (en el Audio Lab › Formato de descarga): se abren en '
-          'cualquier reproductor y ya llevan la portada y la letra adentro. Las '
-          'FLAC de HiFi también. Las que ya tenías bajadas se van arreglando '
-          'solas.',
-      'Calidad aparte para cuando andás con datos móviles, así no se te va '
-          'el saldo; en Wi-Fi sigue la de siempre.',
+      'Abrí la letra de cualquier canción y vas a ver un micrófono a la par '
+          'de traducir. Le das y la voz se va, para que la cantés vos. Si te '
+          'perdés, mové la barrita y te deja un poquito de voz de fondo.',
+      'Y si tenés iPhone, sale también una camarita: te grabás cantando con '
+          'la letra pasando abajo, le ponés eco o efecto de estadio si querés, '
+          'y lo guardás o se lo mandás a quien quieras.',
+      '¿Querés tus canciones bajadas en otro reproductor? En el Audio Lab ya '
+          'podés bajarlas en M4A y te llegan con su portada y su letra. Las '
+          'de HiFi también.',
+      'Si andás con datos, podés ponerle una calidad más baja para que no se '
+          'te vaya el saldo. En Wi-Fi sigue igual.',
     ],
     fixes: <String>[
-      'El karaoke ya no se queda prendido escondido: se apaga solo al salir '
-          'de la letra, y ya no está perdido en Ajustes.',
-      'En iPhone el Audio Lab ahora dice "AAC" en vez de "Opus" al escuchar, '
-          'que es lo que de verdad suena. El Opus llega al descargar.',
+      'El karaoke ya no se oye raro ni distorsionado: ahora quita solo la '
+          'voz y deja el bajo, la batería y el estéreo como estaban.',
+      'Si salís de la letra, el karaoke se apaga solito. Ya no te quedás sin '
+          'voz sin saber por qué.',
+      'En iPhone ahora dice AAC donde antes decía Opus, que es lo que de '
+          'verdad suena. El Opus te llega cuando descargás.',
     ],
   ),
   GhostRelease(

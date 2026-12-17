@@ -12,6 +12,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../services/lyrics/lyrics_translation_service.dart';
 import '../music/presentation/providers/music_providers.dart';
 import 'ghost_lyrics_translate.dart';
+import 'ghost_sing.dart';
+import 'ghost_sound.dart' show GhostSoundSettings;
 
 /// ¿Está prendida la traducción?
 bool ghostTranslateOn(WidgetRef ref) => ref.watch(
@@ -86,18 +88,27 @@ class GhostTranslateFab extends ConsumerWidget {
     final on = ghostTranslateOn(ref);
     final doc = ref.watch(currentLyricsDocumentProvider);
     final canTranslate = doc != null && doc.hasContent && !doc.instrumental;
-    if (!canTranslate && !on) return const SizedBox.shrink();
     final busy = on && ref.watch(currentLyricsTranslationProvider).isLoading;
     final strings = ref.watch(appStringsProvider);
     final appLanguage =
         ref.watch(settingsControllerProvider).value?.language.code ?? 'es';
-    return Row(
+    return ListenableBuilder(
+      listenable: GhostSoundSettings.instance,
+      builder: (context, _) {
+        // Cantando se esconde "Traducir" para que quepa el deslizador.
+        final singing = GhostSoundSettings.instance.karaoke;
+        final showTranslate = !singing && (canTranslate || on);
+        return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (on) ...[
+        // "Cantar" como en Apple Music: micrófono, voz y cámara.
+        const GhostSingFab(),
+        if (showTranslate) const SizedBox(width: 8),
+        if (showTranslate && on) ...[
           GhostTranslateLanguageButton(appLanguage: appLanguage),
           const SizedBox(width: 8),
         ],
+        if (showTranslate)
         Tooltip(
           message: on
               ? strings.choose('Ver letra original', 'Show original lyrics')
@@ -136,6 +147,8 @@ class GhostTranslateFab extends ConsumerWidget {
           ),
         ),
       ],
+        );
+      },
     );
   }
 }

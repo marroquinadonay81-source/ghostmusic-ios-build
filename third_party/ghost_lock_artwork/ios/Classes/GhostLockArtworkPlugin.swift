@@ -1236,12 +1236,16 @@ final class GhostTapContext {
   private var version = -1
   private var on = false
   private var karaoke = false
-  // Cantar: cuánta voz queda y los graves que se devuelven (el bajo y el
-  // bombo van al centro igual que la voz; así no se pierden).
-  private var karaokeVocals: Float = 0.15
-  private var karLpCoef: Float = 0.02
-  private var karLp1: Float = 0
-  private var karLp2: Float = 0
+  // Cantar: solo se quita el centro en la zona de la voz (150 Hz a 7 kHz).
+  // El bajo, el bombo y los platillos quedan como estaban y la canción
+  // sigue en estéreo; no se suma nada, así no se satura.
+  private var karaokeCut: Float = 0.85
+  private var kLo = (b0: Float(0), b1: Float(0), b2: Float(0), a1: Float(0), a2: Float(0))
+  private var kHi = (b0: Float(0), b1: Float(0), b2: Float(0), a1: Float(0), a2: Float(0))
+  private var kLoZ1: Float = 0
+  private var kLoZ2: Float = 0
+  private var kHiZ1: Float = 0
+  private var kHiZ2: Float = 0
   // Cambio de tono: dos "cabezas" que leen la música un poco atrasada, a otra
   // rapidez, y se mezclan suavemente (no cambia la velocidad).
   private var pitchRatio: Float = 1
@@ -1404,8 +1408,9 @@ final class GhostTapContext {
     version = current
     on = GhostEq.enabled
     karaoke = GhostEq.karaoke
-    karaokeVocals = GhostEq.karaokeVocals
-    karLpCoef = 1 - expf(-2 * Float.pi * 140 / sampleRate)
+    karaokeCut = 1 - max(0, min(1, GhostEq.karaokeVocals))
+    kLo = GhostTapContext.lowpass(150, sampleRate)
+    kHi = GhostTapContext.lowpass(7000, sampleRate)
     pitchRatio = GhostEq.pitch
     shifting = abs(pitchRatio - 1) > 0.002
     gain = powf(10, GhostEq.preampDb / 20)
@@ -1852,10 +1857,26 @@ final class GhostTapContext {
     }
   }
 
-  @inline(__always) private func karaokeLow(_ mid: Float) -> Float {
-    karLp1 += karLpCoef * (mid - karLp1)
-    karLp2 += karLpCoef * (karLp1 - karLp2)
-    return karLp2
+  private static func lowpass(
+    _ freq: Float, _ rate: Float
+  ) -> (b0: Float, b1: Float, b2: Float, a1: Float, a2: Float) {
+    let w0 = 2 * Float.pi * min(freq, rate * 0.45) / rate
+    let cosw = cosf(w0)
+    let alpha = sinf(w0) / (2 * 0.7071)
+    let a0 = 1 + alpha
+    let b0 = (1 - cosw) / 2 / a0
+    return (b0: b0, b1: (1 - cosw) / a0, b2: b0, a1: -2 * cosw / a0, a2: (1 - alpha) / a0)
+  }
+
+  /// La parte del centro donde va la voz (150 Hz a 7 kHz).
+  @inline(__always) private func karaokeBand(_ mid: Float) -> Float {
+    let hi = kHi.b0 * mid + kHiZ1
+    kHiZ1 = kHi.b1 * mid - kHi.a1 * hi + kHiZ2
+    kHiZ2 = kHi.b2 * mid - kHi.a2 * hi
+    let lo = kLo.b0 * mid + kLoZ1
+    kLoZ1 = kLo.b1 * mid - kLo.a1 * lo + kLoZ2
+    kLoZ2 = kLo.b2 * mid - kLo.a2 * lo
+    return hi - lo
   }
 
   func process(
@@ -1895,10 +1916,9 @@ final class GhostTapContext {
       for i in 0..<frames {
         if ch == 2 && karaoke {
           let l = data[i * 2], r = data[i * 2 + 1]
-          let voiceless = (l - r) * 0.7 + karaokeLow((l + r) * 0.5)
-          let keep = karaokeVocals
-          data[i * 2] = l * keep + voiceless * (1 - keep)
-          data[i * 2 + 1] = r * keep + voiceless * (1 - keep)
+          let cut = karaokeBand((l + r) * 0.5) * karaokeCut
+          data[i * 2] = l - cut
+          data[i * 2 + 1] = r - cut
         }
         if !on { continue }
         if ch == 2 && spatial > 0.01 {
@@ -1918,12 +1938,12 @@ final class GhostTapContext {
     if buffers.count == 2 && karaoke,
        let left = buffers[0].mData?.assumingMemoryBound(to: Float.self),
        let right = buffers[1].mData?.assumingMemoryBound(to: Float.self) {
-      let keep = karaokeVocals
+      let amount = karaokeCut
       for i in 0..<frames {
         let l = left[i], r = right[i]
-        let voiceless = (l - r) * 0.7 + karaokeLow((l + r) * 0.5)
-        left[i] = l * keep + voiceless * (1 - keep)
-        right[i] = r * keep + voiceless * (1 - keep)
+        let cut = karaokeBand((l + r) * 0.5) * amount
+        left[i] = l - cut
+        right[i] = r - cut
       }
     }
     if !on { return }
