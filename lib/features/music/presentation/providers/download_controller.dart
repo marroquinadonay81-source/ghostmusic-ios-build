@@ -404,14 +404,41 @@ class DownloadController extends Notifier<Map<String, DownloadTaskState>> {
     final result = await ref
         .read(localTrackDownloadHelperProvider)
         .resolveForLibrary(track, onDownloadStarted: onDownloadStarted);
-    unawaited(
-      PhoneMusicExporter.instance.exportIfEnabled(
-        sourcePath: result.track.filePath,
-        title: result.track.title,
-        artist: result.track.artist,
-      ),
-    );
+    unawaited(_tagAndExport(result.track));
     return result.track;
+  }
+
+  /// Portada y letra adentro del archivo (M4A / FLAC, como BitChord) y
+  /// después, si está prendido, la copia a Música del teléfono.
+  Future<void> _tagAndExport(LocalTrack track) async {
+    try {
+      if (GhostFileTags.canTag(track.filePath)) {
+        LyricsDocument? lyrics;
+        try {
+          final lookup = LyricsLookup(
+            title: track.title,
+            artist: track.artist,
+            album: track.album,
+            duration: track.duration,
+            sourceId: track.sourceId ?? track.id,
+          );
+          lyrics = await ghostFindLyricsWithOffline(
+            lookup,
+            () => ref.read(lyricsServiceProvider).findLyrics(lookup),
+          ).timeout(const Duration(seconds: 20));
+        } on Object {
+          lyrics = null;
+        }
+        await GhostFileTags.tag(track, lyrics: lyrics);
+      }
+    } on Object {
+      // La portada y la letra adentro son un extra.
+    }
+    await PhoneMusicExporter.instance.exportIfEnabled(
+      sourcePath: track.filePath,
+      title: track.title,
+      artist: track.artist,
+    );
   }
 
   Future<void> _enqueue(
@@ -544,14 +571,9 @@ class DownloadController extends Notifier<Map<String, DownloadTaskState>> {
       _attempts.remove(track.url);
       ref.read(downloadFailuresProvider.notifier).remove(track.url);
       _scheduleCleanup(track.url, const Duration(seconds: 3));
-      // GhostMusic: copia también la canción a Música/GhostMusic del teléfono.
-      unawaited(
-        PhoneMusicExporter.instance.exportIfEnabled(
-          sourcePath: outcome.track.filePath,
-          title: outcome.track.title,
-          artist: outcome.track.artist,
-        ),
-      );
+      // GhostMusic: portada y letra adentro del archivo, y la copia a
+      // Música/GhostMusic del teléfono.
+      unawaited(_tagAndExport(outcome.track));
     } catch (error, stackTrace) {
       final active = state[track.url];
       if (active?.taskId != taskId) {

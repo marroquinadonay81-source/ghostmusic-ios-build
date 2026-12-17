@@ -88,6 +88,31 @@ class GhostSoundSettings extends ChangeNotifier {
   List<double> eqGains = List<double>.filled(10, 0);
   bool karaoke = false;
 
+  /// "Cantar" (como Apple Music): cuánta voz de la canción queda. 0 = nada.
+  double karaokeVocals = 0.15;
+
+  /// Descargas en M4A (AAC) en vez de Opus: se abren en cualquier
+  /// reproductor y llevan la portada y la letra adentro (como BitChord).
+  /// Con HiFi las descargas siguen siendo FLAC (también con portada y letra).
+  bool downloadM4a = false;
+
+  /// Calidad con datos móviles (como Mochy). null = la misma que en Wi-Fi.
+  GhostAudioQuality? dataQuality;
+
+  /// La calidad que vale ahora mismo según la conexión.
+  GhostAudioQuality get streamQuality =>
+      (!onWifi && dataQuality != null) ? dataQuality! : quality;
+
+  void setDownloadM4a(bool value) {
+    downloadM4a = value;
+    _changed();
+  }
+
+  void setDataQuality(GhostAudioQuality? value) {
+    dataQuality = value;
+    _changed();
+  }
+
   /// Realce acústico HiFi (sub-bajo limpio + aire y detalle en 8–16 kHz).
   bool hifiEnhance = true;
 
@@ -250,7 +275,19 @@ class GhostSoundSettings extends ChangeNotifier {
           ?.map((value) => (value as num).toDouble())
           .toList();
       if (gains != null && gains.length == 10) eqGains = gains;
-      karaoke = data['karaoke'] == true;
+      // "Cantar" se prende desde la letra y no se queda prendido al abrir
+      // la app (así nunca te quedás sin voz sin saber por qué).
+      karaoke = false;
+      downloadM4a = data['downloadM4a'] == true;
+      final dataQ = data['dataQuality'] as String?;
+      dataQuality = dataQ == null
+          ? null
+          : GhostAudioQuality.values
+                .where((value) => value.name == dataQ && value != GhostAudioQuality.hifi)
+                .firstOrNull;
+      karaokeVocals = ((data['karaokeVocals'] as num?)?.toDouble() ?? 0.15)
+          .clamp(0.0, 0.9)
+          .toDouble();
       hifiEnhance = data['hifiEnhance'] as bool? ?? true;
       hifiMultiSource = data['hifiMultiSource'] as bool? ?? false;
       hifiOnWifi = data['hifiOnWifi'] as bool? ?? hifiMultiSource;
@@ -303,6 +340,9 @@ class GhostSoundSettings extends ChangeNotifier {
           'eqPreset': eqPreset,
           'eqGains': eqGains,
           'karaoke': karaoke,
+          'karaokeVocals': karaokeVocals,
+          'downloadM4a': downloadM4a,
+          'dataQuality': dataQuality?.name,
           'hifiEnhance': hifiEnhance,
           'hifiMultiSource': hifiMultiSource,
           'hifiOnWifi': hifiOnWifi,
@@ -372,9 +412,22 @@ class GhostSoundSettings extends ChangeNotifier {
   }
 
   void setKaraoke(bool value) {
+    if (value == karaoke) return;
     karaoke = value;
     _changed(structural: true);
     _syncAndroidKaraoke();
+  }
+
+  /// Cuánta voz queda al cantar. [commit] = soltaste el deslizador (se
+  /// guarda; en la PC se rearma el filtro).
+  void setKaraokeVocals(double value, {bool commit = true}) {
+    karaokeVocals = value.clamp(0.0, 0.9).toDouble();
+    if (Platform.isIOS) _syncAndroidKaraoke();
+    if (commit) {
+      _changed(structural: karaoke && !Platform.isIOS && !Platform.isAndroid);
+    } else {
+      notifyListeners();
+    }
   }
 
   void setHifiWaitSeconds(double value) {
@@ -409,7 +462,10 @@ class GhostSoundSettings extends ChangeNotifier {
     if (Platform.isIOS) {
       unawaited(
         _iosChannel
-            .invokeMethod<void>('setKaraoke', {'enabled': karaoke})
+            .invokeMethod<void>('setKaraoke', {
+              'enabled': karaoke,
+              'vocals': karaokeVocals,
+            })
             .catchError((Object _) {}),
       );
       return;
@@ -470,7 +526,9 @@ class GhostSoundSettings extends ChangeNotifier {
             'stop_periods=-1:stop_duration=2:stop_threshold=-50dB',
       if (karaoke)
         // Quita lo que suena igual en ambos canales (normalmente la voz).
-        '@gkar:lavfi-pan=args=[stereo|c0=c0-c1|c1=c1-c0]',
+        // Con "Cantar" se deja un poquito de voz si así lo querés.
+        '@gkar:lavfi-pan=args=[stereo|c0=c0-${(1 - karaokeVocals).toStringAsFixed(2)}*c1|'
+            'c1=c1-${(1 - karaokeVocals).toStringAsFixed(2)}*c0]',
       if ((pitchRatio - 1).abs() > 0.001)
         // Tono sin cambiar la velocidad: sube/baja el tono y lo devuelve a
         // su tiempo normal.

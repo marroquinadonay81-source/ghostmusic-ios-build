@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../music/domain/entities/local_track.dart';
 import '../music/domain/entities/lyrics.dart';
 import '../music/presentation/providers/music_providers.dart';
+import 'ghost_file_tags.dart';
 import 'ghost_lock_artwork.dart';
 
 /// Normaliza título/artista para reconocer la misma canción aunque venga
@@ -354,6 +355,14 @@ class _GhostOfflinePrefetcherState
       while (_pending.isNotEmpty && mounted) {
         final track = _pending.removeAt(0);
         final key = ghostSongKey(track.title, track.artist);
+        // Canciones bajadas antes: portada y letra adentro del archivo
+        // (M4A / FLAC) con lo que ya está guardado en el teléfono.
+        if (GhostFileTags.canTag(track.filePath)) {
+          await GhostFileTags.tag(
+            track,
+            lyrics: await GhostOfflineLyrics.read(track.title, track.artist),
+          );
+        }
         final last = tried[key];
         final now = DateTime.now().millisecondsSinceEpoch;
         if (last != null && now - last < week) continue;

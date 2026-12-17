@@ -21,6 +21,8 @@ import '../../domain/entities/lyrics.dart';
 import '../../../sound/ghost_lyrics_live.dart';
 import '../../../sound/ghost_lyrics_sync.dart';
 import '../../../sound/ghost_lyrics_translate.dart';
+import '../../../sound/ghost_sing.dart';
+import '../../../sound/ghost_sound.dart' show GhostSoundSettings;
 import '../providers/music_providers.dart';
 import 'lyrics_animation_transition.dart';
 import 'lyrics_line_layout.dart';
@@ -179,6 +181,8 @@ class _LyricsPageState extends ConsumerState<LyricsPage>
 
   @override
   void dispose() {
+    // Al salir de la letra se deja de cantar (como Apple Music).
+    GhostSing.lyricsClosed();
     _setKeepScreenOn(false);
     _setPresentationChromeActive(false, platform: _presentationChromePlatform);
     _mobileLayoutController.dispose();
@@ -699,11 +703,43 @@ class _LyricsPageState extends ConsumerState<LyricsPage>
     final lyricsDoc = ref.watch(currentLyricsDocumentProvider);
     final canTranslate =
         lyricsDoc != null && lyricsDoc.hasContent && !lyricsDoc.instrumental;
-    return Row(
+    return ListenableBuilder(
+      listenable: GhostSoundSettings.instance,
+      builder: (context, _) {
+        final singing = GhostSoundSettings.instance.karaoke;
+        return Row(
       key: const ValueKey('lyrics-overlay-toolbar'),
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (canTranslate || translateOn) ...[
+        // Cantar (como Apple Music): baja la voz de la canción. Prendido
+        // aparecen el deslizador de voz y la cámara para grabarte.
+        if (singing && GhostSing.vocalsSupported) ...[
+          const _LyricsSingVocals(),
+          const SizedBox(width: 8),
+        ],
+        if (singing && GhostSing.cameraSupported) ...[
+          _LyricsRoundButton(
+            buttonKey: const ValueKey('lyrics-sing-camera-button'),
+            icon: Icons.videocam_rounded,
+            tooltip: strings.choose(
+              'Grabarte cantando',
+              'Record yourself singing',
+            ),
+            onPressed: () => unawaited(GhostSing.openCamera(ref)),
+          ),
+          const SizedBox(width: 8),
+        ],
+        _LyricsRoundButton(
+          buttonKey: const ValueKey('lyrics-sing-button'),
+          icon: singing ? Icons.mic_rounded : Icons.mic_none_rounded,
+          tooltip: singing
+              ? strings.choose('Dejar de cantar', 'Stop singing')
+              : strings.choose('Cantar (bajar la voz)', 'Sing (lower vocals)'),
+          active: singing,
+          onPressed: () => GhostSoundSettings.instance.setKaraoke(!singing),
+        ),
+        const SizedBox(width: 8),
+        if (!singing && (canTranslate || translateOn)) ...[
           // Traducir la letra con un toque (debajo de cada línea).
           _LyricsRoundButton(
             buttonKey: const ValueKey('lyrics-translate-button'),
@@ -740,6 +776,8 @@ class _LyricsPageState extends ConsumerState<LyricsPage>
           ),
         ],
       ],
+        );
+      },
     );
   }
 
@@ -1475,6 +1513,71 @@ class _SimilarLyricsList extends ConsumerWidget {
                   ),
                 ],
               ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Deslizador de "Cantar": cuánta voz de la canción queda.
+class _LyricsSingVocals extends StatelessWidget {
+  const _LyricsSingVocals();
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = AppColors.downloadAccentFor(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final surface = AppColors.menuBackgroundFor(
+      context,
+    ).withValues(alpha: isDark ? 0.62 : 0.72);
+    return ListenableBuilder(
+      listenable: GhostSoundSettings.instance,
+      builder: (context, _) {
+        final settings = GhostSoundSettings.instance;
+        return Tooltip(
+          message: 'Cuánta voz queda',
+          child: Container(
+            height: 48,
+            width: 132,
+            padding: const EdgeInsets.only(left: 12, right: 2),
+            decoration: BoxDecoration(
+              color: Color.alphaBlend(accent.withValues(alpha: .35), surface),
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: AppColors.menuBorderFor(context)),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.record_voice_over_rounded,
+                  size: 18,
+                  color: Colors.white,
+                ),
+                Expanded(
+                  child: SliderTheme(
+                    data: SliderTheme.of(context).copyWith(
+                      trackHeight: 3,
+                      activeTrackColor: Colors.white,
+                      inactiveTrackColor: Colors.white24,
+                      thumbColor: Colors.white,
+                      overlayShape: const RoundSliderOverlayShape(
+                        overlayRadius: 14,
+                      ),
+                      thumbShape: const RoundSliderThumbShape(
+                        enabledThumbRadius: 7,
+                      ),
+                    ),
+                    child: Slider(
+                      value: settings.karaokeVocals.clamp(0.0, 0.9).toDouble(),
+                      max: 0.9,
+                      onChanged: (value) =>
+                          settings.setKaraokeVocals(value, commit: false),
+                      onChangeEnd: settings.setKaraokeVocals,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         );

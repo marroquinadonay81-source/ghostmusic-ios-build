@@ -1,4 +1,6 @@
 import AVFoundation
+import CoreMedia
+import CoreVideo
 import Flutter
 import MediaPlayer
 import MediaToolbox
@@ -33,6 +35,14 @@ public class GhostLockArtworkPlugin: NSObject, FlutterPlugin {
     )
     swizzleNowPlayingSetter()
     GhostEq.installSwizzles()
+    let sing = FlutterMethodChannel(
+      name: "ghost_music/sing",
+      binaryMessenger: registrar.messenger()
+    )
+    GhostSingController.channel = sing
+    sing.setMethodCallHandler { call, result in
+      GhostSingController.handle(call, result: result)
+    }
   }
 
   public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -239,7 +249,10 @@ public class GhostLockArtworkPlugin: NSObject, FlutterPlugin {
     case "setKaraoke":
       // Karaoke en iPhone: quita la voz del centro de la canción.
       let args = call.arguments as? [String: Any] ?? [:]
-      GhostEq.setKaraoke((args["enabled"] as? Bool) ?? false)
+      GhostEq.setKaraoke(
+        (args["enabled"] as? Bool) ?? false,
+        vocals: (args["vocals"] as? NSNumber)?.floatValue ?? GhostEq.karaokeVocals
+      )
       result(nil)
     case "makeShareCanvas":
       guard let args = call.arguments as? [String: Any],
@@ -1053,6 +1066,8 @@ enum GhostEq {
   static var spatial: Float = 0
   static var enabled = false
   static var karaoke = false
+  /// Cuánta voz queda con "Cantar" (0 = nada, como Apple Music Sing).
+  static var karaokeVocals: Float = 0.15
   static var pitch: Float = 1
   static var reverbMix: Float = 0
   static var reverbSize: Float = 0.5
@@ -1109,8 +1124,9 @@ enum GhostEq {
     version &+= 1
   }
 
-  static func setKaraoke(_ value: Bool) {
+  static func setKaraoke(_ value: Bool, vocals: Float = GhostEq.karaokeVocals) {
     karaoke = value
+    karaokeVocals = max(0, min(1, vocals))
     version &+= 1
   }
 
@@ -1220,6 +1236,12 @@ final class GhostTapContext {
   private var version = -1
   private var on = false
   private var karaoke = false
+  // Cantar: cuánta voz queda y los graves que se devuelven (el bajo y el
+  // bombo van al centro igual que la voz; así no se pierden).
+  private var karaokeVocals: Float = 0.15
+  private var karLpCoef: Float = 0.02
+  private var karLp1: Float = 0
+  private var karLp2: Float = 0
   // Cambio de tono: dos "cabezas" que leen la música un poco atrasada, a otra
   // rapidez, y se mezclan suavemente (no cambia la velocidad).
   private var pitchRatio: Float = 1
@@ -1382,6 +1404,8 @@ final class GhostTapContext {
     version = current
     on = GhostEq.enabled
     karaoke = GhostEq.karaoke
+    karaokeVocals = GhostEq.karaokeVocals
+    karLpCoef = 1 - expf(-2 * Float.pi * 140 / sampleRate)
     pitchRatio = GhostEq.pitch
     shifting = abs(pitchRatio - 1) > 0.002
     gain = powf(10, GhostEq.preampDb / 20)
@@ -1828,8 +1852,32 @@ final class GhostTapContext {
     }
   }
 
+  @inline(__always) private func karaokeLow(_ mid: Float) -> Float {
+    karLp1 += karLpCoef * (mid - karLp1)
+    karLp2 += karLpCoef * (karLp1 - karLp2)
+    return karLp2
+  }
+
   func process(
     _ list: UnsafeMutablePointer<AudioBufferList>, frames: Int, startTime: Double = .nan
+  ) {
+    processEffects(list, frames: frames, startTime: startTime)
+    // Cantar con cámara: se guarda la música tal como suena (ya sin voz).
+    if GhostSingCapture.shared.active && supported && frames > 0 {
+      GhostSingCapture.shared.feed(
+        owner: ObjectIdentifier(self),
+        buffers: UnsafeMutableAudioBufferListPointer(list),
+        frames: frames,
+        interleaved: interleaved,
+        channels: channels,
+        sampleRate: sampleRate,
+        startTime: startTime
+      )
+    }
+  }
+
+  private func processEffects(
+    _ list: UnsafeMutablePointer<AudioBufferList>, frames: Int, startTime: Double
   ) {
     refresh()
     guard on || karaoke || shifting || reverbOn || orbitOn || beatOn || analyzeOn || djOn || djShelving,
@@ -1846,9 +1894,11 @@ final class GhostTapContext {
       let ch = channels
       for i in 0..<frames {
         if ch == 2 && karaoke {
-          let voiceless = (data[i * 2] - data[i * 2 + 1]) * 0.7
-          data[i * 2] = voiceless
-          data[i * 2 + 1] = voiceless
+          let l = data[i * 2], r = data[i * 2 + 1]
+          let voiceless = (l - r) * 0.7 + karaokeLow((l + r) * 0.5)
+          let keep = karaokeVocals
+          data[i * 2] = l * keep + voiceless * (1 - keep)
+          data[i * 2 + 1] = r * keep + voiceless * (1 - keep)
         }
         if !on { continue }
         if ch == 2 && spatial > 0.01 {
@@ -1868,10 +1918,12 @@ final class GhostTapContext {
     if buffers.count == 2 && karaoke,
        let left = buffers[0].mData?.assumingMemoryBound(to: Float.self),
        let right = buffers[1].mData?.assumingMemoryBound(to: Float.self) {
+      let keep = karaokeVocals
       for i in 0..<frames {
-        let voiceless = (left[i] - right[i]) * 0.7
-        left[i] = voiceless
-        right[i] = voiceless
+        let l = left[i], r = right[i]
+        let voiceless = (l - r) * 0.7 + karaokeLow((l + r) * 0.5)
+        left[i] = l * keep + voiceless * (1 - keep)
+        right[i] = r * keep + voiceless * (1 - keep)
       }
     }
     if !on { return }
@@ -2119,3 +2171,1212 @@ final class GhostDownloadsBridge {
   }
 }
 
+
+// MARK: - Cantar con cámara (como "Selfie Sing" de Apple Music)
+//
+// La cámara frontal te graba mientras la letra va pasando. Al terminar se
+// arma un video con: tu cámara, tu voz (con el efecto que elegiste), la
+// música tal como sonaba (sin voz) y la letra encima.
+
+/// Guarda la música que sale del reproductor mientras se graba. El hilo de
+/// audio solo copia a un anillo; un temporizador lo pasa a un archivo.
+final class GhostSingCapture {
+  static let shared = GhostSingCapture()
+
+  private static let capacity = 48000 * 2 * 12
+  private let lock = NSLock()
+  private let ring = UnsafeMutablePointer<Float>.allocate(capacity: GhostSingCapture.capacity)
+  private var writeCount = 0
+  private var readCount = 0
+  private var owner: ObjectIdentifier?
+  private var rate: Double = 0
+  private var firstTime: Double = .nan
+  private var file: AVAudioFile?
+  private var timer: Timer?
+  private var url: URL?
+  /// Lo lee el hilo de audio.
+  private(set) var active = false
+
+  func start(url: URL) {
+    try? FileManager.default.removeItem(at: url)
+    lock.lock()
+    writeCount = 0
+    readCount = 0
+    owner = nil
+    rate = 0
+    firstTime = .nan
+    self.url = url
+    file = nil
+    active = true
+    lock.unlock()
+    timer?.invalidate()
+    let t = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in self?.drain() }
+    RunLoop.main.add(t, forMode: .common)
+    timer = t
+  }
+
+  /// Termina y devuelve el archivo con la música y el segundo de la canción
+  /// donde empieza.
+  func stop() -> (url: URL, startTime: Double)? {
+    lock.lock()
+    active = false
+    lock.unlock()
+    timer?.invalidate()
+    timer = nil
+    drain()
+    lock.lock()
+    let start = firstTime
+    let out = url
+    lock.unlock()
+    let hadFile = file != nil
+    file = nil
+    guard hadFile, let finalURL = out, start.isFinite else { return nil }
+    return (finalURL, start)
+  }
+
+  /// Hilo de audio.
+  func feed(
+    owner id: ObjectIdentifier,
+    buffers: UnsafeMutableAudioBufferListPointer,
+    frames: Int,
+    interleaved: Bool,
+    channels: Int,
+    sampleRate: Float,
+    startTime: Double
+  ) {
+    lock.lock()
+    defer { lock.unlock() }
+    guard active else { return }
+    if owner == nil {
+      owner = id
+      rate = Double(sampleRate)
+      firstTime = startTime
+    }
+    guard owner == id else { return }
+    let cap = GhostSingCapture.capacity
+    guard writeCount - readCount + frames * 2 <= cap else { return }
+    if interleaved {
+      guard let data = buffers.first?.mData?.assumingMemoryBound(to: Float.self) else { return }
+      let ch = max(1, channels)
+      for i in 0..<frames {
+        let l = data[i * ch]
+        let r = ch > 1 ? data[i * ch + 1] : l
+        ring[(writeCount + i * 2) % cap] = l
+        ring[(writeCount + i * 2 + 1) % cap] = r
+      }
+    } else {
+      guard let left = buffers.first?.mData?.assumingMemoryBound(to: Float.self) else { return }
+      let right = buffers.count > 1
+        ? (buffers[1].mData?.assumingMemoryBound(to: Float.self) ?? left)
+        : left
+      for i in 0..<frames {
+        ring[(writeCount + i * 2) % cap] = left[i]
+        ring[(writeCount + i * 2 + 1) % cap] = right[i]
+      }
+    }
+    writeCount += frames * 2
+  }
+
+  private func drain() {
+    lock.lock()
+    let available = writeCount - readCount
+    let sampleRate = rate
+    var chunk: [Float] = []
+    if available > 0 {
+      chunk = [Float](repeating: 0, count: available)
+      let cap = GhostSingCapture.capacity
+      for i in 0..<available {
+        chunk[i] = ring[(readCount + i) % cap]
+      }
+      readCount += available
+    }
+    let target = url
+    lock.unlock()
+    let frames = chunk.count / 2
+    guard frames > 0, sampleRate > 0, let target = target,
+          let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2)
+    else { return }
+    if file == nil {
+      file = try? AVAudioFile(
+        forWriting: target,
+        settings: format.settings,
+        commonFormat: .pcmFormatFloat32,
+        interleaved: false
+      )
+    }
+    guard let file = file,
+          let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)),
+          let channelData = buffer.floatChannelData
+    else { return }
+    for i in 0..<frames {
+      channelData[0][i] = chunk[i * 2]
+      channelData[1][i] = chunk[i * 2 + 1]
+    }
+    buffer.frameLength = AVAudioFrameCount(frames)
+    try? file.write(from: buffer)
+  }
+}
+
+final class GhostSingController: UIViewController, AVCaptureVideoDataOutputSampleBufferDelegate {
+  static var channel: FlutterMethodChannel?
+  private static weak var current: GhostSingController?
+
+  private struct Line {
+    let time: Double
+    let text: String
+  }
+
+  private static let effectNames = ["Sin efecto", "Eco", "Estudio", "Estadio", "Radio"]
+  private static let effectIcons = ["mic", "dot.radiowaves.right", "music.mic", "building.columns", "radio"]
+
+  // Canción y letra (tiempos en segundos de la canción).
+  private var lines: [Line] = []
+  private var songTitle = ""
+  private var songArtist = ""
+  private var basePos: Double = 0
+  private var baseHost: CFTimeInterval = CACurrentMediaTime()
+  private var playing = false
+  private var shownIndex = -2
+
+  // Cámara.
+  private let session = AVCaptureSession()
+  private let sessionQueue = DispatchQueue(label: "ghost.sing.session")
+  private let videoQueue = DispatchQueue(label: "ghost.sing.video")
+  private var previewLayer: AVCaptureVideoPreviewLayer?
+  private var writer: AVAssetWriter?
+  private var writerInput: AVAssetWriterInput?
+  private var videoRecording = false
+  private var videoStartHost: Double = .nan
+  private var videoURL: URL?
+
+  // Micrófono.
+  private var engine: AVAudioEngine?
+  private var micFile: AVAudioFile?
+  private var micURL: URL?
+  private var micStartHost: Double = .nan
+
+  // Grabación.
+  private var recording = false
+  private var busy = false
+  private var sawPlaying = false
+  private var recordStartClock: CFTimeInterval = 0
+  private var recAnchorPos: Double = .nan
+  private var recAnchorHost: CFTimeInterval = 0
+  private var effect = 0
+  private var previousCategory: AVAudioSession.Category = .playback
+  private var previousMode: AVAudioSession.Mode = .default
+  private var previousOptions: AVAudioSession.CategoryOptions = []
+  private var displayLink: CADisplayLink?
+
+  // Vista.
+  private let previewView = UIView()
+  private let topShade = CAGradientLayer()
+  private let bottomShade = CAGradientLayer()
+  private let closeButton = UIButton(type: .system)
+  private let titleLabel = UILabel()
+  private let timeLabel = UILabel()
+  private let currentLabel = UILabel()
+  private let nextLabel = UILabel()
+  private let hintLabel = UILabel()
+  private let recordButton = UIButton(type: .custom)
+  private let recordDot = UIView()
+  private let effectButton = UIButton(type: .system)
+  private let vocalsSlider = UISlider()
+  private let vocalsIcon = UIImageView(image: UIImage(systemName: "person.wave.2.fill"))
+  private let busyView = UIView()
+  private let busyLabel = UILabel()
+
+  // MARK: Canal
+
+  static func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    let args = call.arguments as? [String: Any] ?? [:]
+    switch call.method {
+    case "singOpen":
+      open(args)
+      result(nil)
+    case "singSync":
+      current?.sync(
+        position: (args["position"] as? NSNumber)?.doubleValue ?? 0,
+        playing: (args["playing"] as? Bool) ?? false
+      )
+      result(nil)
+    case "singDismiss":
+      current?.closeTapped()
+      result(nil)
+    case "isSupported":
+      result(true)
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  private static func open(_ args: [String: Any]) {
+    if let controller = current {
+      controller.update(args)
+      return
+    }
+    guard let top = topController() else { return }
+    let controller = GhostSingController()
+    controller.modalPresentationStyle = .fullScreen
+    controller.update(args)
+    current = controller
+    top.present(controller, animated: true)
+  }
+
+  private static func topController() -> UIViewController? {
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    let windows = scenes.flatMap { $0.windows }
+    let window = windows.first(where: { $0.isKeyWindow }) ?? windows.first
+    var top = window?.rootViewController
+    while let presented = top?.presentedViewController { top = presented }
+    return top
+  }
+
+  private func update(_ args: [String: Any]) {
+    let newTitle = (args["title"] as? String) ?? ""
+    let newArtist = (args["artist"] as? String) ?? ""
+    if recording && (newTitle != songTitle || newArtist != songArtist) {
+      // Cambió la canción: se termina la grabación con lo que hay.
+      stopRecording(discard: false)
+    }
+    songTitle = newTitle
+    songArtist = newArtist
+    var parsed: [Line] = []
+    for item in (args["lines"] as? [Any]) ?? [] {
+      guard let pair = item as? [Any], pair.count >= 2,
+            let time = (pair[0] as? NSNumber)?.doubleValue,
+            let text = pair[1] as? String
+      else { continue }
+      parsed.append(Line(time: time, text: text.trimmingCharacters(in: .whitespacesAndNewlines)))
+    }
+    lines = parsed.sorted { $0.time < $1.time }
+    shownIndex = -2
+    if let vocals = (args["vocals"] as? NSNumber)?.floatValue {
+      vocalsSlider.value = vocals
+    }
+    titleLabel.text = songArtist.isEmpty ? songTitle : "\(songTitle) · \(songArtist)"
+    sync(
+      position: (args["position"] as? NSNumber)?.doubleValue ?? basePos,
+      playing: (args["playing"] as? Bool) ?? playing
+    )
+  }
+
+  private func sync(position: Double, playing nowPlaying: Bool) {
+    let now = CACurrentMediaTime()
+    if recording {
+      if sawPlaying && !nowPlaying {
+        // Pausaste: la grabación termina ahí.
+        basePos = position
+        baseHost = now
+        playing = false
+        stopRecording(discard: false)
+        return
+      }
+      if playing && nowPlaying {
+        let expected = basePos + (now - baseHost)
+        if abs(position - expected) > 2.5 {
+          // Adelantaste o regresaste la canción.
+          basePos = position
+          baseHost = now
+          stopRecording(discard: false)
+          return
+        }
+      }
+      if nowPlaying {
+        sawPlaying = true
+        recAnchorPos = position
+        recAnchorHost = now
+      }
+    }
+    basePos = position
+    baseHost = now
+    playing = nowPlaying
+  }
+
+  private func currentPosition() -> Double {
+    playing ? basePos + (CACurrentMediaTime() - baseHost) : basePos
+  }
+
+  // MARK: Pantalla
+
+  override var prefersStatusBarHidden: Bool { true }
+  override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .portrait }
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    view.backgroundColor = .black
+
+    previewView.translatesAutoresizingMaskIntoConstraints = false
+    previewView.backgroundColor = .black
+    view.addSubview(previewView)
+
+    topShade.colors = [UIColor(white: 0, alpha: 0.55).cgColor, UIColor.clear.cgColor]
+    bottomShade.colors = [UIColor.clear.cgColor, UIColor(white: 0, alpha: 0.7).cgColor]
+    view.layer.addSublayer(topShade)
+    view.layer.addSublayer(bottomShade)
+
+    closeButton.translatesAutoresizingMaskIntoConstraints = false
+    closeButton.setImage(
+      UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .bold)),
+      for: .normal
+    )
+    closeButton.tintColor = .white
+    closeButton.backgroundColor = UIColor(white: 0, alpha: 0.35)
+    closeButton.layer.cornerRadius = 20
+    closeButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
+    view.addSubview(closeButton)
+
+    titleLabel.translatesAutoresizingMaskIntoConstraints = false
+    titleLabel.textColor = UIColor(white: 1, alpha: 0.9)
+    titleLabel.font = .systemFont(ofSize: 14, weight: .semibold)
+    titleLabel.textAlignment = .center
+    titleLabel.lineBreakMode = .byTruncatingTail
+    view.addSubview(titleLabel)
+
+    timeLabel.translatesAutoresizingMaskIntoConstraints = false
+    timeLabel.textColor = .white
+    timeLabel.font = .monospacedDigitSystemFont(ofSize: 14, weight: .bold)
+    timeLabel.textAlignment = .center
+    timeLabel.backgroundColor = UIColor.systemRed
+    timeLabel.layer.cornerRadius = 12
+    timeLabel.layer.masksToBounds = true
+    timeLabel.isHidden = true
+    view.addSubview(timeLabel)
+
+    for label in [currentLabel, nextLabel] {
+      label.translatesAutoresizingMaskIntoConstraints = false
+      label.textAlignment = .center
+      label.numberOfLines = 3
+      label.adjustsFontSizeToFitWidth = true
+      label.minimumScaleFactor = 0.6
+      label.layer.shadowColor = UIColor.black.cgColor
+      label.layer.shadowOpacity = 0.7
+      label.layer.shadowRadius = 8
+      label.layer.shadowOffset = .zero
+      view.addSubview(label)
+    }
+    currentLabel.font = .systemFont(ofSize: 32, weight: .heavy)
+    currentLabel.textColor = .white
+    nextLabel.font = .systemFont(ofSize: 20, weight: .bold)
+    nextLabel.textColor = UIColor(white: 1, alpha: 0.55)
+    nextLabel.numberOfLines = 2
+
+    hintLabel.translatesAutoresizingMaskIntoConstraints = false
+    hintLabel.text = "🎧 Con audífonos tu voz queda más limpia"
+    hintLabel.textColor = UIColor(white: 1, alpha: 0.75)
+    hintLabel.font = .systemFont(ofSize: 12, weight: .medium)
+    hintLabel.textAlignment = .center
+    view.addSubview(hintLabel)
+
+    vocalsIcon.translatesAutoresizingMaskIntoConstraints = false
+    vocalsIcon.tintColor = .white
+    vocalsIcon.contentMode = .scaleAspectFit
+    view.addSubview(vocalsIcon)
+    vocalsSlider.translatesAutoresizingMaskIntoConstraints = false
+    vocalsSlider.minimumValue = 0
+    vocalsSlider.maximumValue = 0.9
+    vocalsSlider.value = GhostEq.karaokeVocals
+    vocalsSlider.minimumTrackTintColor = .white
+    vocalsSlider.maximumTrackTintColor = UIColor(white: 1, alpha: 0.3)
+    vocalsSlider.addTarget(self, action: #selector(vocalsChanged), for: .valueChanged)
+    vocalsSlider.addTarget(self, action: #selector(vocalsDone), for: [.touchUpInside, .touchUpOutside])
+    view.addSubview(vocalsSlider)
+
+    effectButton.translatesAutoresizingMaskIntoConstraints = false
+    effectButton.tintColor = .white
+    effectButton.backgroundColor = UIColor(white: 0, alpha: 0.4)
+    effectButton.layer.cornerRadius = 20
+    effectButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .semibold)
+    effectButton.addTarget(self, action: #selector(effectTapped), for: .touchUpInside)
+    view.addSubview(effectButton)
+    refreshEffectButton()
+
+    recordButton.translatesAutoresizingMaskIntoConstraints = false
+    recordButton.layer.cornerRadius = 38
+    recordButton.layer.borderColor = UIColor.white.cgColor
+    recordButton.layer.borderWidth = 5
+    recordButton.addTarget(self, action: #selector(recordTapped), for: .touchUpInside)
+    view.addSubview(recordButton)
+    recordDot.translatesAutoresizingMaskIntoConstraints = false
+    recordDot.backgroundColor = .systemRed
+    recordDot.layer.cornerRadius = 30
+    recordDot.isUserInteractionEnabled = false
+    recordButton.addSubview(recordDot)
+
+    busyView.translatesAutoresizingMaskIntoConstraints = false
+    busyView.backgroundColor = UIColor(white: 0, alpha: 0.6)
+    busyView.isHidden = true
+    view.addSubview(busyView)
+    let spinner = UIActivityIndicatorView(style: .large)
+    spinner.translatesAutoresizingMaskIntoConstraints = false
+    spinner.color = .white
+    spinner.startAnimating()
+    busyView.addSubview(spinner)
+    busyLabel.translatesAutoresizingMaskIntoConstraints = false
+    busyLabel.text = "Armando tu video…"
+    busyLabel.textColor = .white
+    busyLabel.font = .systemFont(ofSize: 16, weight: .semibold)
+    busyView.addSubview(busyLabel)
+
+    let safe = view.safeAreaLayoutGuide
+    NSLayoutConstraint.activate([
+      previewView.topAnchor.constraint(equalTo: view.topAnchor),
+      previewView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+      previewView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      previewView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+
+      closeButton.topAnchor.constraint(equalTo: safe.topAnchor, constant: 8),
+      closeButton.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 16),
+      closeButton.widthAnchor.constraint(equalToConstant: 40),
+      closeButton.heightAnchor.constraint(equalToConstant: 40),
+
+      titleLabel.centerYAnchor.constraint(equalTo: closeButton.centerYAnchor),
+      titleLabel.leadingAnchor.constraint(equalTo: closeButton.trailingAnchor, constant: 12),
+      titleLabel.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -68),
+
+      timeLabel.topAnchor.constraint(equalTo: closeButton.bottomAnchor, constant: 12),
+      timeLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+      timeLabel.widthAnchor.constraint(equalToConstant: 84),
+      timeLabel.heightAnchor.constraint(equalToConstant: 24),
+
+      recordButton.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -16),
+      recordButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+      recordButton.widthAnchor.constraint(equalToConstant: 76),
+      recordButton.heightAnchor.constraint(equalToConstant: 76),
+      recordDot.centerXAnchor.constraint(equalTo: recordButton.centerXAnchor),
+      recordDot.centerYAnchor.constraint(equalTo: recordButton.centerYAnchor),
+      recordDot.widthAnchor.constraint(equalToConstant: 60),
+      recordDot.heightAnchor.constraint(equalToConstant: 60),
+
+      effectButton.centerYAnchor.constraint(equalTo: recordButton.centerYAnchor),
+      effectButton.trailingAnchor.constraint(equalTo: recordButton.leadingAnchor, constant: -20),
+      effectButton.leadingAnchor.constraint(greaterThanOrEqualTo: safe.leadingAnchor, constant: 12),
+      effectButton.heightAnchor.constraint(equalToConstant: 40),
+
+      vocalsIcon.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 28),
+      vocalsIcon.bottomAnchor.constraint(equalTo: recordButton.topAnchor, constant: -22),
+      vocalsIcon.widthAnchor.constraint(equalToConstant: 24),
+      vocalsIcon.heightAnchor.constraint(equalToConstant: 24),
+      vocalsSlider.centerYAnchor.constraint(equalTo: vocalsIcon.centerYAnchor),
+      vocalsSlider.leadingAnchor.constraint(equalTo: vocalsIcon.trailingAnchor, constant: 12),
+      vocalsSlider.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -28),
+
+      hintLabel.bottomAnchor.constraint(equalTo: vocalsIcon.topAnchor, constant: -14),
+      hintLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+
+      nextLabel.bottomAnchor.constraint(equalTo: hintLabel.topAnchor, constant: -22),
+      nextLabel.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 24),
+      nextLabel.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -24),
+      currentLabel.bottomAnchor.constraint(equalTo: nextLabel.topAnchor, constant: -10),
+      currentLabel.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 24),
+      currentLabel.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -24),
+
+      busyView.topAnchor.constraint(equalTo: view.topAnchor),
+      busyView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+      busyView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      busyView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      spinner.centerXAnchor.constraint(equalTo: busyView.centerXAnchor),
+      spinner.centerYAnchor.constraint(equalTo: busyView.centerYAnchor, constant: -16),
+      busyLabel.topAnchor.constraint(equalTo: spinner.bottomAnchor, constant: 14),
+      busyLabel.centerXAnchor.constraint(equalTo: busyView.centerXAnchor),
+    ])
+
+    let link = CADisplayLink(target: self, selector: #selector(tick))
+    link.preferredFramesPerSecond = 30
+    link.add(to: .main, forMode: .common)
+    displayLink = link
+
+    titleLabel.text = songArtist.isEmpty ? songTitle : "\(songTitle) · \(songArtist)"
+    prepareCamera()
+  }
+
+  override func viewDidLayoutSubviews() {
+    super.viewDidLayoutSubviews()
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    previewLayer?.frame = previewView.bounds
+    let bounds = view.bounds
+    topShade.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 160)
+    bottomShade.frame = CGRect(x: 0, y: bounds.height * 0.45, width: bounds.width, height: bounds.height * 0.55)
+    CATransaction.commit()
+  }
+
+  private func prepareCamera() {
+    switch AVCaptureDevice.authorizationStatus(for: .video) {
+    case .authorized:
+      startCamera()
+    case .notDetermined:
+      AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
+        DispatchQueue.main.async {
+          if granted { self?.startCamera() } else { self?.showCameraDenied() }
+        }
+      }
+    default:
+      showCameraDenied()
+    }
+  }
+
+  private func showCameraDenied() {
+    hintLabel.text = "Permití la cámara en Ajustes › GhostMusic para grabarte"
+    recordButton.isEnabled = false
+    recordButton.alpha = 0.4
+  }
+
+  private func startCamera() {
+    let layer = AVCaptureVideoPreviewLayer(session: session)
+    layer.videoGravity = .resizeAspectFill
+    layer.frame = previewView.bounds
+    previewView.layer.addSublayer(layer)
+    previewLayer = layer
+    sessionQueue.async { [weak self] in
+      guard let self = self else { return }
+      self.session.beginConfiguration()
+      self.session.automaticallyConfiguresApplicationAudioSession = false
+      if self.session.canSetSessionPreset(.hd1280x720) {
+        self.session.sessionPreset = .hd1280x720
+      }
+      guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front),
+            let input = try? AVCaptureDeviceInput(device: device),
+            self.session.canAddInput(input)
+      else {
+        self.session.commitConfiguration()
+        DispatchQueue.main.async { self.showCameraDenied() }
+        return
+      }
+      self.session.addInput(input)
+      let output = AVCaptureVideoDataOutput()
+      output.alwaysDiscardsLateVideoFrames = true
+      output.setSampleBufferDelegate(self, queue: self.videoQueue)
+      if self.session.canAddOutput(output) {
+        self.session.addOutput(output)
+      }
+      if let connection = output.connection(with: .video) {
+        if #available(iOS 17.0, *) {
+          if connection.isVideoRotationAngleSupported(90) {
+            connection.videoRotationAngle = 90
+          }
+        } else if connection.isVideoOrientationSupported {
+          connection.videoOrientation = .portrait
+        }
+        if connection.isVideoMirroringSupported {
+          connection.automaticallyAdjustsVideoMirroring = false
+          connection.isVideoMirrored = true
+        }
+      }
+      self.session.commitConfiguration()
+      self.session.startRunning()
+    }
+  }
+
+  @objc private func tick() {
+    let pos = currentPosition()
+    var index = -1
+    for (i, line) in lines.enumerated() {
+      if line.time <= pos + 0.05 { index = i } else { break }
+    }
+    if index != shownIndex {
+      shownIndex = index
+      let current: String
+      let next: String
+      if lines.isEmpty {
+        current = "Esta canción no tiene letra sincronizada"
+        next = ""
+      } else if index < 0 {
+        current = "♪"
+        next = lines.first?.text ?? ""
+      } else {
+        current = lines[index].text.isEmpty ? "♪" : lines[index].text
+        next = index + 1 < lines.count ? lines[index + 1].text : ""
+      }
+      UIView.transition(with: currentLabel, duration: 0.22, options: .transitionCrossDissolve, animations: {
+        self.currentLabel.text = current
+      })
+      UIView.transition(with: nextLabel, duration: 0.22, options: .transitionCrossDissolve, animations: {
+        self.nextLabel.text = next
+      })
+    }
+    if recording {
+      let elapsed = Int(CACurrentMediaTime() - recordStartClock)
+      timeLabel.text = String(format: "● %ld:%02ld", elapsed / 60, elapsed % 60)
+    }
+  }
+
+  private func refreshEffectButton() {
+    let name = GhostSingController.effectNames[effect]
+    let icon = GhostSingController.effectIcons[effect]
+    effectButton.setImage(
+      UIImage(systemName: icon, withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)),
+      for: .normal
+    )
+    effectButton.setTitle(" \(name)  ", for: .normal)
+    effectButton.contentHorizontalAlignment = .center
+  }
+
+  @objc private func effectTapped() {
+    effect = (effect + 1) % GhostSingController.effectNames.count
+    refreshEffectButton()
+  }
+
+  @objc private func vocalsChanged() {
+    GhostEq.setKaraoke(true, vocals: vocalsSlider.value)
+  }
+
+  @objc private func vocalsDone() {
+    GhostSingController.channel?.invokeMethod("singVocals", arguments: NSNumber(value: vocalsSlider.value))
+  }
+
+  @objc func closeTapped() {
+    if recording { stopRecording(discard: true) }
+    displayLink?.invalidate()
+    displayLink = nil
+    let captureSession = session
+    sessionQueue.async { captureSession.stopRunning() }
+    if GhostSingController.current === self { GhostSingController.current = nil }
+    GhostSingController.channel?.invokeMethod("singClosed", arguments: nil)
+    dismiss(animated: true)
+  }
+
+  // MARK: Grabar
+
+  @objc private func recordTapped() {
+    guard !busy else { return }
+    if recording {
+      stopRecording(discard: false)
+      return
+    }
+    let audio = AVAudioSession.sharedInstance()
+    switch audio.recordPermission {
+    case .granted:
+      startRecording()
+    case .undetermined:
+      audio.requestRecordPermission { [weak self] granted in
+        DispatchQueue.main.async {
+          if granted { self?.startRecording() } else { self?.showAlert("Permití el micrófono en Ajustes › GhostMusic para grabar tu voz.") }
+        }
+      }
+    default:
+      showAlert("Permití el micrófono en Ajustes › GhostMusic para grabar tu voz.")
+    }
+  }
+
+  private func startRecording() {
+    guard !recording else { return }
+    let audio = AVAudioSession.sharedInstance()
+    previousCategory = audio.category
+    previousMode = audio.mode
+    previousOptions = audio.categoryOptions
+    do {
+      try audio.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP])
+      try audio.setActive(true)
+    } catch {
+      showAlert("No se pudo abrir el micrófono.")
+      return
+    }
+    let tmp = FileManager.default.temporaryDirectory
+    let mic = tmp.appendingPathComponent("ghost_sing_voz.caf")
+    let music = tmp.appendingPathComponent("ghost_sing_musica.caf")
+    let video = tmp.appendingPathComponent("ghost_sing_camara.mp4")
+    for url in [mic, music, video] { try? FileManager.default.removeItem(at: url) }
+
+    let engine = AVAudioEngine()
+    let input = engine.inputNode
+    let format = input.outputFormat(forBus: 0)
+    guard format.sampleRate > 0, format.channelCount > 0,
+          let file = try? AVAudioFile(
+            forWriting: mic,
+            settings: format.settings,
+            commonFormat: format.commonFormat,
+            interleaved: format.isInterleaved
+          )
+    else {
+      restoreAudioSession()
+      showAlert("No se pudo abrir el micrófono.")
+      return
+    }
+    micFile = file
+    micURL = mic
+    micStartHost = .nan
+    input.installTap(onBus: 0, bufferSize: 2048, format: format) { [weak self] buffer, when in
+      guard let self = self else { return }
+      if self.micStartHost.isNaN {
+        self.micStartHost = when.isHostTimeValid
+          ? AVAudioTime.seconds(forHostTime: when.hostTime)
+          : CACurrentMediaTime()
+      }
+      try? self.micFile?.write(from: buffer)
+    }
+    engine.prepare()
+    do {
+      try engine.start()
+    } catch {
+      input.removeTap(onBus: 0)
+      micFile = nil
+      restoreAudioSession()
+      showAlert("No se pudo abrir el micrófono.")
+      return
+    }
+    self.engine = engine
+
+    GhostSingCapture.shared.start(url: music)
+    videoQueue.async {
+      self.videoURL = video
+      self.writer = nil
+      self.writerInput = nil
+      self.videoStartHost = .nan
+      self.videoRecording = true
+    }
+    recording = true
+    sawPlaying = playing
+    recAnchorPos = playing ? basePos : .nan
+    recAnchorHost = baseHost
+    recordStartClock = CACurrentMediaTime()
+    if !playing {
+      GhostSingController.channel?.invokeMethod("singPlay", arguments: nil)
+    }
+    UIView.animate(withDuration: 0.25) {
+      self.recordDot.transform = CGAffineTransform(scaleX: 0.5, y: 0.5)
+      self.recordDot.layer.cornerRadius = 12
+      self.hintLabel.alpha = 0
+      self.effectButton.alpha = 0.5
+    }
+    effectButton.isEnabled = false
+    timeLabel.text = "● 0:00"
+    timeLabel.isHidden = false
+  }
+
+  private func restoreAudioSession() {
+    let audio = AVAudioSession.sharedInstance()
+    try? audio.setCategory(previousCategory, mode: previousMode, options: previousOptions)
+  }
+
+  private func stopRecording(discard: Bool) {
+    guard recording else { return }
+    recording = false
+    let music = GhostSingCapture.shared.stop()
+    if let engine = engine {
+      engine.inputNode.removeTap(onBus: 0)
+      engine.stop()
+    }
+    engine = nil
+    micFile = nil
+    restoreAudioSession()
+    UIView.animate(withDuration: 0.25) {
+      self.recordDot.transform = .identity
+      self.recordDot.layer.cornerRadius = 30
+      self.hintLabel.alpha = 1
+      self.effectButton.alpha = 1
+    }
+    effectButton.isEnabled = true
+    timeLabel.isHidden = true
+
+    let anchorPos = recAnchorPos
+    let anchorHost = recAnchorHost
+    let micStart = micStartHost
+    let micFileURL = micURL
+    let chosenEffect = effect
+    let lyricLines = lines
+    let title = songTitle
+    let artist = songArtist
+    let latency = AVAudioSession.sharedInstance().inputLatency
+    if !discard {
+      busy = true
+      busyView.isHidden = false
+    }
+    videoQueue.async {
+      self.videoRecording = false
+      let writer = self.writer
+      let input = self.writerInput
+      let videoStart = self.videoStartHost
+      let videoFile = self.videoURL
+      self.writer = nil
+      self.writerInput = nil
+      guard let activeWriter = writer, activeWriter.status == .writing else {
+        DispatchQueue.main.async {
+          if !discard { self.finishBusy(nil, message: "La grabación fue muy cortita. Probá otra vez.") }
+        }
+        return
+      }
+      input?.markAsFinished()
+      activeWriter.finishWriting {
+        guard !discard, let videoFile = videoFile, activeWriter.status == .completed else {
+          DispatchQueue.main.async {
+            if !discard { self.finishBusy(nil, message: "No se pudo guardar la grabación.") }
+          }
+          return
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+          let voice = micFileURL.map { GhostSingController.applyEffect(chosenEffect, to: $0) }
+          // Segundo de la canción que sonaba cuando empezó el video.
+          let songAtVideoStart = anchorPos.isFinite ? anchorPos + (videoStart - anchorHost) : Double.nan
+          var musicOffset = Double.nan
+          if let music = music, songAtVideoStart.isFinite {
+            musicOffset = music.startTime - songAtVideoStart + latency
+          }
+          let micOffset = micStart.isFinite ? micStart - videoStart : 0
+          GhostSingController.compose(
+            video: videoFile,
+            voice: voice,
+            voiceOffset: micOffset,
+            music: music?.url,
+            musicOffset: musicOffset,
+            lines: lyricLines,
+            songAtVideoStart: songAtVideoStart.isFinite ? songAtVideoStart - latency : .nan,
+            title: title,
+            artist: artist
+          ) { url in
+            DispatchQueue.main.async {
+              self.finishBusy(url, message: url == nil ? "No se pudo armar el video." : nil)
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private func finishBusy(_ url: URL?, message: String?) {
+    busy = false
+    busyView.isHidden = true
+    if let message = message {
+      showAlert(message)
+      return
+    }
+    guard let url = url else { return }
+    let sheet = UIAlertController(title: "¡Listo tu karaoke! 🎤", message: nil, preferredStyle: .actionSheet)
+    sheet.addAction(UIAlertAction(title: "Guardar en Fotos", style: .default) { [weak self] _ in
+      guard let self = self else { return }
+      UISaveVideoAtPathToSavedPhotosAlbum(
+        url.path,
+        self,
+        #selector(GhostSingController.savedVideo(_:didFinishSavingWithError:contextInfo:)),
+        nil
+      )
+    })
+    sheet.addAction(UIAlertAction(title: "Compartir", style: .default) { [weak self] _ in
+      guard let self = self else { return }
+      let share = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+      share.popoverPresentationController?.sourceView = self.recordButton
+      self.present(share, animated: true)
+    })
+    sheet.addAction(UIAlertAction(title: "Descartar", style: .destructive) { _ in
+      try? FileManager.default.removeItem(at: url)
+    })
+    sheet.popoverPresentationController?.sourceView = recordButton
+    present(sheet, animated: true)
+  }
+
+  @objc private func savedVideo(
+    _ path: String, didFinishSavingWithError error: Error?, contextInfo: UnsafeMutableRawPointer?
+  ) {
+    showAlert(error == nil ? "Guardado en Fotos ✅" : "No se pudo guardar en Fotos. Revisá el permiso en Ajustes.")
+  }
+
+  private func showAlert(_ text: String) {
+    let alert = UIAlertController(title: nil, message: text, preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: "OK", style: .default))
+    if presentedViewController == nil {
+      present(alert, animated: true)
+    }
+  }
+
+  // Cámara (hilo de video).
+  func captureOutput(
+    _ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection
+  ) {
+    guard videoRecording else { return }
+    let time = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+    if writer == nil {
+      guard let pixels = CMSampleBufferGetImageBuffer(sampleBuffer), let url = videoURL,
+            let newWriter = try? AVAssetWriter(outputURL: url, fileType: .mp4)
+      else { return }
+      let width = CVPixelBufferGetWidth(pixels)
+      let height = CVPixelBufferGetHeight(pixels)
+      let settings: [String: Any] = [
+        AVVideoCodecKey: AVVideoCodecType.h264,
+        AVVideoWidthKey: width,
+        AVVideoHeightKey: height,
+        AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 6_000_000],
+      ]
+      let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
+      input.expectsMediaDataInRealTime = true
+      guard newWriter.canAdd(input) else { return }
+      newWriter.add(input)
+      guard newWriter.startWriting() else { return }
+      newWriter.startSession(atSourceTime: time)
+      writer = newWriter
+      writerInput = input
+      videoStartHost = CMTimeGetSeconds(time)
+    }
+    if let input = writerInput, input.isReadyForMoreMediaData {
+      input.append(sampleBuffer)
+    }
+  }
+
+  // MARK: Armar el video
+
+  private static func applyEffect(_ effect: Int, to input: URL) -> URL {
+    guard effect > 0 else { return input }
+    let output = FileManager.default.temporaryDirectory.appendingPathComponent("ghost_sing_voz_fx.caf")
+    try? FileManager.default.removeItem(at: output)
+    do {
+      let file = try AVAudioFile(forReading: input)
+      let format = file.processingFormat
+      let engine = AVAudioEngine()
+      let player = AVAudioPlayerNode()
+      engine.attach(player)
+      let node: AVAudioNode
+      switch effect {
+      case 1:
+        let delay = AVAudioUnitDelay()
+        delay.delayTime = 0.28
+        delay.feedback = 35
+        delay.lowPassCutoff = 6000
+        delay.wetDryMix = 28
+        node = delay
+      case 2:
+        let reverb = AVAudioUnitReverb()
+        reverb.loadFactoryPreset(.mediumRoom)
+        reverb.wetDryMix = 22
+        node = reverb
+      case 3:
+        let reverb = AVAudioUnitReverb()
+        reverb.loadFactoryPreset(.largeHall2)
+        reverb.wetDryMix = 38
+        node = reverb
+      default:
+        let eq = AVAudioUnitEQ(numberOfBands: 2)
+        eq.bands[0].filterType = .highPass
+        eq.bands[0].frequency = 450
+        eq.bands[0].bypass = false
+        eq.bands[1].filterType = .lowPass
+        eq.bands[1].frequency = 3200
+        eq.bands[1].bypass = false
+        eq.globalGain = 4
+        node = eq
+      }
+      engine.attach(node)
+      engine.connect(player, to: node, format: format)
+      engine.connect(node, to: engine.mainMixerNode, format: format)
+      try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 4096)
+      try engine.start()
+      player.scheduleFile(file, at: nil, completionHandler: nil)
+      player.play()
+      let renderFormat = engine.manualRenderingFormat
+      guard let buffer = AVAudioPCMBuffer(
+        pcmFormat: renderFormat, frameCapacity: engine.manualRenderingMaximumFrameCount
+      ) else { return input }
+      let out = try AVAudioFile(
+        forWriting: output,
+        settings: renderFormat.settings,
+        commonFormat: renderFormat.commonFormat,
+        interleaved: renderFormat.isInterleaved
+      )
+      let total = file.length + AVAudioFramePosition(format.sampleRate * 2)
+      var guardCount = 0
+      while engine.manualRenderingSampleTime < total && guardCount < 2_000_000 {
+        guardCount += 1
+        let remaining = total - engine.manualRenderingSampleTime
+        let frames = AVAudioFrameCount(min(Int64(buffer.frameCapacity), remaining))
+        let status = try engine.renderOffline(frames, to: buffer)
+        if status == .success {
+          try out.write(from: buffer)
+        } else if status == .error {
+          break
+        }
+      }
+      player.stop()
+      engine.stop()
+      return output
+    } catch {
+      return input
+    }
+  }
+
+  private static func addAudio(
+    _ url: URL?,
+    offset: Double,
+    total: Double,
+    volume: Float,
+    to composition: AVMutableComposition,
+    params: inout [AVMutableAudioMixInputParameters]
+  ) {
+    guard let url = url, offset.isFinite else { return }
+    let asset = AVURLAsset(url: url)
+    guard let source = asset.tracks(withMediaType: .audio).first else { return }
+    let sourceLength = CMTimeGetSeconds(asset.duration)
+    guard sourceLength.isFinite, sourceLength > 0.05 else { return }
+    var sourceStart = 0.0
+    var at = offset
+    if at < 0 {
+      sourceStart = -at
+      at = 0
+    }
+    let length = min(sourceLength - sourceStart, total - at)
+    guard length > 0.05,
+          let track = composition.addMutableTrack(
+            withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid
+          )
+    else { return }
+    let scale: CMTimeScale = 48000
+    let range = CMTimeRange(
+      start: CMTime(seconds: sourceStart, preferredTimescale: scale),
+      duration: CMTime(seconds: length, preferredTimescale: scale)
+    )
+    do {
+      try track.insertTimeRange(range, of: source, at: CMTime(seconds: at, preferredTimescale: scale))
+    } catch {
+      return
+    }
+    let parameters = AVMutableAudioMixInputParameters(track: track)
+    parameters.setVolume(volume, at: .zero)
+    params.append(parameters)
+  }
+
+  private static func textLayer(
+    _ text: String, size: CGFloat, weight: UIFont.Weight, alpha: CGFloat, frame: CGRect
+  ) -> CATextLayer {
+    let layer = CATextLayer()
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.alignment = .center
+    layer.string = NSAttributedString(string: text, attributes: [
+      .font: UIFont.systemFont(ofSize: size, weight: weight),
+      .foregroundColor: UIColor(white: 1, alpha: alpha),
+      .paragraphStyle: paragraph,
+    ])
+    layer.isWrapped = true
+    layer.alignmentMode = .center
+    layer.contentsScale = 2
+    layer.frame = frame
+    layer.shadowColor = UIColor.black.cgColor
+    layer.shadowOpacity = 0.75
+    layer.shadowRadius = size * 0.2
+    layer.shadowOffset = .zero
+    return layer
+  }
+
+  private static func addFade(_ layer: CALayer, start: Double, end: Double, total: Double) {
+    guard total > 0, end > start else { return }
+    layer.opacity = 0
+    let fade = min(0.18, (end - start) / 3)
+    let points = [0, start, start + fade, end - fade, end, total]
+    let animation = CAKeyframeAnimation(keyPath: "opacity")
+    animation.values = [0, 0, 1, 1, 0, 0]
+    animation.keyTimes = points.map { NSNumber(value: max(0, min(1, $0 / total))) }
+    animation.duration = total
+    animation.beginTime = AVCoreAnimationBeginTimeAtZero
+    animation.isRemovedOnCompletion = false
+    animation.fillMode = .both
+    layer.add(animation, forKey: "fade")
+  }
+
+  private static func compose(
+    video: URL,
+    voice: URL?,
+    voiceOffset: Double,
+    music: URL?,
+    musicOffset: Double,
+    lines: [Line],
+    songAtVideoStart: Double,
+    title: String,
+    artist: String,
+    completion: @escaping (URL?) -> Void
+  ) {
+    let videoAsset = AVURLAsset(url: video)
+    let composition = AVMutableComposition()
+    guard let sourceVideo = videoAsset.tracks(withMediaType: .video).first,
+          let videoTrack = composition.addMutableTrack(
+            withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid
+          )
+    else {
+      completion(nil)
+      return
+    }
+    let duration = videoAsset.duration
+    let total = CMTimeGetSeconds(duration)
+    guard total.isFinite, total > 0.3 else {
+      completion(nil)
+      return
+    }
+    do {
+      try videoTrack.insertTimeRange(CMTimeRange(start: .zero, duration: duration), of: sourceVideo, at: .zero)
+    } catch {
+      completion(nil)
+      return
+    }
+    videoTrack.preferredTransform = sourceVideo.preferredTransform
+    var params: [AVMutableAudioMixInputParameters] = []
+    addAudio(music, offset: musicOffset, total: total, volume: 0.8, to: composition, params: &params)
+    addAudio(voice, offset: voiceOffset, total: total, volume: 1.0, to: composition, params: &params)
+
+    // Letra encima del video.
+    let size = sourceVideo.naturalSize
+    let parent = CALayer()
+    parent.frame = CGRect(origin: .zero, size: size)
+    parent.isGeometryFlipped = true
+    let videoLayer = CALayer()
+    videoLayer.frame = parent.frame
+    parent.addSublayer(videoLayer)
+    let w = size.width
+    let h = size.height
+    let header = textLayer(
+      artist.isEmpty ? "♪ \(title)" : "♪ \(title) · \(artist)",
+      size: w * 0.032, weight: .semibold, alpha: 0.9,
+      frame: CGRect(x: w * 0.06, y: h * 0.05, width: w * 0.88, height: w * 0.06)
+    )
+    parent.addSublayer(header)
+    let brand = textLayer(
+      "GhostMusic 🎤", size: w * 0.028, weight: .bold, alpha: 0.7,
+      frame: CGRect(x: w * 0.06, y: h * 0.94, width: w * 0.88, height: w * 0.05)
+    )
+    parent.addSublayer(brand)
+    if songAtVideoStart.isFinite {
+      for (i, line) in lines.enumerated() {
+        let start = line.time - songAtVideoStart
+        let nextTime = i + 1 < lines.count ? lines[i + 1].time : line.time + 6
+        let end = nextTime - songAtVideoStart
+        if end <= 0 || start >= total || line.text.isEmpty { continue }
+        let main = textLayer(
+          line.text, size: w * 0.066, weight: .heavy, alpha: 1,
+          frame: CGRect(x: w * 0.07, y: h * 0.6, width: w * 0.86, height: h * 0.16)
+        )
+        addFade(main, start: max(0, start), end: min(total, end), total: total)
+        parent.addSublayer(main)
+        if i + 1 < lines.count, !lines[i + 1].text.isEmpty {
+          let next = textLayer(
+            lines[i + 1].text, size: w * 0.045, weight: .bold, alpha: 0.6,
+            frame: CGRect(x: w * 0.07, y: h * 0.77, width: w * 0.86, height: h * 0.1)
+          )
+          addFade(next, start: max(0, start), end: min(total, end), total: total)
+          parent.addSublayer(next)
+        }
+      }
+    }
+
+    let videoComposition = AVMutableVideoComposition()
+    videoComposition.renderSize = size
+    videoComposition.frameDuration = CMTime(value: 1, timescale: 30)
+    let instruction = AVMutableVideoCompositionInstruction()
+    instruction.timeRange = CMTimeRange(start: .zero, duration: duration)
+    instruction.layerInstructions = [AVMutableVideoCompositionLayerInstruction(assetTrack: videoTrack)]
+    videoComposition.instructions = [instruction]
+    videoComposition.animationTool = AVVideoCompositionCoreAnimationTool(
+      postProcessingAsVideoLayer: videoLayer, in: parent
+    )
+
+    let audioMix = AVMutableAudioMix()
+    audioMix.inputParameters = params
+    let output = FileManager.default.temporaryDirectory
+      .appendingPathComponent("GhostMusic-Karaoke-\(Int(Date().timeIntervalSince1970)).mp4")
+    guard let export = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetHighestQuality) else {
+      completion(nil)
+      return
+    }
+    export.outputURL = output
+    export.outputFileType = .mp4
+    export.audioMix = audioMix
+    export.videoComposition = videoComposition
+    export.shouldOptimizeForNetworkUse = true
+    export.exportAsynchronously {
+      completion(export.status == .completed ? output : nil)
+    }
+  }
+}

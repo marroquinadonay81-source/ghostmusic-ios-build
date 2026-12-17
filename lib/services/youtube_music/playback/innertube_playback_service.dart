@@ -1065,7 +1065,8 @@ class InnerTubePlaybackService {
   List<InnerTubeAudioFormat> _applyQualityPreference(
     List<InnerTubeAudioFormat> ordered,
   ) {
-    final quality = GhostSoundSettings.instance.quality;
+    // En datos móviles puede ir otra calidad (Audio Lab › Con datos móviles).
+    final quality = GhostSoundSettings.instance.streamQuality;
     if (ordered.length < 2) {
       return ordered;
     }

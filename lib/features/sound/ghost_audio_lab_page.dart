@@ -26,6 +26,9 @@ bool get _isPhone =>
     defaultTargetPlatform == TargetPlatform.iOS ||
     defaultTargetPlatform == TargetPlatform.android;
 
+/// iPhone: al escuchar suena en AAC (el Opus solo llega en las descargas).
+bool get _isIPhone => defaultTargetPlatform == TargetPlatform.iOS;
+
 const _bg = Color(0xFF07070A);
 const _card = Color(0xFF16161D);
 const _line = Color(0x33FFFFFF);
@@ -606,21 +609,79 @@ class GhostAudioLabPage extends ConsumerWidget {
               trailing: const Icon(Icons.chevron_right_rounded, color: Colors.white54),
               onTap: GhostMonochromeSupport.instance.show,
             ),
-            const Padding(
-              padding: EdgeInsets.only(top: 8, bottom: 4),
+            Padding(
+              padding: const EdgeInsets.only(top: 8, bottom: 4),
               child: Text(
-                'Calidad del Opus',
-                style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+                _isIPhone ? 'Calidad normal (AAC)' : 'Calidad del Opus',
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
               ),
             ),
+            if (_isIPhone)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4, left: 4, right: 4),
+                child: Text(
+                  'En iPhone la música suena en AAC al escucharla (Apple no '
+                  'reproduce Opus en vivo). El Opus llega cuando la descargás.',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.6),
+                    fontSize: 12,
+                  ),
+                ),
+              ),
             for (final q in GhostAudioQuality.values)
               if (q != GhostAudioQuality.hifi)
                 _ChoiceTile(
                   title: q.label,
-                  subtitle: q.description,
+                  subtitle: _isIPhone
+                      ? q.description.replaceAll('Opus', 'AAC')
+                      : q.description,
                   selected: settings.quality == q,
                   onTap: () => settings.setQuality(q),
                 ),
+            if (_isPhone) ...[
+              // Como Mochy: otra calidad cuando estás con datos.
+              const Padding(
+                padding: EdgeInsets.only(top: 12, bottom: 4),
+                child: Text(
+                  'Con datos móviles',
+                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+                ),
+              ),
+              _ChoiceTile(
+                title: 'Igual que en Wi-Fi',
+                subtitle: 'No cambia nada al salir de casa',
+                selected: settings.dataQuality == null,
+                onTap: () => settings.setDataQuality(null),
+              ),
+              for (final q in const [GhostAudioQuality.normal, GhostAudioQuality.saver])
+                _ChoiceTile(
+                  title: q.label,
+                  subtitle: 'Solo con datos: ${q.description}',
+                  selected: settings.dataQuality == q,
+                  onTap: () => settings.setDataQuality(q),
+                ),
+            ],
+            // Como BitChord: descargas en M4A con portada y letra adentro.
+            const Padding(
+              padding: EdgeInsets.only(top: 12, bottom: 4),
+              child: Text(
+                'Formato de descarga',
+                style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+              ),
+            ),
+            _ChoiceTile(
+              title: 'Opus',
+              subtitle: 'Más liviano y suena muy bien (con HiFi: FLAC)',
+              selected: !settings.downloadM4a,
+              onTap: () => settings.setDownloadM4a(false),
+            ),
+            _ChoiceTile(
+              title: 'M4A',
+              subtitle: 'Se abre en cualquier reproductor y lleva la portada y '
+                  'la letra adentro (con HiFi: FLAC, también con portada y letra)',
+              selected: settings.downloadM4a,
+              onTap: () => settings.setDownloadM4a(true),
+            ),
           ],
         ),
         ),
@@ -1278,9 +1339,19 @@ class _NetworkQualityRow extends StatelessWidget {
           const SizedBox(height: 6),
           Row(
             children: [
-              option(false, 'Opus', 'Rápido y liviano'),
+              option(
+                false,
+                _isIPhone ? 'AAC' : 'Opus',
+                _isIPhone ? 'Opus al descargar' : 'Rápido y liviano',
+              ),
               const SizedBox(width: 8),
-              option(true, 'HiFi / FLAC', 'FLAC primero; si no está, Opus'),
+              option(
+                true,
+                'HiFi / FLAC',
+                _isIPhone
+                    ? 'FLAC primero; si no está, AAC'
+                    : 'FLAC primero; si no está, Opus',
+              ),
             ],
           ),
         ],

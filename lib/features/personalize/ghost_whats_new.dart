@@ -34,6 +34,36 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.92',
+    date: '16 dic 2026',
+    intro: 'A cantar se ha dicho 🎤',
+    improvements: <String>[
+      'Nuevo botón de micrófono en la letra, como en Apple Music: lo tocás y '
+          'la voz de la canción se baja para que cantés vos. Al lado te sale '
+          'un deslizador para dejar un poquito de voz si te ayuda a no '
+          'perderte.',
+      'En iPhone, con "Cantar" prendido aparece la cámara: te grabás con la '
+          'cámara de enfrente mientras la letra va pasando. Podés ponerle eco, '
+          'estudio, estadio o radio a tu voz, y al terminar lo guardás en '
+          'Fotos o lo compartís. Funciona con cualquier canción que tenga '
+          'letra sincronizada.',
+      'El karaoke ahora deja los bajos y el bombo, así la canción no se oye '
+          'tan vacía cuando le quita la voz.',
+      'Descargas en M4A (en el Audio Lab › Formato de descarga): se abren en '
+          'cualquier reproductor y ya llevan la portada y la letra adentro. Las '
+          'FLAC de HiFi también. Las que ya tenías bajadas se van arreglando '
+          'solas.',
+      'Calidad aparte para cuando andás con datos móviles, así no se te va '
+          'el saldo; en Wi-Fi sigue la de siempre.',
+    ],
+    fixes: <String>[
+      'El karaoke ya no se queda prendido escondido: se apaga solo al salir '
+          'de la letra, y ya no está perdido en Ajustes.',
+      'En iPhone el Audio Lab ahora dice "AAC" en vez de "Opus" al escuchar, '
+          'que es lo que de verdad suena. El Opus llega al descargar.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.91',
     date: '15 dic 2026',
     intro: 'Arreglos para que todo vuelva a sonar 🔧',

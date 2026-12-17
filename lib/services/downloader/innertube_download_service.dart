@@ -188,7 +188,7 @@ final class InnerTubeDownloadService
     String url,
     DownloadOptions options,
   ) async {
-    if (!GhostOpusCaf.supported) {
+    if (!GhostOpusCaf.supported || GhostSoundSettings.instance.downloadM4a) {
       return _downloadAudio(url, options, opus: false);
     }
     // iPhone: primero en Opus (~160 kbps) y se pasa a CAF; si el formato no
@@ -679,6 +679,19 @@ final class InnerTubeDownloadService
         return resolved;
       } on Object catch (error) {
         debugPrint('[GhostOpus] sin Opus, se usa AAC: $error');
+      }
+    }
+    if (GhostSoundSettings.instance.downloadM4a) {
+      // Descargas en M4A (AAC): el mismo audio que se usa para compartir.
+      try {
+        return await playback.resolve(
+          url,
+          requireAudioOnly: true,
+          forShare: true,
+          excludedProfileKeys: excludedProfileKeys,
+        );
+      } on Object catch (error) {
+        debugPrint('[Descargas] sin M4A, se usa el formato normal: $error');
       }
     }
     try {

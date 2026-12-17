@@ -101,6 +101,7 @@ import '../../domain/entities/lyrics.dart';
 import '../../../sound/ghost_lyrics_sync.dart';
 import '../../../sound/ghost_lyrics_translate.dart';
 import '../../../sound/ghost_offline.dart';
+import '../../../sound/ghost_file_tags.dart';
 import '../../domain/entities/lyrics_provider.dart';
 import '../../domain/entities/playlist.dart';
 import '../../domain/entities/track_info.dart';

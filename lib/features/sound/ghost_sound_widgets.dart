@@ -914,17 +914,6 @@ class GhostSoundSettingsSection extends StatelessWidget {
                   'De dónde sale el FLAC: Monochrome, JioSaavn y las que agregues por si una falla',
               onTap: () => openGhostAudioSources(context),
             ),
-              _Tile(
-              icon: Icons.mic_off_rounded,
-              color: const Color(0xFFFFB347),
-              title: 'Modo karaoke (quitar voz)',
-              subtitle:
-                  'Quita la voz principal para cantar encima. Funciona mejor en canciones de estudio',
-              trailing: Switch(
-                value: settings.karaoke,
-                onChanged: settings.setKaraoke,
-              ),
-            ),
             _Tile(
               icon: Icons.usb_rounded,
               color: const Color(0xFF4DB6FF),
