@@ -34,6 +34,22 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.93',
+    date: '19 dic 2026',
+    intro: 'Arreglitos para cantar a gusto 🎤',
+    improvements: <String>[
+      'Si tenés la música en pausa, la app ya no se pone a preparar la '
+          'siguiente canción por su cuenta. Lo hace apenas le das play, así '
+          'te ahorrás datos y batería.',
+    ],
+    fixes: <String>[
+      'En Android, cuando le dabas a grabar en el karaoke con cámara, a '
+          'veces la canción se brincaba a la siguiente. Ya no: ahora graba '
+          'desde donde va la canción, sin regresarla ni adelantarla, igual '
+          'que en iPhone.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.92',
     date: '16 dic 2026',
     intro: '¡Ahora sí, a cantar! 🎤',
@@ -41,9 +57,10 @@ const List<GhostRelease> ghostReleases = <GhostRelease>[
       'Abrí la letra de cualquier canción y vas a ver un micrófono a la par '
           'de traducir. Le das y la voz se va, para que la cantés vos. Si te '
           'perdés, mové la barrita y te deja un poquito de voz de fondo.',
-      'Y si tenés iPhone, sale también una camarita: te grabás cantando con '
-          'la letra pasando abajo, le ponés eco o efecto de estadio si querés, '
-          'y lo guardás o se lo mandás a quien quieras.',
+      'Y sale también una camarita: te grabás cantando con la letra pasando '
+          'abajo, le ponés eco o efecto de estadio si querés, y lo guardás o se '
+          'lo mandás a quien quieras. En Android la canción arranca desde el '
+          'principio cuando le das a grabar.',
       '¿Querés tus canciones bajadas en otro reproductor? En el Audio Lab ya '
           'podés bajarlas en M4A y te llegan con su portada y su letra. Las '
           'de HiFi también.',

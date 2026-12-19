@@ -105,6 +105,13 @@ dependencies {
     implementation("androidx.media3:media3-transformer:1.4.1")
     implementation("androidx.media3:media3-effect:1.4.1")
     implementation("androidx.media3:media3-common:1.4.1")
+    // GhostMusic: cantar con cámara (cámara de enfrente). CameraX 1.3 no
+    // arrastra otra versión de Media3 (el reproductor tiene que quedar en 1.4.1).
+    implementation("androidx.camera:camera-camera2:1.3.4") { exclude(group = "androidx.media3") }
+    implementation("androidx.camera:camera-lifecycle:1.3.4") { exclude(group = "androidx.media3") }
+    implementation("androidx.camera:camera-video:1.3.4") { exclude(group = "androidx.media3") }
+    implementation("androidx.camera:camera-view:1.3.4") { exclude(group = "androidx.media3") }
+    implementation("androidx.activity:activity-ktx:1.8.2") { exclude(group = "androidx.media3") }
     implementation("com.google.android.gms:play-services-cast-framework:22.3.1")
     testImplementation(kotlin("test"))
 }

@@ -879,11 +879,14 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
                             Context context,
                             boolean enableFloatOutput,
                             boolean enableAudioTrackPlaybackParams) {
-                        return new DefaultAudioSink.Builder(context)
-                            .setAudioProcessorChain(new GhostAudioProcessorChain())
+                        GhostAudioProcessorChain chain = new GhostAudioProcessorChain();
+                        AudioSink sink = new DefaultAudioSink.Builder(context)
+                            .setAudioProcessorChain(chain)
                             .setEnableFloatOutput(enableFloatOutput)
                             .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                             .build();
+                        // GhostMusic: tiempos para el karaoke con cámara.
+                        return new GhostTimedAudioSink(sink, chain.karaoke());
                     }
                 };
                 Renderer[] defaultRenderers = defaultRenderersFactory

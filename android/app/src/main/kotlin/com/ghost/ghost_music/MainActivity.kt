@@ -82,6 +82,8 @@ class MainActivity : AudioServiceActivity() {
         GhostUsbDacPlugin.register(flutterEngine, this)
         GhostLyricsLivePlugin.register(flutterEngine, this)
         GhostBtCodecPlugin.register(flutterEngine, this)
+        // Cantar con cámara (karaoke grabándote).
+        GhostSingPlugin.register(flutterEngine, this)
         IncomingCsvFileBridge.attach(flutterEngine.dartExecutor.binaryMessenger)
 
         audioOutputPlugin?.dispose()

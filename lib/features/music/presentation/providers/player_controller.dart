@@ -78,6 +78,9 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
   int? _changingLocalTrackRequestId;
   bool _explicitlyStopped = false;
   bool _playWhenReady = false;
+  // Se pidió preparar la siguiente canción con la música en pausa: se hace
+  // apenas empiece a sonar (así no gasta datos ni batería sin escuchar).
+  bool _warmDeferred = false;
   bool _userPaused = false;
   bool _awaitingPlayback = false;
   bool _nativeLoadIntentObserved = false;
@@ -335,6 +338,12 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
       }
       final playbackWasRequested = _playWhenReady;
       _observeNativePlaybackIntent(snapshot);
+      if (_warmDeferred &&
+          _playWhenReady &&
+          snapshot.status == PlayerStatus.playing) {
+        _warmDeferred = false;
+        unawaited(_warmUpcomingRemoteTracks(_playRequestId));
+      }
       var decorated = _decorateSnapshot(snapshot);
       // A failed source can be replaced automatically. Start that recovery
       // before publishing the backend failure so a transient aborted load
@@ -4203,6 +4212,16 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     await _playQueueItem(_queue[_queueIndex], automaticTransition: automatic);
   }
 
+  /// "Cantar con cámara" en Android: la canción vuelve a empezar desde 0
+  /// cargándola de nuevo. Antes se adelantaba al inicio (seek), y si la
+  /// dirección de la canción ya se había vencido fallaba y saltaba a la
+  /// siguiente.
+  Future<void> ghostRestartCurrent() async {
+    if (_disposed || _queueIndex < 0 || _queueIndex >= _queue.length) return;
+    _resetQueueNavigation();
+    await _playQueueItem(_queue[_queueIndex]);
+  }
+
   Future<void> playQueueIndex(int index) async {
     _resetQueueNavigation();
     if (index < 0 || index >= _queue.length || index == _queueIndex) {
@@ -4677,6 +4696,12 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
   }
 
   Future<void> _warmUpcomingRemoteTracks(int requestId) async {
+    // Como Mochy: si no estás escuchando, no se prepara la que sigue.
+    if (!_playWhenReady) {
+      _warmDeferred = true;
+      return;
+    }
+    _warmDeferred = false;
     await _ghostPrefetchAutoplayIfLast();
     if (_disposed || requestId != _playRequestId) return;
     final cache = ref.read(remotePlaybackCacheProvider);

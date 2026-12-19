@@ -422,7 +422,7 @@ class GhostSoundSettings extends ChangeNotifier {
   /// guarda; en la PC se rearma el filtro).
   void setKaraokeVocals(double value, {bool commit = true}) {
     karaokeVocals = value.clamp(0.0, 0.9).toDouble();
-    if (Platform.isIOS) _syncAndroidKaraoke();
+    if (Platform.isIOS || Platform.isAndroid) _syncAndroidKaraoke();
     if (commit) {
       _changed(structural: karaoke && !Platform.isIOS && !Platform.isAndroid);
     } else {
@@ -473,7 +473,10 @@ class GhostSoundSettings extends ChangeNotifier {
     if (!Platform.isAndroid) return;
     unawaited(
       _karaokeChannel
-          .invokeMethod<void>('setEnabled', {'enabled': karaoke})
+          .invokeMethod<void>('setEnabled', {
+            'enabled': karaoke,
+            'vocals': karaokeVocals,
+          })
           .catchError((Object _) {}),
     );
   }

@@ -10,15 +10,21 @@ final class GhostAudioProcessorChain implements AudioProcessorChain {
     private final GhostSilenceSkippingAudioProcessor silenceSkippingAudioProcessor;
     private final SonicAudioProcessor sonicAudioProcessor;
     private final AudioProcessor[] audioProcessors;
+    private final GhostKaraokeAudioProcessor karaokeAudioProcessor;
 
     GhostAudioProcessorChain() {
+        karaokeAudioProcessor = new GhostKaraokeAudioProcessor();
         silenceSkippingAudioProcessor = GhostSilenceSkippingProfile.createProcessor();
         sonicAudioProcessor = new SonicAudioProcessor();
         audioProcessors = new AudioProcessor[] {
-            new GhostKaraokeAudioProcessor(),
+            karaokeAudioProcessor,
             silenceSkippingAudioProcessor,
             sonicAudioProcessor,
         };
+    }
+
+    GhostKaraokeAudioProcessor karaoke() {
+        return karaokeAudioProcessor;
     }
 
     @Override

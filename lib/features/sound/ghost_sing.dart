@@ -20,11 +20,11 @@ class GhostSing {
 
   static const _channel = MethodChannel('ghost_music/sing');
 
-  /// La cámara para grabarte (por ahora solo en iPhone).
-  static bool get cameraSupported => Platform.isIOS;
+  /// La cámara para grabarte (iPhone y Android).
+  static bool get cameraSupported => Platform.isIOS || Platform.isAndroid;
 
-  /// El deslizador de voz (iPhone y PC; en Android es prendido/apagado).
-  static bool get vocalsSupported => !Platform.isAndroid;
+  /// El deslizador de voz (en todos lados).
+  static bool get vocalsSupported => true;
 
   static WidgetRef? _ref;
   static ProviderSubscription<Object?>? _playbackSub;
@@ -49,6 +49,13 @@ class GhostSing {
           final ref = _ref;
           if (ref != null) {
             await ref.read(playerControllerProvider.notifier).resume();
+          }
+        case 'singRestart':
+          // Android: al grabar, la canción vuelve al inicio y suena.
+          final ref = _ref;
+          if (ref != null) {
+            final player = ref.read(playerControllerProvider.notifier);
+            await player.ghostRestartCurrent();
           }
       }
       return null;

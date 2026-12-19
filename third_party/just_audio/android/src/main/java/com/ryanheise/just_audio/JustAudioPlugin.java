@@ -33,6 +33,10 @@ public class JustAudioPlugin implements FlutterPlugin {
             if ("setEnabled".equals(call.method)) {
                 Boolean value = call.argument("enabled");
                 GhostKaraokeAudioProcessor.setEnabled(value != null && value);
+                Object vocals = call.argument("vocals");
+                if (vocals instanceof Number) {
+                    GhostKaraokeAudioProcessor.setVocals(((Number) vocals).floatValue());
+                }
                 result.success(null);
             } else {
                 result.notImplemented();
