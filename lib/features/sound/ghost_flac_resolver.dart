@@ -11,6 +11,7 @@ import 'ghost_audio_sources.dart';
 import 'ghost_license.dart';
 import 'ghost_monochrome_support.dart';
 import 'ghost_sound.dart';
+import 'ghost_tidal_dash.dart';
 
 /// Etiqueta técnica real de una canción (sin textos genéricos como "Normal").
 class GhostTrackQualityInfo {
@@ -367,11 +368,24 @@ class GhostFlacResolver extends ChangeNotifier {
     HttpClient? client;
     try {
       final rawTarget = request.uri.queryParameters['u']?.trim();
-      final targetUri = rawTarget != null ? Uri.tryParse(rawTarget) : null;
+      var targetUri = rawTarget != null ? Uri.tryParse(rawTarget) : null;
       if (targetUri == null || !targetUri.hasScheme) {
         request.response.statusCode = HttpStatus.badRequest;
         await request.response.close();
         return;
+      }
+
+      // Tidal por pedazos: se espera a que el .flac quede armado en el
+      // teléfono y se sirve como archivo (con partes, para adelantar).
+      final dashJob = GhostTidalDashJob.fromUri(targetUri);
+      if (dashJob != null) {
+        final file = await GhostTidalDash.instance.fileFor(dashJob);
+        if (file == null) {
+          request.response.statusCode = HttpStatus.badGateway;
+          await request.response.close();
+          return;
+        }
+        targetUri = file.uri;
       }
 
       final pathLower = request.uri.path.toLowerCase();
@@ -995,7 +1009,17 @@ class GhostFlacResolver extends ChangeNotifier {
       return null;
     }
 
-    final cached = _cache[cacheKey] ?? _cache[titleKey];
+    var cached = _cache[cacheKey] ?? _cache[titleKey];
+    // Tidal por pedazos que no se pudo armar hace poco: se olvida y se busca
+    // de nuevo en las otras fuentes.
+    final cachedDash =
+        cached != null ? GhostTidalDashJob.fromUri(cached.uri) : null;
+    if (cachedDash != null &&
+        GhostTidalDash.instance.recentlyFailed(cachedDash)) {
+      _cache.remove(cacheKey);
+      _cache.remove(titleKey);
+      cached = null;
+    }
     if (cached != null) {
       await _ensureIosProxyServer();
       final info = cached.qualityInfo;
@@ -1110,6 +1134,11 @@ class GhostFlacResolver extends ChangeNotifier {
     GhostHiFiResolvedStream stream,
   ) {
     var effectiveUrl = stream.uri.toString();
+    // Tidal por pedazos: se empieza a armar ya (la que va a sonar o la
+    // siguiente de la cola), así cuando el reproductor la pide está lista o
+    // casi.
+    final dashJob = GhostTidalDashJob.fromUri(stream.uri);
+    if (dashJob != null) GhostTidalDash.instance.prepare(dashJob);
     final localServer = _usesLocalLoopbackProxy ? _iosProxyServer : null;
     if (localServer != null) {
       final cleanExt = stream.extension.trim().replaceFirst('.', '');
@@ -1943,9 +1972,66 @@ class GhostFlacResolver extends ChangeNotifier {
     return null;
   }
 
+  /// El servidor ghostmusic-tidal, cuando Tidal da la canción por pedazos
+  /// (DASH), contesta con su propia dirección `/<llave>/stream/?id=`, donde
+  /// el servidor baja y une los pedazos. El CDN de Tidal le dice 403 a ese
+  /// servidor, así que en el teléfono (con el proxy local) se cambia por el
+  /// armado local de [GhostTidalDash]: la app pide `/trackManifests`, baja
+  /// los pedazos y los une. Hi-Res se pide si la canción lo tiene.
+  /// `handled: false` si no aplica (se deja la dirección como venía);
+  /// `handled: true` sin stream si el armado falló hace poco (esta fuente
+  /// no la puede dar ahora y se pasa a la siguiente).
+  ({bool handled, GhostHiFiResolvedStream? stream}) _tidalDashOnPhone({
+    required String base,
+    required Uri resolvedUri,
+    required Map trackData,
+    required int bitDepth,
+    required int sampleRate,
+    required String? isrc,
+    required String providerKey,
+  }) {
+    const notMine = (handled: false, stream: null);
+    if (!_usesLocalLoopbackProxy || _iosProxyServer == null) return notMine;
+    final baseUri = Uri.tryParse(base.replaceAll(RegExp(r'/+$'), ''));
+    if (baseUri == null || baseUri.host != resolvedUri.host) return notMine;
+    final path = resolvedUri.path.replaceAll(RegExp(r'/+$'), '');
+    if (!path.endsWith('/stream')) return notMine;
+    var trackId = resolvedUri.queryParameters['id']?.trim() ?? '';
+    if (trackId.isEmpty) trackId = '${trackData['trackId'] ?? ''}'.trim();
+    if (!RegExp(r'^\d+$').hasMatch(trackId)) return notMine;
+    final quality = '${trackData['audioQuality'] ?? ''}'.toUpperCase();
+    final hiRes =
+        quality == 'HI_RES_LOSSLESS' || bitDepth > 16 || sampleRate > 48000;
+    final job = GhostTidalDashJob(
+      base: baseUri.toString(),
+      trackId: trackId,
+      hiRes: hiRes,
+    );
+    if (GhostTidalDash.instance.recentlyFailed(job)) {
+      _lastNetNote = GhostTidalDash.instance.lastErrorFor(job) ??
+          'no se pudieron bajar los pedazos';
+      return (handled: true, stream: null);
+    }
+    final stream = GhostHiFiResolvedStream(
+      uri: job.toUri(),
+      extension: 'flac',
+      mimeType: 'audio/flac',
+      codec: 'flac',
+      bitrate: (sampleRate * bitDepth * 2 * 0.68).round(),
+      sampleRate: sampleRate,
+      channels: 2,
+      bitDepth: bitDepth,
+      isrc: isrc,
+      providerKey: providerKey,
+      headers: const {'User-Agent': _userAgent},
+    );
+    return (handled: true, stream: stream);
+  }
+
   /// `/track/?id=&quality=` de un servidor hifi-api: el manifiesto trae la
-  /// dirección directa del FLAC. Hi-Res viene a veces como DASH (por
-  /// partes), que no sirve aquí; entonces se pide el FLAC normal.
+  /// dirección directa del FLAC. Si el servidor es ghostmusic-tidal y la
+  /// canción viene por pedazos (DASH), en el teléfono se arma localmente
+  /// (ver [_tidalDashOnPhone]), también en Hi-Res.
   Future<GhostHiFiResolvedStream?> _hifiTrackStream(
     String base,
     String trackId, {
@@ -1982,6 +2068,16 @@ class GhostFlacResolver extends ChangeNotifier {
         if (resolvedUri == null || !resolvedUri.hasScheme) continue;
         final bitDepth = (data['bitDepth'] as num?)?.toInt() ?? 16;
         final sampleRate = (data['sampleRate'] as num?)?.toInt() ?? 44100;
+        final dash = _tidalDashOnPhone(
+          base: base,
+          resolvedUri: resolvedUri,
+          trackData: data,
+          bitDepth: bitDepth,
+          sampleRate: sampleRate,
+          isrc: isrc,
+          providerKey: providerKey,
+        );
+        if (dash.handled) return dash.stream;
         return GhostHiFiResolvedStream(
           uri: resolvedUri,
           extension: 'flac',
@@ -2153,6 +2249,17 @@ class GhostFlacResolver extends ChangeNotifier {
         final bitDepth = (trackData['bitDepth'] as num?)?.toInt() ?? 16;
         final sampleRate = (trackData['sampleRate'] as num?)?.toInt() ?? 44100;
         final bitrate = (sampleRate * bitDepth * 2 * 0.68).round();
+
+        final dash = _tidalDashOnPhone(
+          base: cleanBase,
+          resolvedUri: resolvedUri,
+          trackData: trackData,
+          bitDepth: bitDepth,
+          sampleRate: sampleRate,
+          isrc: isrc,
+          providerKey: 'tidal-flac',
+        );
+        if (dash.handled) return dash.stream;
 
         return GhostHiFiResolvedStream(
           uri: resolvedUri,
