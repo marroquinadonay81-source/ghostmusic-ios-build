@@ -147,7 +147,12 @@ class GhostTidalDash {
         _failedAt.remove(job);
       }
       return file;
-    }).whenComplete(() => _jobs.remove(job));
+    }).whenComplete(() {
+      // Ojo: no usar `=> _jobs.remove(job)`. remove() devuelve este mismo
+      // Future y whenComplete lo esperaría: se quedaría esperándose a sí
+      // mismo para siempre (la canción no arrancaba nunca).
+      _jobs.remove(job);
+    });
     _jobs[job] = future;
     return future;
   }
