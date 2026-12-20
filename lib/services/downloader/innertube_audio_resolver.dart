@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../../features/music/domain/entities/track_info.dart';
+import '../../features/sound/ghost_audio_sources.dart';
 import '../../features/sound/ghost_flac_resolver.dart';
 import '../../features/sound/ghost_sound.dart';
 import '../youtube_music/playback/innertube_playback_service.dart';
@@ -109,7 +110,8 @@ final class InnerTubeAudioResolver
       // dejaba la canción sin sonar. Si no hay FLAC ni se encontró en Opus,
       // se avisa del error y el reproductor sigue con la siguiente.
       if (mode == AudioResolutionMode.fallbackOnly ||
-          !GhostFlacResolver.monochromeDirectStillWorks) {
+          !GhostFlacResolver.monochromeDirectStillWorks ||
+          !GhostAudioSources.instance.hasEnabledMonochrome) {
         throw const AudioStreamResolverException(
           'No se encontró esta canción en HiFi ni en Opus.',
         );

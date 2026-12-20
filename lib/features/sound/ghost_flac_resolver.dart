@@ -682,6 +682,14 @@ class GhostFlacResolver extends ChangeNotifier {
       return cached;
     }
 
+    // Solo se busca en las fuentes encendidas: sin Monochrome encendida se
+    // va directo a tu servidor (antes se esperaba a Monochrome primero).
+    await GhostAudioSources.instance.ensureLoaded();
+    if (!GhostAudioSources.instance.hasEnabledMonochrome) {
+      if (hifiApiInstances.isEmpty) return const <TrackInfo>[];
+      return _searchHiFiApiCatalog(cleanQuery, limit, cacheKey);
+    }
+
     try {
       final uri = Uri.parse(
         '$monochromeBaseUrl/search/tracks?q=${Uri.encodeQueryComponent(cleanQuery)}&limit=$limit',
@@ -913,6 +921,8 @@ class GhostFlacResolver extends ChangeNotifier {
           ? await _resolveMonochromeById(
               rawTrackId: directMonoId,
               durationSeconds: track.duration?.inSeconds ?? 0,
+              title: title,
+              artist: artist,
             ).timeout(const Duration(seconds: 8))
           : await _resolveInternal(
               title: title,
@@ -1063,6 +1073,8 @@ class GhostFlacResolver extends ChangeNotifier {
           ? _resolveMonochromeById(
               rawTrackId: directMonoId,
               durationSeconds: track.duration?.inSeconds ?? 0,
+              title: title,
+              artist: artist,
             ).timeout(const Duration(seconds: 7))
           : _resolveInternal(
               title: title,
@@ -1615,16 +1627,34 @@ class GhostFlacResolver extends ChangeNotifier {
     required String rawTrackId,
     required int durationSeconds,
     String? isrc,
+    String title = '',
+    String artist = '',
   }) async {
-    // Primero la ruta clásica (archivo FLAC completo, a veces 24 bits); si
-    // no responde, los servidores hifi-api.
-    final legacy = await _resolveMonochromeLegacyById(
-      rawTrackId: rawTrackId,
+    final store = GhostAudioSources.instance;
+    await store.ensureLoaded();
+    // La ruta clásica de Monochrome solo si tenés una Monochrome encendida
+    // (antes se probaba siempre y hacía esperar hasta caer en AAC).
+    if (store.hasEnabledMonochrome) {
+      final legacy = await _resolveMonochromeLegacyById(
+        rawTrackId: rawTrackId,
+        durationSeconds: durationSeconds,
+        isrc: isrc,
+      );
+      if (legacy != null) return legacy;
+    }
+    // El id es el de Tidal: tu servidor hifi-api lo da directo.
+    if (hifiApiInstances.isNotEmpty) {
+      final byId = await _resolveHiFiApiById(rawTrackId, isrc: isrc);
+      if (byId != null) return byId;
+    }
+    // Si no, se busca por nombre en las demás fuentes encendidas.
+    if (title.trim().isEmpty) return null;
+    return _resolveInternal(
+      title: title,
+      artist: artist,
       durationSeconds: durationSeconds,
-      isrc: isrc,
+      customEndpoint: '',
     );
-    if (legacy != null) return legacy;
-    return _resolveHiFiApiById(rawTrackId, isrc: isrc);
   }
 
   Future<GhostHiFiResolvedStream?> _resolveMonochromeLegacyById({

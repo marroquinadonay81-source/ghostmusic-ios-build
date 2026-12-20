@@ -1,6 +1,9 @@
 // Fuentes de audio de GhostMusic: de dónde sale el FLAC / HiFi.
-// - Monochrome FLAC (tracks.monochrome.st) viene incluida.
+// - Monochrome ya no viene incluida (dic 2026: dejó de dar el audio a otras
+//   apps y hacía esperar); el HiFi sale de tu propio servidor.
 // - JioSaavn 320 kbps de respaldo.
+// - Solo se usan las fuentes encendidas, para sonar, buscar y descargar. Si
+//   ninguna encendida tiene la canción, suena en Opus (YouTube).
 // - Podés agregar más servidores por si uno falla; se prueban todos a la
 //   vez (gana el de más arriba que la tenga) y, si ninguno tiene la canción,
 //   sale de una vez en Opus.
@@ -106,13 +109,6 @@ class GhostAudioSources extends ChangeNotifier {
 
   static List<GhostAudioSource> _defaults() => [
     GhostAudioSource(
-      id: _monoId,
-      name: 'Monochrome FLAC',
-      url: monochromeDefaultUrl,
-      kind: GhostSourceKind.monochrome,
-      builtIn: true,
-    ),
-    GhostAudioSource(
       id: _jioId,
       name: 'JioSaavn',
       url: 'https://www.jiosaavn.com',
@@ -125,6 +121,11 @@ class GhostAudioSources extends ChangeNotifier {
 
   List<GhostAudioSource> get enabledInOrder =>
       _sources.where((s) => s.enabled).toList(growable: false);
+
+  /// ¿Hay algún servidor tipo Monochrome encendido? Si no, no se le pide
+  /// nada a Monochrome (ni para buscar ni para sonar).
+  bool get hasEnabledMonochrome =>
+      enabledInOrder.any((s) => s.kind == GhostSourceKind.monochrome);
 
   /// Primer servidor tipo Monochrome activo (para el catálogo HiFi).
   String get primaryMonochromeUrl =>
@@ -163,11 +164,16 @@ class GhostAudioSources extends ChangeNotifier {
               .map(GhostAudioSource.fromJson)
               .whereType<GhostAudioSource>()
               .toList();
+          // La Monochrome incluida ya no existe: se quita de la lista
+          // guardada (una que hayas agregado vos a mano sí se queda).
+          final hadMono = parsed.any((s) => s.id == _monoId);
+          parsed.removeWhere((s) => s.id == _monoId);
           // Las incluidas siempre existen (aunque estén apagadas).
           for (final builtIn in _defaults()) {
             if (!parsed.any((s) => s.id == builtIn.id)) parsed.add(builtIn);
           }
           if (parsed.isNotEmpty) _sources = parsed;
+          if (hadMono) unawaited(_save());
         }
       }
     } catch (_) {}
@@ -405,10 +411,11 @@ class _GhostAudioSourcesPage extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(14, 4, 14, 32),
             children: [
               Text(
-                'Se buscan en todas a la vez y gana la de más arriba que '
-                'tenga la canción, así una caída no te hace esperar. Si '
-                'ninguna la tiene en HiFi, suena de una vez en Opus. Arrastrá '
-                '⠿ para cambiar el orden.',
+                'Solo se usan las fuentes encendidas, para sonar, buscar y '
+                'descargar. Se prueban todas a la vez y gana la de más arriba '
+                'que tenga la canción. Si ninguna encendida la tiene (o no '
+                'tenés servidor), suena en Opus. Arrastrá ⠿ para cambiar el '
+                'orden.',
                 style: TextStyle(
                   color: scheme.onSurface.withValues(alpha: 0.65),
                   height: 1.35,
@@ -452,9 +459,9 @@ class _GhostAudioSourcesPage extends StatelessWidget {
               _AddSourceRow(onTap: () => _addSource(context)),
               const SizedBox(height: 18),
               Text(
-                'Podés agregar servidores tipo Monochrome (como '
-                'tracks.monochrome.st), servidores hifi-api de Tidal o '
-                'qobuz-rest-api. La app detecta el tipo sola.',
+                'Podés agregar tu servidor hifi-api de Tidal, servidores '
+                'qobuz-rest-api o tipo Monochrome. La app detecta el tipo '
+                'sola.',
                 style: TextStyle(
                   color: scheme.onSurface.withValues(alpha: 0.5),
                   fontSize: 12.5,

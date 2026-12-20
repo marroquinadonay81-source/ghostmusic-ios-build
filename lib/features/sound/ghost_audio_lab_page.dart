@@ -585,7 +585,7 @@ class GhostAudioLabPage extends ConsumerWidget {
                 style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
               ),
               subtitle: Text(
-                'Monochrome, JioSaavn y las que agregues',
+                'Tu servidor, JioSaavn y las que agregues',
                 style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 12),
               ),
               trailing: const Icon(Icons.chevron_right_rounded, color: Colors.white54),

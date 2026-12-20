@@ -911,7 +911,7 @@ class GhostSoundSettingsSection extends StatelessWidget {
               color: const Color(0xFF00E5A3),
               title: 'Fuentes de audio',
               subtitle:
-                  'De dónde sale el FLAC: Monochrome, JioSaavn y las que agregues por si una falla',
+                  'De dónde sale el FLAC: tu servidor, JioSaavn y las que agregues. Solo se usan las encendidas',
               onTap: () => openGhostAudioSources(context),
             ),
             _Tile(
