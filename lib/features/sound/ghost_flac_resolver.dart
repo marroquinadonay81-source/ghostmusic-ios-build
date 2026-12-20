@@ -2045,6 +2045,73 @@ class GhostFlacResolver extends ChangeNotifier {
     return (handled: true, stream: stream);
   }
 
+  /// Tidal a veces contesta AAC ("HIGH") en `/track` aunque la canción
+  /// esté en FLAC (pasa con FLAC normal de 16-bit, ej. "Whistle" de Flo
+  /// Rida). La lista de pedazos (`/trackManifests`) sí trae el FLAC: si
+  /// lo tiene y no viene cifrado, se arma en el teléfono como el Hi-Res.
+  Future<GhostHiFiResolvedStream?> _tidalManifestFlacFallback({
+    required String base,
+    required String trackId,
+    required String? isrc,
+    required String providerKey,
+  }) async {
+    if (!_canServeLocalProxy || _iosProxyServer == null) return null;
+    if (!RegExp(r'^\d+$').hasMatch(trackId)) return null;
+    final cleanBase = base.replaceAll(RegExp(r'/+$'), '');
+    final payload = await _getJson(
+      Uri.parse(
+        '$cleanBase/trackManifests?id=${Uri.encodeQueryComponent(trackId)}'
+        '&formats=FLAC_HIRES&formats=FLAC&adaptive=false'
+        '&manifestType=MPEG_DASH&uriScheme=HTTPS&usage=PLAYBACK',
+      ),
+      headers: const {'Accept': 'application/json', 'User-Agent': _userAgent},
+      timeout: const Duration(milliseconds: 2500),
+    );
+    if (payload == null) return null;
+    Object? node = payload;
+    Map? attributes;
+    for (var depth = 0; depth < 4 && node is Map; depth++) {
+      if (node['attributes'] is Map) {
+        attributes = node['attributes'] as Map;
+        break;
+      }
+      node = node['data'];
+    }
+    if (attributes == null) return null;
+    final drm = attributes['drmData'];
+    if (drm is Map && drm.isNotEmpty) return null;
+    final formats = attributes['formats'] is List
+        ? (attributes['formats'] as List).map((f) => '$f'.toUpperCase()).toList()
+        : const <String>[];
+    if (!formats.any((f) => f.startsWith('FLAC'))) return null;
+    final hiRes = formats.contains('FLAC_HIRES');
+    final job = GhostTidalDashJob(
+      base: cleanBase,
+      trackId: trackId,
+      hiRes: hiRes,
+    );
+    if (GhostTidalDash.instance.recentlyFailed(job)) {
+      _lastNetNote = GhostTidalDash.instance.lastErrorFor(job) ??
+          'no se pudieron bajar los pedazos';
+      return null;
+    }
+    final bitDepth = hiRes ? 24 : 16;
+    const sampleRate = 44100;
+    return GhostHiFiResolvedStream(
+      uri: job.toUri(),
+      extension: 'flac',
+      mimeType: 'audio/flac',
+      codec: 'flac',
+      bitrate: (sampleRate * bitDepth * 2 * 0.68).round(),
+      sampleRate: sampleRate,
+      channels: 2,
+      bitDepth: bitDepth,
+      isrc: isrc,
+      providerKey: providerKey,
+      headers: const {'User-Agent': _userAgent},
+    );
+  }
+
   /// `/track/?id=&quality=` de un servidor hifi-api: el manifiesto trae la
   /// dirección directa del FLAC. Si el servidor es ghostmusic-tidal y la
   /// canción viene por pedazos (DASH), en el teléfono se arma localmente
@@ -2112,7 +2179,14 @@ class GhostFlacResolver extends ChangeNotifier {
         continue;
       }
     }
-    return null;
+    // `/track` no dio FLAC (Tidal a veces responde AAC "HIGH"): probar la
+    // lista de pedazos, que sí puede traer el FLAC.
+    return _tidalManifestFlacFallback(
+      base: base,
+      trackId: trackId,
+      isrc: isrc,
+      providerKey: providerKey,
+    );
   }
 
   /// Busca la canción en los servidores HiFi y devuelve su FLAC.
@@ -2292,7 +2366,12 @@ class GhostFlacResolver extends ChangeNotifier {
           headers: const {'User-Agent': _userAgent},
         );
       }
-      return null;
+      return await _tidalManifestFlacFallback(
+        base: cleanBase,
+        trackId: matchedTrackId,
+        isrc: isrc,
+        providerKey: 'tidal-flac',
+      );
     } catch (_) {
       return null;
     }
