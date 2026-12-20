@@ -16,7 +16,6 @@ import 'ghost_audio_sources.dart';
 import 'ghost_autoeq.dart';
 import 'ghost_dj.dart';
 import 'ghost_mix_it.dart';
-import 'ghost_monochrome_support.dart';
 import 'ghost_song_tuning.dart';
 import 'ghost_usb_dac.dart';
 import 'ghost_sound.dart';
@@ -591,23 +590,6 @@ class GhostAudioLabPage extends ConsumerWidget {
               ),
               trailing: const Icon(Icons.chevron_right_rounded, color: Colors.white54),
               onTap: () => unawaited(openGhostAudioSources(context)),
-            ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(
-                Icons.volunteer_activism_rounded,
-                color: Color(0xFF00E5A3),
-              ),
-              title: const Text(
-                'Apoyar a Monochrome',
-                style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
-              ),
-              subtitle: Text(
-                'De ahí sale el HiFi / FLAC de GhostMusic',
-                style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 12),
-              ),
-              trailing: const Icon(Icons.chevron_right_rounded, color: Colors.white54),
-              onTap: GhostMonochromeSupport.instance.show,
             ),
             Padding(
               padding: const EdgeInsets.only(top: 8, bottom: 4),

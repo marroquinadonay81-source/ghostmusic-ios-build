@@ -323,10 +323,14 @@ final class InnerTubeDownloadService
           destinationPaths.add(destination.path);
           final parsedUri = Uri.parse(hifiResolved.streamUrl);
           final upstreamParam = parsedUri.queryParameters['u'];
+          // Tidal por pedazos (`ghosttidal://`) solo lo sabe armar el proxy
+          // local: se baja por el proxy, no por la dirección de adentro.
           final downloadUri =
               (parsedUri.host == '127.0.0.1' &&
                   upstreamParam != null &&
-                  upstreamParam.isNotEmpty)
+                  upstreamParam.isNotEmpty &&
+                  (upstreamParam.startsWith('http://') ||
+                      upstreamParam.startsWith('https://')))
               ? Uri.parse(upstreamParam)
               : parsedUri;
           final stopwatch = Stopwatch()..start();

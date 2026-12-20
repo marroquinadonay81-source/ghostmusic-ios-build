@@ -9,7 +9,6 @@ import '../../features/music/domain/entities/track_info.dart';
 import '../../services/downloader/audio_stream_resolver.dart';
 import 'ghost_audio_sources.dart';
 import 'ghost_license.dart';
-import 'ghost_monochrome_support.dart';
 import 'ghost_sound.dart';
 import 'ghost_tidal_dash.dart';
 
@@ -324,6 +323,11 @@ class GhostFlacResolver extends ChangeNotifier {
   bool get _usesLocalLoopbackProxy =>
       !kIsWeb && (Platform.isIOS || Platform.isWindows);
 
+  /// El proxy local también corre en Android, pero ahí solo se usa para
+  /// Tidal por pedazos (el resto de fuentes HiFi va directo como antes).
+  bool get _canServeLocalProxy =>
+      _usesLocalLoopbackProxy || (!kIsWeb && Platform.isAndroid);
+
   Future<String> wrapStreamUrlForLocalProxy(
     String rawUrl, {
     String extension = 'flac',
@@ -336,18 +340,34 @@ class GhostFlacResolver extends ChangeNotifier {
     return 'http://127.0.0.1:${server.port}/ghost_hifi.$ext?u=${Uri.encodeQueryComponent(rawUrl)}';
   }
 
+  /// Puerto fijo del proxy local (ver [_ensureIosProxyServer]).
+  static const int _proxyPort = 47823;
+
   Future<HttpServer?> _ensureIosProxyServer() async {
-    if (!_usesLocalLoopbackProxy) return null;
+    if (!_canServeLocalProxy) return null;
     if (_iosProxyServer != null) return _iosProxyServer;
     final inflight = _iosProxyServerFuture;
     if (inflight != null) return inflight;
     final future = () async {
       try {
-        final server = await HttpServer.bind(
-          InternetAddress.loopbackIPv4,
-          0,
-          shared: true,
-        );
+        // Siempre el mismo puerto: al reabrir la app, las direcciones que el
+        // reproductor ya tenía guardadas (127.0.0.1:<puerto>) siguen
+        // sirviendo. Antes el puerto cambiaba y la canción no abría
+        // ("Connection to tcp://127.0.0.1:53701 failed"). Si está ocupado,
+        // se usa uno libre como antes.
+        HttpServer server;
+        try {
+          server = await HttpServer.bind(
+            InternetAddress.loopbackIPv4,
+            _proxyPort,
+          );
+        } on SocketException {
+          server = await HttpServer.bind(
+            InternetAddress.loopbackIPv4,
+            0,
+            shared: true,
+          );
+        }
         _iosProxyServer = server;
         server.listen(
           (req) => unawaited(_handleIosProxyRequest(req)),
@@ -1091,11 +1111,6 @@ class GhostFlacResolver extends ChangeNotifier {
       final info = resolved.qualityInfo;
       _lastActiveStreamQuality = info;
       _lastActiveStreamUrl = resolved.uri.toString();
-      // Suena desde los servidores de Monochrome: cuenta para la tarjetita
-      // de apoyo (una vez al día, a la canción 15).
-      if (resolved.providerKey.startsWith('monochrome')) {
-        GhostMonochromeSupport.instance.countSong(cacheKey);
-      }
       if (title.isNotEmpty) _qualityByTrackKey[titleKey] = info;
       if (id.isNotEmpty) _qualityByVideoId[id] = info;
       notifyListeners();
@@ -1139,7 +1154,9 @@ class GhostFlacResolver extends ChangeNotifier {
     // casi.
     final dashJob = GhostTidalDashJob.fromUri(stream.uri);
     if (dashJob != null) GhostTidalDash.instance.prepare(dashJob);
-    final localServer = _usesLocalLoopbackProxy ? _iosProxyServer : null;
+    final localServer = (_usesLocalLoopbackProxy || dashJob != null)
+        ? _iosProxyServer
+        : null;
     if (localServer != null) {
       final cleanExt = stream.extension.trim().replaceFirst('.', '');
       final ext = cleanExt.isEmpty ? 'flac' : cleanExt;
@@ -1991,7 +2008,7 @@ class GhostFlacResolver extends ChangeNotifier {
     required String providerKey,
   }) {
     const notMine = (handled: false, stream: null);
-    if (!_usesLocalLoopbackProxy || _iosProxyServer == null) return notMine;
+    if (!_canServeLocalProxy || _iosProxyServer == null) return notMine;
     final baseUri = Uri.tryParse(base.replaceAll(RegExp(r'/+$'), ''));
     if (baseUri == null || baseUri.host != resolvedUri.host) return notMine;
     final path = resolvedUri.path.replaceAll(RegExp(r'/+$'), '');
