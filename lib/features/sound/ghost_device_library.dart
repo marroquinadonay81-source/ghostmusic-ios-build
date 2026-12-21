@@ -256,9 +256,15 @@ Future<bool> ghostRebaseIosDeviceTracks(LibraryRepository repository) async {
       const marker = '/Documents/';
       final at = track.filePath.indexOf(marker);
       if (at < 0) continue;
-      final candidate =
-          '$docs/${track.filePath.substring(at + marker.length)}';
-      if (!await File(candidate).exists()) continue;
+      var candidate = '$docs/${track.filePath.substring(at + marker.length)}';
+      if (!await File(candidate).exists()) {
+        // Si la canción se movió a la carpeta de descargas (todo en un solo
+        // lugar), se busca ahí por su nombre.
+        final name = track.filePath.split('/').last;
+        final moved = '$docs/GhostMusic-Music/audio/$name';
+        if (!await File(moved).exists()) continue;
+        candidate = moved;
+      }
       final art = track.thumbnailUrl;
       await repository.saveLocalTrack(
         track.copyWith(

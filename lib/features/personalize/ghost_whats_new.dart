@@ -34,6 +34,26 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.94',
+    date: '21 dic 2026',
+    intro: 'Tus descargas, otra vez en su lugar 🎧',
+    improvements: <String>[
+      'En iPhone ahora todo queda en una sola carpeta, GhostMusic-Music: '
+          'las canciones en audio y las portadas en thumbnails. Ya no se '
+          'hace la copia aparte en Música.',
+    ],
+    fixes: <String>[
+      'Si borrabas la carpeta de música y la recuperabas, tus canciones de '
+          'Favoritos salían como no descargadas y sonaban por internet. Ahora '
+          'la app las vuelve a encontrar solita al abrirse, les pone su '
+          'chequecito y suenan desde el archivo, en su calidad de siempre.',
+      'Si una canción está repetida en la carpeta, sale una sola vez y suena '
+          'la de mejor calidad.',
+      'Si la carpeta desaparece un ratito, la app ya no se olvida de tus '
+          'descargas.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.93',
     date: '19 dic 2026',
     intro: 'Arreglitos para cantar a gusto 🎤',

@@ -1269,6 +1269,23 @@ class LocalDatabaseService {
   /// Links an existing download to every occurrence of the same YouTube video
   /// without changing playlist membership or order. Returns the number of
   /// occurrences whose local-first resolution changed.
+  /// GhostMusic: canciones de las playlists (Favoritos incluido) que no
+  /// tienen descarga enlazada. Sirve para volver a conectar archivos que
+  /// siguen en la carpeta audio cuando la app perdió su registro.
+  Future<List<CatalogTrack>> catalogTracksWithoutDownload() async {
+    final db = await database;
+    final rows = await db.rawQuery('''
+        SELECT DISTINCT ct.*
+        FROM playlist_items AS pi
+        INNER JOIN catalog_tracks AS ct
+          ON ct.track_key = pi.catalog_key
+        WHERE pi.deleted_at IS NULL
+          AND pi.local_track_id IS NULL
+          AND ct.provider = 'youtube'
+      ''');
+    return rows.map(_catalogTrackFromRow).toList(growable: false);
+  }
+
   Future<int> linkCatalogDownload({
     required String videoId,
     required String localTrackId,

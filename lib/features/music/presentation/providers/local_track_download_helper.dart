@@ -378,6 +378,257 @@ class LocalTrackDownloadHelper {
     }
   }
 
+  static const _relinkAudioExtensions = <String>{
+    '.flac',
+    '.m4a',
+    '.mp4',
+    '.aac',
+    '.mp3',
+    '.opus',
+    '.ogg',
+    '.webm',
+    '.weba',
+    '.caf',
+    '.wav',
+    '.aiff',
+  };
+
+  /// GhostMusic: si la app perdió el registro de canciones que siguen en la
+  /// carpeta audio (por ejemplo al borrar y recuperar la carpeta, o al
+  /// reinstalar en iPhone), las vuelve a conectar con sus canciones de
+  /// Favoritos y playlists sin bajar nada. Primero busca la marca [digest]
+  /// del nombre; si no la tiene, "Artista - Canción". Aunque el archivo esté
+  /// repetido, cada canción se registra una sola vez y se queda el de mejor
+  /// calidad. Devuelve cuántas canciones volvió a conectar.
+  Future<int> relinkOrphanDownloads() async {
+    final audioDirectory = Directory(await _audioDirectory());
+    if (!await audioDirectory.exists()) return 0;
+    final thumbnailsDirectory = Directory(await _thumbnailsDirectory());
+
+    final repository = _ref.read(libraryRepositoryProvider);
+    final library = await repository.getLocalTracks();
+    final usedPaths = <String>{
+      for (final track in library)
+        if (track.filePath.trim().isNotEmpty) p.normalize(track.filePath),
+    };
+    final knownIds = <String>{for (final track in library) track.id};
+    final knownSources = <String>{
+      for (final track in library)
+        if (track.sourceId?.trim() case final source? when source.isNotEmpty)
+          source,
+    };
+    // Descargas que ya están registradas, por "artista|canción".
+    final knownByName = <String, String>{
+      for (final track in library)
+        if (!track.id.startsWith('gdev:') && !track.isExternal)
+          _relinkNameKey(track.artist, track.title): track.id,
+    };
+
+    final byToken = <String, _RelinkFile>{};
+    final byName = <String, _RelinkFile>{};
+    final tokenPattern = RegExp(r'\[([0-9a-fA-F]{12,})\]');
+    await for (final entity in audioDirectory.list(followLinks: false)) {
+      if (entity is! File) continue;
+      final path = p.normalize(entity.path);
+      if (!_relinkAudioExtensions.contains(p.extension(path).toLowerCase())) {
+        continue;
+      }
+      if (usedPaths.contains(path)) continue;
+      int size;
+      try {
+        size = await entity.length();
+      } on Object {
+        continue;
+      }
+      if (size <= 0) continue;
+      final candidate = _RelinkFile(path, size);
+      final base = p.basenameWithoutExtension(path);
+      final token = tokenPattern.firstMatch(base)?.group(1)?.toLowerCase();
+      if (token != null) {
+        final key = token.substring(0, 12);
+        byToken[key] = _RelinkFile.better(byToken[key], candidate);
+      }
+      for (final key in _relinkNameKeysFromFile(base)) {
+        byName[key] = _RelinkFile.better(byName[key], candidate);
+      }
+    }
+    if (byToken.isEmpty && byName.isEmpty) return 0;
+
+    final thumbnails = <String, String>{};
+    if (await thumbnailsDirectory.exists()) {
+      final hex = RegExp(r'([0-9a-f]{12,})');
+      await for (final entity in thumbnailsDirectory.list(followLinks: false)) {
+        if (entity is! File) continue;
+        final base = p.basenameWithoutExtension(entity.path).toLowerCase();
+        final match = hex.firstMatch(base);
+        if (match == null) continue;
+        thumbnails.putIfAbsent(
+          match.group(1)!.substring(0, 12),
+          () => entity.path,
+        );
+      }
+    }
+
+    final database = _ref.read(databaseServiceProvider);
+    final catalog = await database.catalogTracksWithoutDownload();
+    final usedFiles = <String>{};
+    var relinked = 0;
+    for (final entry in catalog) {
+      final videoId = entry.providerId.trim();
+      if (videoId.isEmpty) continue;
+      final artists = entry.artists
+          .map((artist) => artist.trim())
+          .where((artist) => artist.isNotEmpty)
+          .toList(growable: false);
+      final artist = artists.isEmpty ? 'Desconocido' : artists.join(', ');
+      final sourceUrl = entry.sourceUrl?.trim();
+      final info = TrackInfo(
+        id: videoId,
+        title: entry.title,
+        artist: artist,
+        url: sourceUrl != null && sourceUrl.isNotEmpty
+            ? sourceUrl
+            : 'https://music.youtube.com/watch?v=$videoId',
+        thumbnailUrl: entry.thumbnailUrl,
+        catalogThumbnailUrl: entry.thumbnailUrl,
+        duration: entry.duration,
+        album: entry.album,
+        artists: artists,
+        artistBrowseIds: entry.artistBrowseIds,
+        metadataSource: TrackMetadataSource.youtubeMusic,
+      );
+      final nameKeys = _relinkNameKeysFor(artists, entry.title);
+
+      // Ya hay una descarga de esa canción: solo se conecta, sin repetirla.
+      String? existingId;
+      for (final key in nameKeys) {
+        existingId = knownByName[key];
+        if (existingId != null) break;
+      }
+      if (knownSources.contains(videoId) || existingId != null) {
+        final linkTo =
+            existingId ??
+            library
+                .where((t) => t.sourceId?.trim() == videoId)
+                .firstOrNull
+                ?.id;
+        if (linkTo == null) continue;
+        try {
+          if (await database.linkCatalogDownload(
+                videoId: videoId,
+                localTrackId: linkTo,
+              ) >
+              0) {
+            relinked++;
+          }
+        } on Object {
+          // Se intenta la próxima vez que abra la app.
+        }
+        continue;
+      }
+
+      final digest = sha256
+          .convert(utf8.encode(_trackIdentity(info)))
+          .toString();
+      final token = digest.substring(0, 12);
+      var file = byToken[token];
+      if (file == null) {
+        for (final key in nameKeys) {
+          file = byName[key];
+          if (file != null) break;
+        }
+      }
+      if (file == null || usedFiles.contains(file.path)) continue;
+      final id = 'remote-${digest.substring(0, 24)}';
+      if (knownIds.contains(id)) continue;
+
+      final localTrack = LocalTrack(
+        id: id,
+        title: info.title,
+        artist: info.artist,
+        filePath: file.path,
+        addedAt: DateTime.now(),
+        sourceUrl: info.url,
+        thumbnailUrl: info.thumbnailUrl,
+        catalogThumbnailUrl: info.catalogThumbnailUrl,
+        thumbnailPath: thumbnails[token],
+        duration: info.duration,
+        album: info.album,
+        artists: _artistsForPersistence(info),
+        artistBrowseIds: info.artistBrowseIds,
+        metadataSource: info.metadataSource,
+        sourceId: videoId,
+      );
+      try {
+        await repository.saveLocalTrack(localTrack);
+      } on Object {
+        continue;
+      }
+      usedFiles.add(file.path);
+      knownIds.add(id);
+      knownSources.add(videoId);
+      for (final key in nameKeys) {
+        knownByName.putIfAbsent(key, () => id);
+      }
+      try {
+        await database.linkCatalogDownload(videoId: videoId, localTrackId: id);
+      } on Object {
+        // La descarga ya quedó registrada; el enlace se repara después.
+      }
+      relinked++;
+    }
+
+    if (relinked > 0) {
+      _ref
+        ..invalidate(libraryTracksProvider)
+        ..invalidate(catalogPlaylistsProvider)
+        ..invalidate(catalogPlaylistProvider);
+      try {
+        await _ref
+            .read(playlistsControllerProvider.notifier)
+            .reloadFromRepository();
+      } on Object {
+        // Se recarga sola la próxima vez.
+      }
+    }
+    return relinked;
+  }
+
+  String _relinkNameKey(String artist, String title) =>
+      '${_normalizeMatchText(artist)}|${_normalizeMatchText(title)}';
+
+  Set<String> _relinkNameKeysFor(List<String> artists, String title) {
+    if (artists.isEmpty) return const <String>{};
+    return <String>{
+      _relinkNameKey(artists.join(', '), title),
+      _relinkNameKey(artists.join(' & '), title),
+      _relinkNameKey(artists.first, title),
+    };
+  }
+
+  /// "Artista - Canción [digest] (1)", "01 - Artista - Canción 2"...
+  Set<String> _relinkNameKeysFromFile(String base) {
+    final keys = <String>{};
+    var name = base
+        .replaceAll(RegExp(r'\s*\[[0-9a-fA-F]{6,}\]'), '')
+        .replaceFirst(RegExp(r'\s*\(\d+\)$'), '')
+        .trim();
+    name = name.replaceFirst(RegExp(r'^\d{1,3}\s*-\s*'), '');
+    void add(String value) {
+      final dash = value.indexOf(' - ');
+      if (dash <= 0 || dash + 3 >= value.length) return;
+      keys.add(
+        _relinkNameKey(value.substring(0, dash), value.substring(dash + 3)),
+      );
+    }
+
+    add(name);
+    // La app Archivos le pone " 2" a las copias repetidas.
+    final withoutCopy = name.replaceFirst(RegExp(r'\s+\d$'), '');
+    if (withoutCopy != name) add(withoutCopy);
+    return keys;
+  }
+
   LocalTrackDownloadResult _asCoalescedReuse(LocalTrackDownloadResult result) {
     return LocalTrackDownloadResult(
       track: result.track,
@@ -1552,4 +1803,21 @@ class _SavedThumbnail {
   final String sourceUrl;
   final bool createdNewFile;
   final Uint8List? replacedBytes;
+}
+
+/// Un archivo de audio candidato para volver a conectar.
+class _RelinkFile {
+  const _RelinkFile(this.path, this.size);
+
+  final String path;
+  final int size;
+
+  /// FLAC primero; entre iguales, el más grande (mejor calidad).
+  static _RelinkFile better(_RelinkFile? current, _RelinkFile next) {
+    if (current == null) return next;
+    final currentFlac = current.path.toLowerCase().endsWith('.flac');
+    final nextFlac = next.path.toLowerCase().endsWith('.flac');
+    if (currentFlac != nextFlac) return nextFlac ? next : current;
+    return next.size > current.size ? next : current;
+  }
 }

@@ -3009,12 +3009,37 @@ final localLibraryReconciliationProvider =
       )) {
         ref.invalidate(libraryTracksProvider);
       }
-      final result = await ref.read(localLibraryReconcilerProvider).reconcile();
+      // GhostMusic: si la carpeta audio no está o está vacía (por ejemplo,
+      // mientras se recupera de la papelera), no se borra el registro de las
+      // descargas. Así no se pierden de Favoritos cuando vuelven los archivos.
+      var audioFolderHasFiles = false;
+      try {
+        final settings = await ref.read(settingsControllerProvider.future);
+        final audioFolder = Directory(
+          p.join(settings.downloadDirectory, 'audio'),
+        );
+        audioFolderHasFiles =
+            await audioFolder.exists() && !await audioFolder.list().isEmpty;
+      } on Object {
+        audioFolderHasFiles = false;
+      }
+      final result = audioFolderHasFiles
+          ? await ref.read(localLibraryReconcilerProvider).reconcile()
+          : LocalLibraryReconciliationResult.empty;
       if (result.changed) {
         ref
           ..invalidate(libraryTracksProvider)
           ..invalidate(historyProvider)
           ..invalidate(playlistsControllerProvider);
+      }
+      // GhostMusic: vuelve a conectar las canciones que siguen en la carpeta
+      // audio pero que la app ya no tenía registradas.
+      if (audioFolderHasFiles) {
+        try {
+          await ref.read(localTrackDownloadHelperProvider).relinkOrphanDownloads();
+        } on Object catch (error) {
+          debugPrint('GhostMusic: no se pudieron reconectar descargas: $error');
+        }
       }
       return result;
     });
