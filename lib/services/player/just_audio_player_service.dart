@@ -2146,7 +2146,6 @@ class JustAudioPlayerService
 
   @override
   Future<void> playRemote(TrackInfo track) async {
-    final startPosition = _takeNextLoadStartPosition();
     final source = track.streamUrl;
     if (source == null || source.isEmpty) {
       throw const app_errors.PlayerException(
@@ -2174,6 +2173,7 @@ class JustAudioPlayerService
 
   @override
   Future<void> playRemoteSource(RemotePlaybackSource source) async {
+    final startPosition = _takeNextLoadStartPosition();
     final generation = ++_playbackGeneration;
     _beginPlaybackIntent(generation);
     _remoteQueueRevision++;
