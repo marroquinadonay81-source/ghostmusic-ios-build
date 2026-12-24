@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -77,6 +78,92 @@ final youtubeMusicAuthenticatedAccountGatewayProvider =
       );
     });
 
+/// GhostMusic: varias cuentas de YouTube Music guardadas en este equipo.
+/// Cada sesión va cifrada en el almacenamiento seguro, igual que la cuenta
+/// activa; en las preferencias no se guarda nada secreto.
+class GhostSavedYouTubeAccounts {
+  GhostSavedYouTubeAccounts({
+    YouTubeMusicSecureKeyValueStore store =
+        const FlutterYouTubeMusicSecureKeyValueStore(),
+  }) : _store = store;
+
+  static const _indexKey = 'ghost.youtube_music.saved_accounts.v1';
+  static const _accountPrefix = 'ghost.youtube_music.saved_account.v1.';
+  static const _maximum = 5;
+  final YouTubeMusicSecureKeyValueStore _store;
+
+  Future<List<String>> _ids() async {
+    try {
+      final raw = await _store.read(_indexKey);
+      if (raw == null || raw.isEmpty) return <String>[];
+      final decoded = jsonDecode(raw);
+      return decoded is List
+          ? decoded.whereType<String>().toList()
+          : <String>[];
+    } on Object {
+      return <String>[];
+    }
+  }
+
+  Future<void> _writeIds(List<String> ids) =>
+      _store.write(_indexKey, jsonEncode(ids));
+
+  Future<List<YouTubeMusicAccountProfile>> profiles() async {
+    final result = <YouTubeMusicAccountProfile>[];
+    for (final id in await _ids()) {
+      final credential = await credentialFor(id);
+      if (credential != null) result.add(credential.profile);
+    }
+    return result;
+  }
+
+  Future<YouTubeMusicSessionCredential?> credentialFor(String channelId) async {
+    try {
+      final raw = await _store.read('$_accountPrefix$channelId');
+      if (raw == null || raw.isEmpty) return null;
+      return YouTubeMusicSessionCredential.decode(raw);
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<void> remember(YouTubeMusicSessionCredential credential) async {
+    try {
+      final id = credential.profile.channelId;
+      await _store.write('$_accountPrefix$id', credential.encode());
+      final ids = <String>[id, ...(await _ids()).where((e) => e != id)];
+      for (final dropped in ids.skip(_maximum)) {
+        await _store.delete('$_accountPrefix$dropped');
+      }
+      await _writeIds(ids.take(_maximum).toList());
+    } on Object {
+      // Si no se pudo guardar, la cuenta activa sigue funcionando igual.
+    }
+  }
+
+  Future<void> forget(String channelId) async {
+    try {
+      await _store.delete('$_accountPrefix$channelId');
+      await _writeIds(
+        (await _ids()).where((e) => e != channelId).toList(),
+      );
+    } on Object {
+      // Se reintenta la próxima vez.
+    }
+  }
+}
+
+final ghostSavedYouTubeAccountsProvider = Provider<GhostSavedYouTubeAccounts>(
+  (ref) => GhostSavedYouTubeAccounts(),
+);
+
+/// Cuentas guardadas (se recarga cuando cambia la cuenta activa).
+final ghostSavedYouTubeAccountListProvider =
+    FutureProvider<List<YouTubeMusicAccountProfile>>((ref) async {
+      ref.watch(youtubeMusicAuthControllerProvider);
+      return ref.read(ghostSavedYouTubeAccountsProvider).profiles();
+    });
+
 enum YouTubeMusicAuthPhase {
   unsupported,
   restoring,
@@ -131,6 +218,15 @@ class YouTubeMusicAuthController extends Notifier<YouTubeMusicAuthState> {
   @override
   YouTubeMusicAuthState build() {
     ref.onDispose(() => _disposed = true);
+    // GhostMusic: cada cuenta que entra se guarda para poder cambiar rápido.
+    listenSelf((previous, next) {
+      final credential = _credential;
+      if (next.isAuthenticated && credential != null) {
+        unawaited(
+          ref.read(ghostSavedYouTubeAccountsProvider).remember(credential),
+        );
+      }
+    });
     final initial = YouTubeMusicAuthState.restoring(generation: _generation);
     unawaited(Future<void>.microtask(() => _restore(_generation)));
     return initial;
@@ -361,8 +457,47 @@ class YouTubeMusicAuthController extends Notifier<YouTubeMusicAuthState> {
     }
   }
 
-  Future<void> logout({YouTubeMusicWebAuthPort? webAuthPort}) async {
+  /// GhostMusic: cambia a otra cuenta guardada sin volver a iniciar sesión.
+  /// Devuelve false si esa sesión ya venció (hay que entrar de nuevo).
+  Future<bool> switchToSavedAccount(String channelId) async {
+    final saved = ref.read(ghostSavedYouTubeAccountsProvider);
+    final target = await saved.credentialFor(channelId);
+    if (target == null) return false;
+    final current = _credential;
+    if (current != null) await saved.remember(current);
+    try {
+      await ref.read(youtubeMusicSessionStoreProvider).write(target);
+    } on Object {
+      return false;
+    }
+    await retryRestore();
+    if (state.isAuthenticated &&
+        state.profile?.channelId == target.profile.channelId) {
+      return true;
+    }
+    await saved.forget(channelId);
+    return false;
+  }
+
+  /// GhostMusic: deja guardada la cuenta actual y sale, para entrar con otra.
+  Future<void> signOutToAddAccount() async {
+    final current = _credential;
+    if (current != null) {
+      await ref.read(ghostSavedYouTubeAccountsProvider).remember(current);
+    }
+    await logout(forgetSavedAccount: false);
+  }
+
+  Future<void> logout({
+    YouTubeMusicWebAuthPort? webAuthPort,
+    bool forgetSavedAccount = true,
+  }) async {
     final generation = ++_generation;
+    // Al cerrar sesión de verdad, esa cuenta también sale de las guardadas.
+    final leaving = _credential?.profile.channelId;
+    if (forgetSavedAccount && leaving != null) {
+      unawaited(ref.read(ghostSavedYouTubeAccountsProvider).forget(leaving));
+    }
     _credential = null;
     _clearPending();
     state = YouTubeMusicAuthState(

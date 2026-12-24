@@ -196,6 +196,12 @@ abstract interface class NativeRemoteQueuePlayer {
   });
 }
 
+/// GhostMusic: la próxima canción que se cargue arranca en un segundo dado
+/// (para seguir donde ibas al reabrir la app), sin saltar después de cargar.
+abstract interface class StartPositionCapablePlayer {
+  void setNextLoadStartPosition(Duration? position);
+}
+
 abstract class PlayerService {
   Stream<PlayerSnapshot> get snapshotStream;
   PlayerSnapshot get currentSnapshot;

@@ -129,6 +129,10 @@ Future<List<DeviceAudioTrack>> _scanDesktopAudio(
             continue;
           }
           if (entity is Directory) {
+            // GhostMusic: las carpetas escondidas (como la papelera de
+            // Archivos en el iPhone, ".Trash") no se cuentan; ahí quedan
+            // copias de lo borrado y duplicaban las canciones.
+            if (p.basename(entity.path).startsWith('.')) continue;
             if (!_isInsideRoot(entity.path, ghostRoot)) {
               pending.add(entity);
             }
@@ -137,6 +141,7 @@ Future<List<DeviceAudioTrack>> _scanDesktopAudio(
           if (entity is! File || !_isSupportedAudioFile(entity.path)) {
             continue;
           }
+          if (p.basename(entity.path).startsWith('.')) continue;
           final absolutePath = p.normalize(entity.absolute.path);
           final identity = _pathIdentity(absolutePath);
           if (!seenFiles.add(identity)) {

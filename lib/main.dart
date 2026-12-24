@@ -9,6 +9,7 @@ import 'features/sound/ghost_silence.dart';
 import 'core/performance/performance_guard.dart';
 import 'core/stability/crash_guard.dart';
 import 'features/themes/ghost_themes.dart';
+import 'features/personalize/ghost_my_theme.dart';
 import 'dart:ui' show PlatformDispatcher;
 import 'features/ai/ghost_dj.dart';
 import 'features/sound/ghost_mix_it.dart';
@@ -290,6 +291,9 @@ class GhostMusicApp extends ConsumerWidget {
     final liteMode = ref.watch(performanceLiteProvider);
     // GhostMusic: temas visuales (Metálica, Cómic, Esmeralda).
     final ghostTheme = ref.watch(ghostVisualThemeProvider);
+    // GhostMusic: "Mi tema" (colores propios) cuando no hay tema puesto.
+    final myTheme = ref.watch(ghostMyThemeProvider);
+    final useMyColors = myTheme.colorsOn && !ghostTheme.isActive;
     // Keep the per-track lyrics offset synchronized even while its route is
     // closed, without rebuilding the app when the offset itself changes.
     ref.watch(lyricsOffsetControllerProvider.select((_) => null));
@@ -332,6 +336,8 @@ class GhostMusicApp extends ConsumerWidget {
     final playerFont = appearance.playerFont;
     final themeMode = ghostTheme.isActive
         ? (ghostTheme.isDark ? ThemeMode.dark : ThemeMode.light)
+        : useMyColors
+        ? (myTheme.isDark ? ThemeMode.dark : ThemeMode.light)
         : appearance.themeMode;
     final isDesktop = AppPlatform.isDesktop;
     final iconButtonSize = isDesktop ? 52.0 : 48.0;
@@ -357,7 +363,7 @@ class GhostMusicApp extends ConsumerWidget {
         GlobalCupertinoLocalizations.delegate,
       ],
       themeMode: themeMode,
-      theme: applyGhostVisualTheme(
+      theme: applyGhostMyTheme(applyGhostVisualTheme(
         _buildLightTheme(
           accent: accent,
           surfaceBackgroundMode: surfaceBackgroundMode,
@@ -368,8 +374,8 @@ class GhostMusicApp extends ConsumerWidget {
         ),
         ghostTheme,
         userFont: playerFont.fontFamily,
-      ),
-      darkTheme: applyGhostVisualTheme(
+      ), useMyColors ? myTheme : const GhostMyTheme()),
+      darkTheme: applyGhostMyTheme(applyGhostVisualTheme(
         _buildDarkTheme(
           accent: accent,
           surfaceBackgroundMode: surfaceBackgroundMode,
@@ -380,7 +386,7 @@ class GhostMusicApp extends ConsumerWidget {
         ),
         ghostTheme,
         userFont: playerFont.fontFamily,
-      ),
+      ), useMyColors ? myTheme : const GhostMyTheme()),
       builder: (context, child) => GhostTvRemote(
         child: GhostDiscordBridge(
         child: GhostSharedPlaylistSync(

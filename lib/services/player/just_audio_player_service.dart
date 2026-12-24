@@ -32,7 +32,8 @@ class JustAudioPlayerService
         PlayerService,
         NativeRemoteQueuePlayer,
         CrossfadeCapablePlayer,
-        SkipSilenceCapablePlayer {
+        SkipSilenceCapablePlayer,
+        StartPositionCapablePlayer {
   static const _crossfadeShutdownGrace = Duration(seconds: 2);
   static const _crossfadeRetirementGrace = Duration(milliseconds: 250);
   static const _backgroundPositionSnapshotInterval = Duration(seconds: 1);
@@ -708,6 +709,21 @@ class JustAudioPlayerService
   List<String> _localQueueIds = const [];
   List<LocalTrack> _localQueueTracks = const [];
   bool _nativeLocalQueueLoaded = false;
+
+  /// GhostMusic: segundo donde arranca la próxima carga (una sola vez).
+  Duration? _nextLoadStartPosition;
+
+  @override
+  void setNextLoadStartPosition(Duration? position) {
+    _nextLoadStartPosition =
+        position != null && position > Duration.zero ? position : null;
+  }
+
+  Duration _takeNextLoadStartPosition() {
+    final position = _nextLoadStartPosition;
+    _nextLoadStartPosition = null;
+    return position ?? Duration.zero;
+  }
   List<RemotePlaybackSource> _remoteQueueSources = const [];
   bool _remoteHasSingleLogicalItem = false;
   Future<void> _remoteQueueMutationTail = Future<void>.value();
@@ -2130,6 +2146,7 @@ class JustAudioPlayerService
 
   @override
   Future<void> playRemote(TrackInfo track) async {
+    final startPosition = _takeNextLoadStartPosition();
     final source = track.streamUrl;
     if (source == null || source.isEmpty) {
       throw const app_errors.PlayerException(
@@ -2210,7 +2227,7 @@ class JustAudioPlayerService
               .setAudioSources(
                 [_remoteAudioSource(source)],
                 initialIndex: 0,
-                initialPosition: Duration.zero,
+                initialPosition: startPosition,
                 // Validate the signed URL before reporting that playback has
                 // started. This turns HTTP/format failures into a catchable error
                 // instead of a later, easily lost background event.
@@ -2538,6 +2555,7 @@ class JustAudioPlayerService
 
   @override
   Future<void> playLocal(LocalTrack track) async {
+    final startPosition = _takeNextLoadStartPosition();
     final generation = ++_playbackGeneration;
     _beginPlaybackIntent(generation);
     _activeRemoteTrack = null;
@@ -2571,7 +2589,10 @@ class JustAudioPlayerService
         }
         _remoteQueueSources = const [];
         _remoteHasSingleLogicalItem = false;
-        await _player.setAudioSource(_localAudioSource(track));
+        await _player.setAudioSource(
+          _localAudioSource(track),
+          initialPosition: startPosition,
+        );
         if (generation != _playbackGeneration) {
           return;
         }
@@ -2597,6 +2618,7 @@ class JustAudioPlayerService
     if (tracks.isEmpty) {
       return;
     }
+    final startPosition = _takeNextLoadStartPosition();
     final generation = ++_playbackGeneration;
     _beginPlaybackIntent(generation);
     _activeRemoteTrack = null;
@@ -2632,12 +2654,12 @@ class JustAudioPlayerService
         _remoteHasSingleLogicalItem = false;
         if (_sameQueue(queueIds, _localQueueIds) &&
             _player.sequence.length == tracks.length) {
-          await _player.seek(Duration.zero, index: safeIndex);
+          await _player.seek(startPosition, index: safeIndex);
         } else {
           await _player.setAudioSources(
             tracks.map(_localAudioSource).toList(growable: false),
             initialIndex: safeIndex,
-            initialPosition: Duration.zero,
+            initialPosition: startPosition,
           );
           _localQueueIds = queueIds;
         }

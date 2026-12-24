@@ -47,10 +47,22 @@ class GhostPillWidget : GhostStyledWidgetBase() {
     override val style = GhostStyledWidgets.STYLE_PILL
 }
 
+/** GhostMusic 1.6.95: cuadradito con la portada y play. */
+class GhostMiniWidget : GhostStyledWidgetBase() {
+    override val style = GhostStyledWidgets.STYLE_MINI
+}
+
+/** GhostMusic 1.6.95: ancho, portada grande y controles. */
+class GhostWideWidget : GhostStyledWidgetBase() {
+    override val style = GhostStyledWidgets.STYLE_WIDE
+}
+
 object GhostStyledWidgets {
     const val STYLE_CARD = 0
     const val STYLE_VINYL = 1
     const val STYLE_PILL = 2
+    const val STYLE_MINI = 3
+    const val STYLE_WIDE = 4
     private const val PREFS = "ghost_home_widget"
 
     fun refreshAll(context: Context) {
@@ -59,6 +71,8 @@ object GhostStyledWidgets {
             GhostCardWidget::class.java to STYLE_CARD,
             GhostVinylWidget::class.java to STYLE_VINYL,
             GhostPillWidget::class.java to STYLE_PILL,
+            GhostMiniWidget::class.java to STYLE_MINI,
+            GhostWideWidget::class.java to STYLE_WIDE,
         ).forEach { (type, style) ->
             val ids = manager.getAppWidgetIds(ComponentName(context, type))
             if (ids.isNotEmpty()) {
@@ -98,6 +112,8 @@ object GhostStyledWidgets {
         val layout = when (style) {
             STYLE_CARD -> R.layout.ghost_widget_card
             STYLE_VINYL -> R.layout.ghost_widget_vinyl
+            STYLE_MINI -> R.layout.ghost_widget_mini
+            STYLE_WIDE -> R.layout.ghost_widget_wide
             else -> R.layout.ghost_widget_pill
         }
         return RemoteViews(context.packageName, layout).apply {
@@ -118,6 +134,13 @@ object GhostStyledWidgets {
                 STYLE_VINYL -> {
                     setImageViewBitmap(R.id.gw_background, gradient(base, highlight, 600, 300))
                     setImageViewBitmap(R.id.gw_art, vinyl(art, highlight))
+                }
+                STYLE_MINI -> {
+                    setImageViewBitmap(R.id.gw_background, cardBackground(art, base, highlight))
+                }
+                STYLE_WIDE -> {
+                    setImageViewBitmap(R.id.gw_background, gradient(base, highlight, 700, 340))
+                    setImageViewBitmap(R.id.gw_art, roundedSquare(art, highlight, 300))
                 }
                 else -> {
                     setImageViewBitmap(R.id.gw_background, gradient(base, highlight, 700, 160))
@@ -203,6 +226,27 @@ object GhostStyledWidgets {
         canvas.drawBitmap(label, c - label.width / 2f, c - label.height / 2f, null)
         label.recycle()
         canvas.drawCircle(c, c, 8f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK })
+        return bitmap
+    }
+
+    /** Portada cuadrada con esquinas redondeadas. */
+    private fun roundedSquare(art: Bitmap?, fallback: Int, size: Int): Bitmap {
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        if (art != null) {
+            val shader = BitmapShader(art, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+            val scale = maxOf(size.toFloat() / art.width, size.toFloat() / art.height)
+            shader.setLocalMatrix(Matrix().apply {
+                setScale(scale, scale)
+                postTranslate((size - art.width * scale) / 2f, (size - art.height * scale) / 2f)
+            })
+            paint.shader = shader
+        } else {
+            paint.color = fallback
+        }
+        val r = size * 0.14f
+        canvas.drawRoundRect(RectF(0f, 0f, size.toFloat(), size.toFloat()), r, r, paint)
         return bitmap
     }
 

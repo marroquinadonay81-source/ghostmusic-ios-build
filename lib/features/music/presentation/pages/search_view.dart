@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_ui.dart';
@@ -69,6 +70,12 @@ class _SearchViewState extends ConsumerState<SearchView> {
   int _suggestionGeneration = 0;
   String? _browseCatalogLanguageCode;
   SearchBrowseCatalog? _retainedBrowseCatalog;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_GhostRecentSearches.load());
+  }
 
   @override
   void didUpdateWidget(covariant SearchView oldWidget) {
@@ -173,6 +180,7 @@ class _SearchViewState extends ConsumerState<SearchView> {
       _selectedSuggestionIndex = 0;
     });
     FocusManager.instance.primaryFocus?.unfocus();
+    unawaited(_GhostRecentSearches.add(query));
     unawaited(ref.read(searchControllerProvider.notifier).submit(query));
   }
 
@@ -300,14 +308,10 @@ class _SearchViewState extends ConsumerState<SearchView> {
     // Persistent tab slots remain mounted after their first visit. Avoid
     // starting discovery merely because an offstage Search widget exists;
     // the local cards are already enough until the tab is actually visible.
-    final browseCatalog =
-        widget.active && !searchState.hasQuery && !showSuggestions
-        ? ref.watch(searchBrowseCatalogProvider)
-        : null;
-    final cachedBrowseCatalog =
-        widget.active && !searchState.hasQuery && !showSuggestions
-        ? ref.watch(searchBrowseCachedCatalogProvider)
-        : null;
+    // GhostMusic: la búsqueda queda limpia (sin tarjetas de categorías), así
+    // que ya no se carga el catálogo de categorías.
+    const AsyncValue<SearchBrowseCatalog>? browseCatalog = null;
+    const AsyncValue<SearchBrowseCatalog>? cachedBrowseCatalog = null;
     // Losing the active subscription must not replace live cards with local
     // fallbacks during the outgoing fade. Keep their IDs, State and decoded
     // artwork until fresh data arrives; a locale change explicitly clears it.
@@ -358,7 +362,9 @@ class _SearchViewState extends ConsumerState<SearchView> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                    fontWeight: FontWeight.w900,
+                    fontSize: 34,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.6,
                   ),
                 ),
               )
@@ -448,20 +454,6 @@ class _SearchViewState extends ConsumerState<SearchView> {
             ),
           ),
         ),
-        if (!showSuggestions && !searchState.hasQuery && !results.hasError)
-          SliverToBoxAdapter(
-            child: Padding(
-              key: const ValueKey('search-browse-heading'),
-              padding: const EdgeInsets.fromLTRB(6, 0, 6, 12),
-              child: Text(
-                strings.searchBrowseAll,
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  color: AppColors.contentTitleFor(context),
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-            ),
-          ),
         if (showSuggestions)
           _SearchSuggestionsSliver(
             visible: visibleSuggestions,
@@ -477,6 +469,7 @@ class _SearchViewState extends ConsumerState<SearchView> {
                 widget.active &&
                 activeBrowseCatalog?.usesLiveYouTubeMusicCategories == true,
             onBrowseCategorySelected: _selectBrowseCategory,
+            onRecentSelected: _submitSearch,
             onOpenPlayer: widget.onOpenPlayer,
             onAddToPlaylist: widget.onAddToPlaylist,
           ),
@@ -549,10 +542,12 @@ class _SearchResultsSliver extends StatelessWidget {
     required this.browseCategories,
     required this.loadBrowseArtwork,
     required this.onBrowseCategorySelected,
+    required this.onRecentSelected,
     required this.onOpenPlayer,
     required this.onAddToPlaylist,
   });
 
+  final ValueChanged<String> onRecentSelected;
   final AsyncValue<SearchState> results;
   final AppStrings strings;
   final List<SearchBrowseCategory> browseCategories;
@@ -566,11 +561,7 @@ class _SearchResultsSliver extends StatelessWidget {
     return results.when(
       data: (state) {
         if (!state.hasQuery) {
-          return _SearchBrowseCategoriesSliver(
-            categories: browseCategories,
-            loadArtwork: loadBrowseArtwork,
-            onSelected: onBrowseCategorySelected,
-          );
+          return _SearchRecentsSliver(onSelected: onRecentSelected);
         }
         return _SearchCategoryResultsSliver(
           state: state,
@@ -579,11 +570,7 @@ class _SearchResultsSliver extends StatelessWidget {
           onAddToPlaylist: onAddToPlaylist,
         );
       },
-      loading: () => _SearchBrowseCategoriesSliver(
-        categories: browseCategories,
-        loadArtwork: loadBrowseArtwork,
-        onSelected: onBrowseCategorySelected,
-      ),
+      loading: () => _SearchRecentsSliver(onSelected: onRecentSelected),
       error: (error, _) => SliverFillRemaining(
         hasScrollBody: false,
         child: _SearchEmptyState(
@@ -1164,21 +1151,19 @@ class _SearchBrowseCategoriesSliver extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final textScaler = MediaQuery.textScalerOf(context);
-    final cardExtent = (textScaler.scale(20) * 2 + 28)
-        .clamp(96.0, 220.0)
-        .toDouble();
     final visuals = _SearchBrowseVisual.forCategories(categories);
 
     return SliverPadding(
       padding: const EdgeInsets.fromLTRB(6, 0, 6, 18),
       sliver: SliverGrid(
         key: const ValueKey('search-browse-grid'),
-        gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 220,
-          mainAxisExtent: cardExtent,
-          crossAxisSpacing: 10,
-          mainAxisSpacing: 10,
+        // GhostMusic: tarjetas como en Apple Music, dos por fila en el
+        // teléfono y más anchas que altas.
+        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: 260,
+          childAspectRatio: 1.55,
+          crossAxisSpacing: 12,
+          mainAxisSpacing: 12,
         ),
         delegate: SliverChildBuilderDelegate((context, index) {
           final category = categories[index];
@@ -1306,7 +1291,7 @@ class _SearchBrowseCategoryCardState
     }
     final showPlaceholderIcon =
         _artwork == null && MediaQuery.textScalerOf(context).scale(20) <= 30;
-    const radius = BorderRadius.all(Radius.circular(20));
+    const radius = BorderRadius.all(Radius.circular(12));
     return Semantics(
       button: true,
       label: category.title,
@@ -1319,21 +1304,11 @@ class _SearchBrowseCategoryCardState
           key: ValueKey('search-browse-surface-${category.id}'),
           decoration: BoxDecoration(
             borderRadius: radius,
-            gradient: LinearGradient(
-              begin: AlignmentDirectional.topStart,
-              end: AlignmentDirectional.bottomEnd,
-              colors: [
-                Color.alphaBlend(
-                  Colors.black.withValues(alpha: .18),
-                  visual.startColor,
-                ),
-                Color.alphaBlend(
-                  Colors.black.withValues(alpha: .45),
-                  visual.endColor,
-                ),
-              ],
+            // Color liso, como Apple Music.
+            color: Color.alphaBlend(
+              Colors.black.withValues(alpha: .22),
+              visual.startColor,
             ),
-            border: Border.all(color: Colors.white.withValues(alpha: .10)),
           ),
           child: InkWell(
             key: ValueKey('search-browse-action-${category.id}'),
@@ -1342,30 +1317,16 @@ class _SearchBrowseCategoryCardState
             child: Stack(
               clipBehavior: Clip.hardEdge,
               children: [
-                Positioned.fill(
-                  child: IgnorePointer(
-                    // SliverGrid already isolates the complete card. The
-                    // pattern is static, so a second nested retained layer
-                    // would not avoid any animation or scroll repaint work.
-                    child: CustomPaint(
-                      key: ValueKey('search-browse-pattern-${category.id}'),
-                      painter: _SearchBrowsePatternPainter(
-                        pattern: visual.pattern,
-                        color: visual.highlightColor,
-                      ),
-                    ),
-                  ),
-                ),
                 if (_artwork != null)
                   PositionedDirectional(
-                    end: -12,
-                    bottom: -14,
+                    end: -10,
+                    bottom: -6,
                     child: IgnorePointer(
                       child: Transform.rotate(
-                        angle: 0.24,
+                        angle: 0.42,
                         child: Container(
-                          width: 78,
-                          height: 78,
+                          width: 84,
+                          height: 84,
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(14),
                             boxShadow: const [
@@ -1444,13 +1405,13 @@ class _SearchBrowseCategoryCardState
                   child: Padding(
                     key: ValueKey('search-browse-title-padding-${category.id}'),
                     padding: const EdgeInsetsDirectional.fromSTEB(
-                      14,
-                      13,
-                      62,
-                      13,
+                      12,
+                      10,
+                      58,
+                      12,
                     ),
                     child: Align(
-                      alignment: AlignmentDirectional.topStart,
+                      alignment: AlignmentDirectional.bottomStart,
                       child: Text(
                         key: ValueKey('search-browse-title-${category.id}'),
                         category.title,
@@ -1459,8 +1420,9 @@ class _SearchBrowseCategoryCardState
                         style: Theme.of(context).textTheme.titleMedium
                             ?.copyWith(
                               color: Colors.white,
-                              fontWeight: FontWeight.w900,
-                              height: 1.08,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800,
+                              height: 1.1,
                               shadows: const [
                                 Shadow(color: Color(0x52000000), blurRadius: 3),
                               ],
@@ -1855,53 +1817,28 @@ class _SearchCategoryTabs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final textScaler = MediaQuery.textScalerOf(context);
-    final scaledLabelHeight = textScaler.scale(13);
-    final cardHeight = (scaledLabelHeight + 46).clamp(60.0, 84.0).toDouble();
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        const spacing = 7.0;
-        // The horizontal rail keeps every label readable at phone widths;
-        // extra-long text scales can still scroll without squeezing the cards.
-        const minimumCardWidth = 126.0;
-        const maximumCardWidth = 168.0;
-        final availableCardWidth = categories.isEmpty
-            ? maximumCardWidth
-            : (constraints.maxWidth - spacing * (categories.length - 1)) /
-                  categories.length;
-        final cardWidth = availableCardWidth
-            .clamp(minimumCardWidth, maximumCardWidth)
-            .toDouble();
-
-        return HorizontalShelfScroll(
-          child: SingleChildScrollView(
-            key: const ValueKey('search-category-horizontal-scroll'),
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (var index = 0; index < categories.length; index++) ...[
-                  if (index > 0) const SizedBox(width: spacing),
-                  SizedBox(
-                    width: cardWidth,
-                    height: cardHeight,
-                    child: _SearchCategoryTab(
-                      category: categories[index],
-                      icon: _categoryIcon(categories[index]),
-                      label: _categoryLabel(strings, categories[index]),
-                      selected: categories[index] == selectedCategory,
-                      selectedColor: colors.primaryContainer,
-                      onSelected: onSelected,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        );
-      },
+    // GhostMusic: filtros como en Apple Music, unas pastillitas delgadas.
+    return HorizontalShelfScroll(
+      child: SingleChildScrollView(
+        key: const ValueKey('search-category-horizontal-scroll'),
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var index = 0; index < categories.length; index++) ...[
+              if (index > 0) const SizedBox(width: 8),
+              _SearchCategoryTab(
+                category: categories[index],
+                icon: _categoryIcon(categories[index]),
+                label: _categoryLabel(strings, categories[index]),
+                selected: categories[index] == selectedCategory,
+                selectedColor: Theme.of(context).colorScheme.primary,
+                onSelected: onSelected,
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }
@@ -1925,108 +1862,54 @@ class _SearchCategoryTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(15);
-    final disableAnimations = MediaQuery.disableAnimationsOf(context);
-    final motionDuration = disableAnimations
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final motionDuration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
-        : const Duration(milliseconds: 200);
-    final contentColor = selected
-        ? colors.onPrimaryContainer
-        : AppColors.contentTitleFor(context);
-    final surfaceColor = AppColors.cardSurfaceFor(context);
-    final borderColor = AppColors.cardBorderFor(context);
-    final selectedGradient = LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [
-        Color.lerp(surfaceColor, selectedColor, 0.40)!,
-        Color.lerp(surfaceColor, selectedColor, 0.58)!,
-      ],
-    );
-    final selectedBorderColor = Color.lerp(borderColor, colors.primary, 0.52)!;
+        : const Duration(milliseconds: 180);
+    final idleFill = dark ? const Color(0x24FFFFFF) : const Color(0xFFE9E9EE);
+    final idleText = AppColors.contentTitleFor(context);
+    final selectedText =
+        ThemeData.estimateBrightnessForColor(selectedColor) == Brightness.dark
+        ? Colors.white
+        : Colors.black;
+    final radius = BorderRadius.circular(18);
 
     return Semantics(
       selected: selected,
       button: true,
-      child: SizedBox(
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            Center(
-              child: AnimatedContainer(
-                key: ValueKey('search-category-surface-${category.name}'),
-                width: double.infinity,
-                height: double.infinity,
-                duration: motionDuration,
-                curve: Curves.easeOutCubic,
-                decoration: BoxDecoration(
-                  color: selected ? null : surfaceColor,
-                  gradient: selected ? selectedGradient : null,
-                  borderRadius: radius,
-                  border: Border.all(
-                    color: selected ? selectedBorderColor : borderColor,
-                  ),
-                ),
+      child: AnimatedContainer(
+        key: ValueKey('search-category-surface-${category.name}'),
+        duration: motionDuration,
+        curve: Curves.easeOutCubic,
+        constraints: const BoxConstraints(minHeight: 36),
+        decoration: BoxDecoration(
+          color: selected ? selectedColor : idleFill,
+          borderRadius: radius,
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            key: ValueKey('search-category-${category.name}'),
+            borderRadius: radius,
+            onTap: selected ? null : () => onSelected(category),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Text(
+                label,
+                maxLines: 1,
+                style:
+                    (Theme.of(context).textTheme.labelLarge ??
+                            const TextStyle())
+                        .copyWith(
+                          color: selected ? selectedText : idleText,
+                          fontSize: 14,
+                          fontWeight: selected
+                              ? FontWeight.w700
+                              : FontWeight.w600,
+                        ),
               ),
             ),
-            Material(
-              color: Colors.transparent,
-              child: InkWell(
-                key: ValueKey('search-category-${category.name}'),
-                borderRadius: radius,
-                onTap: selected ? null : () => onSelected(category),
-                child: Center(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 1,
-                      vertical: 3,
-                    ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        TweenAnimationBuilder<Color?>(
-                          duration: motionDuration,
-                          curve: Curves.easeOutCubic,
-                          tween: ColorTween(end: contentColor),
-                          builder: (context, color, _) => Icon(
-                            icon,
-                            key: ValueKey(
-                              'search-category-icon-${category.name}',
-                            ),
-                            size: 20,
-                            color: color ?? contentColor,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        AnimatedDefaultTextStyle(
-                          duration: motionDuration,
-                          curve: Curves.easeOutCubic,
-                          style:
-                              (Theme.of(context).textTheme.labelMedium ??
-                                      const TextStyle())
-                                  .copyWith(
-                                    color: contentColor,
-                                    fontSize: 13,
-                                    fontWeight: selected
-                                        ? FontWeight.w800
-                                        : FontWeight.w600,
-                                  ),
-                          child: Text(
-                            label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -2473,6 +2356,129 @@ class _SearchEmptyState extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+
+// ------------------------------------------------- búsquedas recientes ----
+
+/// GhostMusic: tus últimas búsquedas (se guardan en el teléfono / PC).
+class _GhostRecentSearches {
+  static const _key = 'ghost_recent_searches_v1';
+  static const _max = 12;
+  static final ValueNotifier<List<String>> items = ValueNotifier<List<String>>(
+    const <String>[],
+  );
+  static bool _loaded = false;
+
+  static Future<void> load() async {
+    if (_loaded) return;
+    _loaded = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      items.value = prefs.getStringList(_key) ?? const <String>[];
+    } catch (_) {}
+  }
+
+  static Future<void> _save() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_key, items.value);
+    } catch (_) {}
+  }
+
+  static Future<void> add(String query) async {
+    final clean = query.trim();
+    if (clean.isEmpty) return;
+    await load();
+    final lower = clean.toLowerCase();
+    items.value = <String>[
+      clean,
+      ...items.value.where((q) => q.toLowerCase() != lower),
+    ].take(_max).toList(growable: false);
+    await _save();
+  }
+
+  static Future<void> remove(String query) async {
+    items.value = items.value.where((q) => q != query).toList(growable: false);
+    await _save();
+  }
+
+  static Future<void> clear() async {
+    items.value = const <String>[];
+    await _save();
+  }
+}
+
+class _SearchRecentsSliver extends StatelessWidget {
+  const _SearchRecentsSliver({required this.onSelected});
+
+  final ValueChanged<String> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<List<String>>(
+      valueListenable: _GhostRecentSearches.items,
+      builder: (context, recents, _) {
+        if (recents.isEmpty) {
+          return const SliverToBoxAdapter(child: SizedBox.shrink());
+        }
+        final muted = Theme.of(context).brightness == Brightness.dark
+            ? const Color(0xB3FFFFFF)
+            : const Color(0xFF6E6E73);
+        return SliverList.list(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(6, 8, 0, 2),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Recientes',
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        color: AppColors.contentTitleFor(context),
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => unawaited(_GhostRecentSearches.clear()),
+                    child: const Text('Borrar'),
+                  ),
+                ],
+              ),
+            ),
+            for (final query in recents)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                    leading: Icon(Icons.history_rounded, color: muted),
+                    title: Text(
+                      query,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                        color: AppColors.contentTitleFor(context),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    trailing: IconButton(
+                      tooltip: 'Quitar',
+                      icon: Icon(Icons.close_rounded, size: 18, color: muted),
+                      onPressed: () =>
+                          unawaited(_GhostRecentSearches.remove(query)),
+                    ),
+                    onTap: () => onSelected(query),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }

@@ -14,6 +14,7 @@ import '../../../../core/constants/app_constants.dart';
 import '../../../ai/ghost_ai_config.dart';
 import '../../../ai/ghost_ai_page.dart';
 import '../../../personalize/ghost_home_hero.dart';
+import '../../../personalize/ghost_my_theme.dart';
 import '../../../personalize/ghost_profile.dart';
 import '../../../personalize/ghost_recap.dart';
 import '../../../personalize/ghost_personalize_page.dart';
@@ -1287,6 +1288,7 @@ class _HomePageState extends ConsumerState<HomePage>
   @override
   Widget build(BuildContext context) {
     final ghostTheme = ref.watch(ghostVisualThemeProvider);
+    final myTheme = ref.watch(ghostMyThemeProvider);
     _scheduleHomeFeedActivityUpdate();
     final width = MediaQuery.sizeOf(context).width;
     final useSideNavigation =
@@ -1527,6 +1529,8 @@ class _HomePageState extends ConsumerState<HomePage>
                             playerVisible: _isPlayerSelected,
                             homeTabVisible: _selectedIndex == _homeIndex,
                           )
+                        : myTheme.colorsOn
+                        ? GhostMyThemeBackdrop(theme: myTheme)
                         : BrowsingTabBackground(
                       showCustomPhoto:
                           _selectedIndex == _homeIndex ||
@@ -4441,32 +4445,34 @@ class _HomeView extends ConsumerWidget {
       }),
     );
 
-    final frame = ScrolledUnderTabFrame(
-      surfaceKey: const ValueKey('home-tab-header-surface'),
-      // Sin barra fija arriba: el fantasmita y el Recap van encima de la
-      // portada grande y se van con el scroll (solo el look Spotify la usa).
-      header: spotifyLook
-          ? _SpotifyHomeHeader(
-              refreshing: recommendationsState.isLoading,
-              onRefresh: () => unawaited(
-                ref.read(homeRecommendationsProvider.notifier).refresh(),
-              ),
-            )
-          : null,
-      // A compact viewport only needs a few shelves ahead. Retaining almost
-      // another full screen of offstage artwork multiplies image/row work
-      // while music is playing and the user scrolls through recommendations.
-      scrollCacheExtent: compactViewport
-          ? const ScrollCacheExtent.pixels(600)
-          : const ScrollCacheExtent.pixels(900),
-      slivers: [
-        // El fantasmita y el Recap ahora van encima de la portada grande,
-        // que ocupa todo el ancho y sube hasta la hora.
-        // "Tu Resumen" en grande se quitó: ya está el botón Recap arriba.
-        // (La barra HiFi / Opus ahora vive en Ajustes; Inicio queda limpio.)
-        // Arriba: carátulas grandes de lo escuchado recientemente, con la
-        // calidad de audio de cada una.
-        // Inicio estilo BitChord.
+    // GhostMusic: "Mi tema" decide qué partes del Inicio salen y en qué
+    // orden. Sin cambios, queda igual que siempre.
+    final myTheme = ref.watch(ghostMyThemeProvider);
+    void playHistory(LocalTrack track, List<LocalTrack> queue) {
+      final playFuture = ref
+          .read(playerControllerProvider.notifier)
+          .playFromHistory(track, fallbackQueue: queue);
+      onOpenPlayer();
+      unawaited(playFuture);
+    }
+
+    Widget recommendationSliver(int index, HomeRecommendationSection section) {
+      return SliverToBoxAdapter(
+        child: GhostRise(
+          id: 'home-section-${section.title}',
+          order: 2 + math.min(index, 3),
+          child: _HomeRemoteRecommendationSection(
+            section: section,
+            libraryTracks: libraryTracks,
+            onOpenPlayer: onOpenPlayer,
+            onAddRemoteTracksToPlaylist: onAddRemoteTracksToPlaylist,
+          ),
+        ),
+      );
+    }
+
+    List<Widget> blockSlivers(GhostHomeBlock block) => switch (block) {
+      GhostHomeBlock.hero => <Widget>[
         // Portada grande que va pasando sola + tarjeta "Al azar".
         if (!spotifyLook)
           SliverToBoxAdapter(
@@ -4488,8 +4494,8 @@ class _HomeView extends ConsumerWidget {
               ),
             ),
           ),
-        if (showSignInHint)
-          const SliverToBoxAdapter(child: GhostSignInHint()),
+      ],
+      GhostHomeBlock.chips => <Widget>[
         // Chips de categorías (como YouTube Music / BitChord).
         if (!spotifyLook)
           SliverToBoxAdapter(
@@ -4498,7 +4504,9 @@ class _HomeView extends ConsumerWidget {
               onAddRemoteTracksToPlaylist: onAddRemoteTracksToPlaylist,
             ),
           ),
-        // "Volver a escuchar" en cuadrícula hasta arriba (como BitChord).
+      ],
+      GhostHomeBlock.speedDial => <Widget>[
+        // "Volver a escuchar" en cuadrícula (como BitChord).
         if (!spotifyLook && hasHistory)
           SliverToBoxAdapter(
             child: GhostRise(
@@ -4506,121 +4514,115 @@ class _HomeView extends ConsumerWidget {
               order: 1,
               child: _BitSpeedDial(
                 tracks: _bitUniqueTracks(history.value!, 9),
-                onTrackSelected: (track, queue) {
-                  final playFuture = ref
-                      .read(playerControllerProvider.notifier)
-                      .playFromHistory(track, fallbackQueue: queue);
-                  onOpenPlayer();
-                  unawaited(playFuture);
-                },
+                onTrackSelected: playHistory,
               ),
-            ),
-          ),
-        if (!spotifyLook && hasHistory && history.value!.length > 9)
-          SliverToBoxAdapter(
-            child: GhostRise(
-              id: 'home-recents',
-              order: 1,
-              child: _BitRecentsPager(
-              tracks: _bitUniqueTracks(history.value!, 25)
-                  .skip(9)
-                  .toList(growable: false),
-              onTrackSelected: (track, queue) {
-                final playFuture = ref
-                    .read(playerControllerProvider.notifier)
-                    .playFromHistory(track, fallbackQueue: queue);
-                onOpenPlayer();
-                unawaited(playFuture);
-              },
-            ),
             ),
           ),
         if (spotifyLook && hasHistory)
           SliverToBoxAdapter(
             child: _SpotifyQuickGrid(
               tracks: history.value!.take(12).toList(growable: false),
-              onTrackSelected: (track, queue) {
-                final playFuture = ref
-                    .read(playerControllerProvider.notifier)
-                    .playFromHistory(track, fallbackQueue: queue);
-                onOpenPlayer();
-                unawaited(playFuture);
-              },
+              onTrackSelected: playHistory,
             ),
           ),
         if (spotifyLook)
           if (ghostAiEnabled)
             const SliverToBoxAdapter(child: _GhostAskBar()),
-        // El estante viejo de "Recientes" ya va arriba en grande.
+      ],
+      GhostHomeBlock.recents => <Widget>[
+        if (!spotifyLook && hasHistory && history.value!.length > 9)
+          SliverToBoxAdapter(
+            child: GhostRise(
+              id: 'home-recents',
+              order: 1,
+              child: _BitRecentsPager(
+                tracks: _bitUniqueTracks(history.value!, 25)
+                    .skip(9)
+                    .toList(growable: false),
+                onTrackSelected: playHistory,
+              ),
+            ),
+          ),
         if (showLegacyHistory && !spotifyLook && !hasHistory)
           SliverToBoxAdapter(
             child: _HomeRecentSection(
               history: history,
               strings: strings,
-              onTrackSelected: (track, queue) {
-                final playFuture = ref
-                    .read(playerControllerProvider.notifier)
-                    .playFromHistory(track, fallbackQueue: queue);
-                onOpenPlayer();
-                unawaited(playFuture);
-              },
+              onTrackSelected: playHistory,
             ),
           ),
+      ],
+      GhostHomeBlock.recommendations => <Widget>[
+        if (recommendations.isNotEmpty)
+          recommendationSliver(0, recommendations.first),
+      ],
+      GhostHomeBlock.mood => <Widget>[
+        // "Encuentra tu mood".
+        if (recommendations.isNotEmpty && !spotifyLook)
+          SliverToBoxAdapter(
+            child: _BitMoodShelf(
+              onOpenPlayer: onOpenPlayer,
+              onAddRemoteTracksToPlaylist: onAddRemoteTracksToPlaylist,
+            ),
+          ),
+      ],
+      GhostHomeBlock.explore => <Widget>[
+        // Explorar: lo nuevo, lo que pega y los géneros.
+        SliverToBoxAdapter(
+          child: _GhostExploreEntry(
+            onOpenPlayer: onOpenPlayer,
+            onAddRemoteTracksToPlaylist: onAddRemoteTracksToPlaylist,
+          ),
+        ),
+      ],
+      GhostHomeBlock.newReleases => <Widget>[
+        // Lanzamientos nuevos de los artistas que más escuchas.
+        SliverToBoxAdapter(
+          child: _GhostNewReleasesShelf(
+            onOpenPlayer: onOpenPlayer,
+            onAddRemoteTracksToPlaylist: onAddRemoteTracksToPlaylist,
+          ),
+        ),
+      ],
+      GhostHomeBlock.moreRecommendations => <Widget>[
+        for (final (index, section) in recommendations.indexed.skip(1))
+          recommendationSliver(index, section),
+      ],
+      GhostHomeBlock.radio => const <Widget>[
+        // Radio y Podcasts.
+        SliverToBoxAdapter(child: GhostRadioHomeShelf()),
+      ],
+    };
 
-        for (final (index, section) in recommendations.indexed) ...[
-          SliverToBoxAdapter(
-            child: GhostRise(
-              id: 'home-section-${section.title}',
-              order: 2 + math.min(index, 3),
-              child: _HomeRemoteRecommendationSection(
-                section: section,
-                libraryTracks: libraryTracks,
-                onOpenPlayer: onOpenPlayer,
-                onAddRemoteTracksToPlaylist: onAddRemoteTracksToPlaylist,
+    final homeSlivers = <Widget>[];
+    for (final block in myTheme.orderedBlocks) {
+      if (myTheme.shows(block)) homeSlivers.addAll(blockSlivers(block));
+      // El aviso de iniciar sesión va donde está la portada grande.
+      if (block == GhostHomeBlock.hero && showSignInHint) {
+        homeSlivers.add(const SliverToBoxAdapter(child: GhostSignInHint()));
+      }
+    }
+
+    final frame = ScrolledUnderTabFrame(
+      surfaceKey: const ValueKey('home-tab-header-surface'),
+      // Sin barra fija arriba: el fantasmita y el Recap van encima de la
+      // portada grande y se van con el scroll (solo el look Spotify la usa).
+      header: spotifyLook
+          ? _SpotifyHomeHeader(
+              refreshing: recommendationsState.isLoading,
+              onRefresh: () => unawaited(
+                ref.read(homeRecommendationsProvider.notifier).refresh(),
               ),
-            ),
-          ),
-          // "Encuentra tu mood" va después del primer estante.
-          if (index == 0 && !spotifyLook)
-            SliverToBoxAdapter(
-              child: _BitMoodShelf(
-                onOpenPlayer: onOpenPlayer,
-                onAddRemoteTracksToPlaylist: onAddRemoteTracksToPlaylist,
-              ),
-            ),
-          // Explorar: lo nuevo, lo que pega y los géneros.
-          if (index == 0)
-            SliverToBoxAdapter(
-              child: _GhostExploreEntry(
-                onOpenPlayer: onOpenPlayer,
-                onAddRemoteTracksToPlaylist: onAddRemoteTracksToPlaylist,
-              ),
-            ),
-          // Lanzamientos nuevos de los artistas que más escuchas.
-          if (index == 0)
-            SliverToBoxAdapter(
-              child: _GhostNewReleasesShelf(
-                onOpenPlayer: onOpenPlayer,
-                onAddRemoteTracksToPlaylist: onAddRemoteTracksToPlaylist,
-              ),
-            ),
-        ],
-        if (recommendations.isEmpty)
-          SliverToBoxAdapter(
-            child: _GhostExploreEntry(
-              onOpenPlayer: onOpenPlayer,
-              onAddRemoteTracksToPlaylist: onAddRemoteTracksToPlaylist,
-            ),
-          ),
-        if (recommendations.isEmpty)
-          SliverToBoxAdapter(
-            child: _GhostNewReleasesShelf(
-              onOpenPlayer: onOpenPlayer,
-              onAddRemoteTracksToPlaylist: onAddRemoteTracksToPlaylist,
-            ),
-          ),
-        // Radio y Podcasts, abajo de todo.
-        const SliverToBoxAdapter(child: GhostRadioHomeShelf()),
+            )
+          : null,
+      // A compact viewport only needs a few shelves ahead. Retaining almost
+      // another full screen of offstage artwork multiplies image/row work
+      // while music is playing and the user scrolls through recommendations.
+      scrollCacheExtent: compactViewport
+          ? const ScrollCacheExtent.pixels(600)
+          : const ScrollCacheExtent.pixels(900),
+      slivers: [
+        ...homeSlivers,
         SliverToBoxAdapter(
           child: SizedBox(
             key: const ValueKey('home-scroll-bottom-reserve'),

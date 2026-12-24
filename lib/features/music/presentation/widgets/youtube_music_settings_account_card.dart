@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_dialog.dart';
+import '../../../../services/youtube_music/auth/youtube_music_auth_models.dart';
 import '../providers/app_strings.dart';
 import '../providers/youtube_music_auth_controller.dart';
 import 'youtube_music_account_avatar.dart';
@@ -86,6 +87,15 @@ class _YouTubeMusicSettingsAccountCardState
                 ),
               ),
             ],
+            if (isSignedIn) ...<Widget>[
+              const SizedBox(height: 14),
+              _GhostOtherAccounts(
+                currentChannelId: profile?.channelId,
+                busy: _actionBusy,
+                onSwitch: _switchAccount,
+                onAdd: _addAccount,
+              ),
+            ],
             const SizedBox(height: 18),
             SizedBox(
               width: double.infinity,
@@ -149,6 +159,39 @@ class _YouTubeMusicSettingsAccountCardState
     }
   }
 
+  Future<void> _switchAccount(YouTubeMusicAccountProfile target) async {
+    setState(() => _actionBusy = true);
+    try {
+      final ok = await ref
+          .read(youtubeMusicAuthControllerProvider.notifier)
+          .switchToSavedAccount(target.channelId);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            ok
+                ? 'Listo, ahora estás con ${target.displayName}.'
+                : 'La sesión de ${target.displayName} venció. Entrá de nuevo con esa cuenta.',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _actionBusy = false);
+    }
+  }
+
+  Future<void> _addAccount() async {
+    setState(() => _actionBusy = true);
+    try {
+      await ref
+          .read(youtubeMusicAuthControllerProvider.notifier)
+          .signOutToAddAccount();
+    } finally {
+      if (mounted) setState(() => _actionBusy = false);
+    }
+    if (mounted) await _openSignIn();
+  }
+
   Future<void> _confirmSignOut() async {
     final confirmed = await showAppDialog<bool>(
       context: context,
@@ -181,5 +224,71 @@ class _YouTubeMusicSettingsAccountCardState
     } finally {
       if (mounted) setState(() => _actionBusy = false);
     }
+  }
+}
+
+
+/// GhostMusic: tus otras cuentas guardadas y el botón para agregar una.
+class _GhostOtherAccounts extends ConsumerWidget {
+  const _GhostOtherAccounts({
+    required this.currentChannelId,
+    required this.busy,
+    required this.onSwitch,
+    required this.onAdd,
+  });
+
+  final String? currentChannelId;
+  final bool busy;
+  final ValueChanged<YouTubeMusicAccountProfile> onSwitch;
+  final VoidCallback onAdd;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final saved =
+        ref.watch(ghostSavedYouTubeAccountListProvider).value ??
+        const <YouTubeMusicAccountProfile>[];
+    final others = saved
+        .where((p) => p.channelId != currentChannelId)
+        .toList(growable: false);
+    final colors = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        if (others.isNotEmpty) ...<Widget>[
+          Text(
+            'Tus otras cuentas',
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+              color: colors.onSurfaceVariant,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 4),
+          for (final account in others)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: YouTubeMusicAccountAvatar(profile: account, size: 36),
+              title: Text(
+                account.displayName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: (account.handle ?? account.email) == null
+                  ? null
+                  : Text(
+                      (account.handle ?? account.email)!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+              trailing: const Icon(Icons.swap_horiz_rounded),
+              onTap: busy ? null : () => onSwitch(account),
+            ),
+        ],
+        OutlinedButton.icon(
+          onPressed: busy ? null : onAdd,
+          icon: const Icon(Icons.person_add_alt_1_rounded),
+          label: const Text('Agregar otra cuenta'),
+        ),
+      ],
+    );
   }
 }

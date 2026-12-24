@@ -90,7 +90,13 @@ class GhostLibrary {
         d.toTransientLocalTrack(unknownArtist: unknownArtist, addedAt: now),
     ];
     final seen = <String>{};
-    final songs = all.where((t) => seen.add(t.id)).toList()
+    // GhostMusic: tampoco se repite la misma canción que está en tus
+    // descargas y en tu carpeta de música (se queda la primera: la descarga).
+    final seenSongs = <String>{};
+    final songs = all
+        .where((t) => seen.add(t.id))
+        .where((t) => seenSongs.add(ghostSongKey(t.title, t.artist, t.duration)))
+        .toList()
       ..sort((a, b) => _sortKey(a.title).compareTo(_sortKey(b.title)));
 
     final recent = downloads.where((t) => !t.isExternal).toList()
@@ -396,6 +402,12 @@ class GhostLibraryHub extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // GhostMusic: buscar en toda tu biblioteca (canciones, álbumes y
+          // artistas), con los resultados en lista.
+          if (lib.songs.isNotEmpty) ...[
+            _LibSearchButton(onTap: () => open(GhostLibSearchPage(library: lib))),
+            const SizedBox(height: 12),
+          ],
           Row(
             children: [
               Expanded(child: cards[0]),
@@ -1954,6 +1966,247 @@ class GhostLibTrackListPage extends StatelessWidget {
             sourceId: sourceId,
           );
         },
+      ),
+    );
+  }
+}
+
+
+// ------------------------------------------------------ buscar en biblioteca
+
+class _LibSearchButton extends StatelessWidget {
+  const _LibSearchButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final fill = dark ? const Color(0x24FFFFFF) : const Color(0xFFE9E9EE);
+    final muted = dark ? const Color(0xB3FFFFFF) : const Color(0xFF6E6E73);
+    return Material(
+      color: fill,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: SizedBox(
+          height: 44,
+          child: Row(
+            children: [
+              const SizedBox(width: 10),
+              Icon(Icons.search_rounded, size: 21, color: muted),
+              const SizedBox(width: 6),
+              Text(
+                'Buscar en tu biblioteca',
+                style: TextStyle(color: muted, fontSize: 17),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Busca en tus canciones, álbumes y artistas a la vez y lo muestra en lista.
+class GhostLibSearchPage extends StatefulWidget {
+  const GhostLibSearchPage({required this.library, super.key});
+
+  final GhostLibrary library;
+
+  @override
+  State<GhostLibSearchPage> createState() => _GhostLibSearchPageState();
+}
+
+class _GhostLibSearchPageState extends State<GhostLibSearchPage> {
+  final _search = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  bool _matches(String value, String q) => _sortKey(value).contains(q);
+
+  @override
+  Widget build(BuildContext context) {
+    final lib = widget.library;
+    final q = _sortKey(_query);
+    final songs = q.isEmpty
+        ? const <LocalTrack>[]
+        : lib.songs
+              .where(
+                (t) =>
+                    _matches(t.title, q) ||
+                    _matches(t.artist, q) ||
+                    _matches(t.album ?? '', q),
+              )
+              .take(200)
+              .toList(growable: false);
+    final albums = q.isEmpty
+        ? const <GhostLibAlbum>[]
+        : lib.albums
+              .where((a) => _matches(a.title, q) || _matches(a.artist, q))
+              .take(30)
+              .toList(growable: false);
+    final artists = q.isEmpty
+        ? const <GhostLibArtist>[]
+        : lib.artists
+              .where((a) => _matches(a.name, q))
+              .take(30)
+              .toList(growable: false);
+    final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final fill = dark ? const Color(0x24FFFFFF) : const Color(0xFFE9E9EE);
+    final muted = dark ? const Color(0xB3FFFFFF) : const Color(0xFF6E6E73);
+
+    void open(Widget page) => Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(builder: (_) => page),
+    );
+
+    Widget header(String text) => Padding(
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 6),
+      child: Text(
+        text,
+        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+    );
+
+    Widget thumb(String? art, {bool round = false}) => ClipRRect(
+      borderRadius: BorderRadius.circular(round ? 23 : 10),
+      child: SizedBox.square(
+        dimension: 46,
+        child: SourceImage(
+          source: art,
+          cacheWidth: 140,
+          fallback: ColoredBox(
+            color: scheme.primary.withValues(alpha: 0.14),
+            child: Icon(
+              round ? Icons.person_rounded : Icons.album_rounded,
+              color: scheme.primary,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final nothing =
+        q.isNotEmpty && songs.isEmpty && albums.isEmpty && artists.isEmpty;
+
+    return _LibScaffold(
+      title: 'Buscar',
+      body: CustomScrollView(
+        slivers: [
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 6, 14, 4),
+              child: Container(
+                height: 44,
+                decoration: BoxDecoration(
+                  color: fill,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    const SizedBox(width: 10),
+                    Icon(Icons.search_rounded, size: 21, color: muted),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: TextField(
+                        controller: _search,
+                        autofocus: true,
+                        textInputAction: TextInputAction.search,
+                        onChanged: (v) => setState(() => _query = v),
+                        style: const TextStyle(fontSize: 17),
+                        decoration: InputDecoration(
+                          hintText: 'Canciones, álbumes y artistas',
+                          hintStyle: TextStyle(color: muted, fontSize: 17),
+                          isDense: true,
+                          filled: false,
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                        ),
+                      ),
+                    ),
+                    if (_query.isNotEmpty)
+                      IconButton(
+                        tooltip: 'Borrar',
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(Icons.cancel_rounded, size: 19, color: muted),
+                        onPressed: () {
+                          _search.clear();
+                          setState(() => _query = '');
+                        },
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (nothing)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.all(32),
+                child: Text(
+                  'No encontré nada con "${_query.trim()}" en tu biblioteca.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: muted),
+                ),
+              ),
+            ),
+          if (artists.isNotEmpty) ...[
+            SliverToBoxAdapter(child: header('Artistas')),
+            SliverList.builder(
+              itemCount: artists.length,
+              itemBuilder: (context, i) {
+                final a = artists[i];
+                return ListTile(
+                  leading: thumb(a.art, round: true),
+                  title: Text(a.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: Text(_countText(a.tracks.length)),
+                  onTap: () => open(GhostLibArtistPage(artist: a)),
+                );
+              },
+            ),
+          ],
+          if (albums.isNotEmpty) ...[
+            SliverToBoxAdapter(child: header('Álbumes')),
+            SliverList.builder(
+              itemCount: albums.length,
+              itemBuilder: (context, i) {
+                final a = albums[i];
+                return ListTile(
+                  leading: thumb(a.art),
+                  title: Text(a.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: Text(
+                    'Álbum · ${a.artist}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  onTap: () => open(GhostLibAlbumPage(album: a)),
+                );
+              },
+            ),
+          ],
+          if (songs.isNotEmpty) ...[
+            SliverToBoxAdapter(child: header('Canciones')),
+            SliverList.builder(
+              itemCount: songs.length,
+              itemBuilder: (context, i) => _SongRow(
+                track: songs[i],
+                queue: songs,
+                sourceId: 'ghost-lib:search',
+              ),
+            ),
+          ],
+          const SliverToBoxAdapter(child: SizedBox(height: 24)),
+        ],
       ),
     );
   }

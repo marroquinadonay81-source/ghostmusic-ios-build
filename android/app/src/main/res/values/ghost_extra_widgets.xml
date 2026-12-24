@@ -3,4 +3,6 @@
     <string name="ghost_widget_card_description">GhostMusic Tarjeta: portada grande con controles</string>
     <string name="ghost_widget_vinyl_description">GhostMusic Vinilo: disco con la portada y controles</string>
     <string name="ghost_widget_pill_description">GhostMusic Píldora: barra delgada con controles</string>
+    <string name="ghost_widget_mini_description">GhostMusic Mini: la portada con play, cuadradito</string>
+    <string name="ghost_widget_wide_description">GhostMusic Ancho: portada grande, nombre y controles</string>
 </resources>

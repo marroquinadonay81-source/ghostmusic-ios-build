@@ -29,9 +29,9 @@ class PhoneMusicExporter {
 
   bool _loaded = false;
 
-  // GhostMusic 1.6.94: en iPhone todo queda en una sola carpeta
-  // (GhostMusic-Music), así que ya no se hace la copia aparte en Música.
-  bool get supported => !kIsWeb && Platform.isAndroid;
+  // GhostMusic 1.6.95: vuelve en iPhone la opción de guardar también una
+  // copia en Música (la elige el usuario). La lista local ya no la repite.
+  bool get supported => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
   /// iPhone: carpeta "Música › Guardadas de GhostMusic" de GhostMusic en
   /// la app Archivos (En mi iPhone → GhostMusic).

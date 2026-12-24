@@ -11,6 +11,7 @@ import '../../core/stability/crash_guard.dart';
 import '../../services/phone_export/phone_music_exporter.dart';
 import '../music/presentation/providers/music_providers.dart';
 import 'ghost_launcher_icon.dart';
+import 'ghost_my_theme.dart';
 import 'ghost_profile.dart';
 import '../sound/ghost_license.dart';
 import '../themes/ghost_themes.dart';
@@ -187,6 +188,21 @@ class _GhostPersonalizePageState extends ConsumerState<GhostPersonalizePage> {
           // ---------------- Tema visual ----------------
           _SectionTitle('Tema'),
           const SizedBox(height: 10),
+          // GhostMusic: tu propio tema (colores e Inicio) para compartir.
+          _GhostCard(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.brush_rounded),
+                title: const Text('Mi tema'),
+                subtitle: const Text(
+                  'Creá tus colores, armá tu Inicio y compartilo con un código o QR',
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => unawaited(openGhostMyThemePage(context)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
           const _ThemePicker(),
           const SizedBox(height: 8),
           ValueListenableBuilder<bool>(

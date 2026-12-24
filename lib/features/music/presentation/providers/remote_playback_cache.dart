@@ -37,9 +37,10 @@ class RemotePlaybackCachePolicy {
     useApplicationCacheDirectory: false,
     useHashedKeys: false,
     maximumAge: Duration(minutes: 30),
-    maximumFiles: 5,
-    maximumBytes: 64 * 1024 * 1024,
-    maximumEntryBytes: 64 * 1024 * 1024,
+    // GhostMusic: cabe la canción completa aunque sea FLAC Hi-Res.
+    maximumFiles: 6,
+    maximumBytes: 320 * 1024 * 1024,
+    maximumEntryBytes: 160 * 1024 * 1024,
     partialMaximumAge: Duration.zero,
   );
 

@@ -14,7 +14,16 @@ class CastAwarePlayerService
         PlayerService,
         NativeRemoteQueuePlayer,
         CrossfadeCapablePlayer,
-        SkipSilenceCapablePlayer {
+        SkipSilenceCapablePlayer,
+        StartPositionCapablePlayer {
+  @override
+  void setNextLoadStartPosition(Duration? position) {
+    final local = _local;
+    if (local is StartPositionCapablePlayer) {
+      (local as StartPositionCapablePlayer).setNextLoadStartPosition(position);
+    }
+  }
+
   CastAwarePlayerService({required PlayerService local, required this.cast})
     // Preserve a named injection point for the local backend.
     // ignore: prefer_initializing_formals

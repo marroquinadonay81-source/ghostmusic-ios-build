@@ -34,6 +34,47 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.95',
+    date: '24 dic 2026',
+    intro: 'Seguís justo donde te quedaste 🎶',
+    improvements: <String>[
+      'El buscador quedó limpio, al estilo Apple Music: barrita gris '
+          'redondeada, título grande, filtros en pastillitas delgadas y, en '
+          'vez de los cuadros de categorías, tus búsquedas recientes.',
+      'Ahora podés buscar dentro de tu Biblioteca: escribís y te salen tus '
+          'canciones, álbumes y artistas en una lista.',
+      'Mientras una canción suena, la app la va guardando completa. Si se te '
+          'va la señal a medio camino, sigue sonando desde lo guardado, en el '
+          'mismo segundo.',
+      'El FLAC llega más rápido: si una fuente se tarda, la app agarra la '
+          'otra que ya encontró la canción, sin quedarse esperando.',
+      'Ya podés tener varias cuentas de YouTube Music: agregás otra desde '
+          'tu cuenta y cambiás entre ellas con un toque, sin volver a entrar.',
+      'En Android hay dos widgets nuevos: Mini, un cuadradito con la portada '
+          'y play, y Ancho, con la portada grande, el nombre y los controles.',
+      'Llegó Mi tema: escogés tus colores y tu fondo, armás tu Inicio como '
+          'querás (quitás la portada grande, apagás secciones o les cambiás '
+          'el orden) y lo compartís con tus amigos con un código o un QR.',
+      'En modo Video ahora suena el audio del propio video, como en Spotify: '
+          'arranca en el segundo exacto donde ibas, así que el video ya no va '
+          'adelantado ni atrasado. Al volver a Música, la canción sigue donde '
+          'iba el video.',
+    ],
+    fixes: <String>[
+      'Si cerrabas la app o apagabas el teléfono, la canción se acordaba del '
+          'segundo donde ibas, pero al darle play arrancaba desde el inicio. '
+          'Ya no: ahora sigue justo donde te quedaste.',
+      'En Android, el DAC USB solo funcionaba la primera vez que lo '
+          'conectabas. Ahora, si lo desconectás y lo volvés a conectar, la '
+          'app lo vuelve a agarrar sin reiniciar el teléfono.',
+      'Tu música local salía repetida (hasta tres o cuatro veces la misma). '
+          'Ahora cada canción sale una sola vez, y ya no se cuentan los '
+          'archivos que están en la papelera de Archivos.',
+      'En iPhone volvió la opción de guardar también una copia de tus '
+          'canciones en Música, por si la querés.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.94',
     date: '21 dic 2026',
     intro: 'Tus descargas, otra vez en su lugar 🎧',

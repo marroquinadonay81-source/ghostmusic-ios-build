@@ -1963,6 +1963,9 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
             return;
           }
           _clearPendingRemoteSnapshot(requestId);
+          // GhostMusic: mientras suena, se guarda la canción completa. Así,
+          // si se va la señal o adelantás, sigue desde el archivo guardado.
+          unawaited(_ghostKeepWholeSong(playableTrack));
           unawaited(_warmUpcomingRemoteTracks(requestId));
           return;
         } catch (error) {
@@ -2599,6 +2602,48 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
         snapshotTrackId != expectedTrackId;
   }
 
+  /// GhostMusic: guarda en segundo plano la canción que está sonando.
+  Future<void> _ghostKeepWholeSong(TrackInfo track) async {
+    try {
+      await ref.read(remotePlaybackCacheProvider).warmResolved(track);
+    } catch (_) {
+      // Si no se pudo guardar, sigue sonando por internet como siempre.
+    }
+  }
+
+  /// GhostMusic: si la canción ya quedó guardada completa, se sigue desde el
+  /// archivo en el mismo segundo, sin necesitar internet.
+  Future<bool> _ghostResumeFromSavedCopy(
+    TrackInfo track,
+    int requestId, {
+    required Duration resumePosition,
+    required String? expectedQueueEntryId,
+  }) async {
+    try {
+      final service = ref.read(playerServiceProvider);
+      if (service is! NativeRemoteQueuePlayer) return false;
+      final cached = await _cachedRemotePlaybackSource(track);
+      if (cached == null ||
+          !_isCurrentRemoteSelection(track, requestId, expectedQueueEntryId)) {
+        return false;
+      }
+      await (service as NativeRemoteQueuePlayer).playRemoteSource(cached);
+      if (!_isCurrentRemoteSelection(track, requestId, expectedQueueEntryId)) {
+        return true;
+      }
+      final loaded = service.currentSnapshot;
+      if (loaded.status == PlayerStatus.failed) return false;
+      if (resumePosition > Duration.zero) {
+        await service.seek(resumePosition);
+      }
+      _clearPendingRemoteSnapshot(requestId);
+      unawaited(_warmUpcomingRemoteTracks(requestId));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> _recoverRemoteFailure(
     TrackInfo track,
     int requestId, {
@@ -2607,6 +2652,14 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     AudioResolutionMode mode = AudioResolutionMode.primaryThenFallback,
   }) async {
     if (!_isCurrentRemoteSelection(track, requestId, expectedQueueEntryId)) {
+      return;
+    }
+    if (await _ghostResumeFromSavedCopy(
+      track,
+      requestId,
+      resumePosition: resumePosition,
+      expectedQueueEntryId: expectedQueueEntryId,
+    )) {
       return;
     }
     _awaitingPlayback = true;
@@ -3957,21 +4010,42 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
         _queueIndex >= 0 &&
         _queueIndex < _queue.length) {
       final resumePosition = _resumePlaybackPosition;
+      // GhostMusic: la canción se carga ya en el segundo donde ibas (por
+      // ejemplo al reabrir la app), en lugar de cargarla en 0:00 y saltar
+      // después, que a veces no alcanzaba y arrancaba desde el inicio.
+      final startService = ref.read(playerServiceProvider);
+      final startsAtSaved =
+          resumePosition != null && resumePosition > Duration.zero;
+      if (startsAtSaved && startService is StartPositionCapablePlayer) {
+        (startService as StartPositionCapablePlayer)
+            .setNextLoadStartPosition(resumePosition);
+      }
       final operation = _playQueueItem(_queue[_queueIndex]);
       final requestId = _playRequestId;
-      await operation;
+      try {
+        await operation;
+      } finally {
+        if (startService is StartPositionCapablePlayer) {
+          (startService as StartPositionCapablePlayer)
+              .setNextLoadStartPosition(null);
+        }
+      }
       if (!_disposed &&
           _isCurrentPlayRequest(requestId) &&
           state.value?.status != PlayerStatus.failed &&
           resumePosition != null &&
           resumePosition > Duration.zero) {
         final svc = ref.read(playerServiceProvider);
-        for (var wait = 0; wait < 10; wait++) {
+        for (var wait = 0; wait < 25; wait++) {
           if (_disposed || !_isCurrentPlayRequest(requestId)) return;
           if (svc.currentSnapshot.status != PlayerStatus.loading) break;
           await Future<void>.delayed(const Duration(milliseconds: 120));
         }
-        await seek(resumePosition);
+        // Respaldo: solo si de verdad quedó lejos del segundo guardado.
+        final landed = svc.currentSnapshot.position;
+        if ((landed - resumePosition).abs() > const Duration(seconds: 3)) {
+          await seek(resumePosition);
+        }
         if (!_disposed &&
             _isCurrentPlayRequest(requestId) &&
             resumePosition.inSeconds >= 3) {

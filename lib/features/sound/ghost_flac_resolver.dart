@@ -1220,7 +1220,9 @@ class GhostFlacResolver extends ChangeNotifier {
     final done = List<bool>.filled(n, false);
     final completer = Completer<GhostHiFiResolvedStream?>();
     final watch = Stopwatch()..start();
-    const patience = Duration(milliseconds: 2500);
+    // GhostMusic: antes se esperaba 2.5 s a la fuente de arriba; ahora 1.2 s
+    // y, si otra FLAC ya la tiene, se usa esa (el FLAC llega más rápido).
+    const patience = Duration(milliseconds: 1200);
 
     void decide() {
       if (completer.isCompleted) return;

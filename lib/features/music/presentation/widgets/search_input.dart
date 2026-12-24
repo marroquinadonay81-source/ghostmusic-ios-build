@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/widgets/app_shared_widgets.dart';
 
 class SearchInput extends StatefulWidget {
   const SearchInput({
@@ -113,45 +112,59 @@ class _SearchInputState extends State<SearchInput> {
     }
 
     final hasText = _controller.text.isNotEmpty;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    // GhostMusic: buscador estilo Apple Music, una barrita gris redondeada
+    // con la lupa a la izquierda. Se busca con el teclado (botón Buscar).
+    final fill = dark ? const Color(0x24FFFFFF) : const Color(0xFFE9E9EE);
+    final muted = dark ? const Color(0xB3FFFFFF) : const Color(0xFF6E6E73);
+    final height = widget.compact ? 38.0 : 44.0;
 
-    return AppSurfaceInput(
+    return Container(
       key: const ValueKey('search-input-surface'),
-      blur: !widget.compact,
-      child: SizedBox(
-        width: double.infinity,
-        child: TextField(
-          controller: _controller,
-          focusNode: _focusNode,
-          autofocus: widget.autofocus,
-          textInputAction: TextInputAction.search,
-          onChanged: widget.onChanged,
-          onSubmitted: (_) => submit(),
-          decoration: InputDecoration(
-            hintText: widget.hintText,
-            isDense: widget.compact,
-            contentPadding: widget.compact
-                ? const EdgeInsets.symmetric(horizontal: 12, vertical: 10)
-                : null,
-            prefixIcon: const Icon(Icons.search_rounded),
-            suffixIcon: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (hasText)
-                  IconButton(
-                    key: const ValueKey('search-clear-button'),
-                    tooltip: widget.clearTooltip,
-                    icon: const Icon(Icons.close_rounded),
-                    onPressed: clear,
-                  ),
-                IconButton(
-                  tooltip: widget.tooltip,
-                  icon: const Icon(Icons.arrow_forward_rounded),
-                  onPressed: submit,
-                ),
-              ],
+      constraints: BoxConstraints(minHeight: height),
+      decoration: BoxDecoration(
+        color: fill,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          const SizedBox(width: 10),
+          Icon(Icons.search_rounded, size: 21, color: muted),
+          const SizedBox(width: 6),
+          Expanded(
+            child: TextField(
+              controller: _controller,
+              focusNode: _focusNode,
+              autofocus: widget.autofocus,
+              textInputAction: TextInputAction.search,
+              onChanged: widget.onChanged,
+              onSubmitted: (_) => submit(),
+              style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                fontSize: 17,
+              ),
+              decoration: InputDecoration(
+                hintText: widget.hintText,
+                hintStyle: TextStyle(color: muted, fontSize: 17),
+                isDense: true,
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                contentPadding: const EdgeInsets.symmetric(vertical: 10),
+              ),
             ),
           ),
-        ),
+          if (hasText)
+            IconButton(
+              key: const ValueKey('search-clear-button'),
+              tooltip: widget.clearTooltip,
+              visualDensity: VisualDensity.compact,
+              icon: Icon(Icons.cancel_rounded, size: 19, color: muted),
+              onPressed: clear,
+            )
+          else
+            const SizedBox(width: 10),
+        ],
       ),
     );
   }

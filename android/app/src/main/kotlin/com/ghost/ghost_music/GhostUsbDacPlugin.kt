@@ -39,14 +39,46 @@ object GhostUsbDacPlugin {
         .build()
 
     private val deviceCallback = object : AudioDeviceCallback() {
-        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = changed()
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+            val usbAdded = addedDevices.any { isUsb(it) }
+            if (!usbAdded) {
+                changed()
+                return
+            }
+            // GhostMusic: al volver a conectar el DAC, Android tarda un poco
+            // en dejarlo listo y a veces todavía no ofrece sus formatos. Se
+            // limpia cualquier ajuste viejo y se avisa varias veces, para que
+            // la app lo vuelva a tomar sin reiniciar el teléfono.
+            activeRate = 0
+            activeEncoding = 0
+            activeDeviceId = 0
+            for (device in addedDevices.filter { isUsb(it) }) clearPreference(device)
+            changed()
+            for (delay in longArrayOf(400L, 1200L, 2500L, 5000L)) {
+                handler.postDelayed({ changed() }, delay)
+            }
+        }
+
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
-            if (removedDevices.any { it.id == activeDeviceId }) {
+            if (removedDevices.any { it.id == activeDeviceId || isUsb(it) }) {
                 activeRate = 0
                 activeEncoding = 0
                 activeDeviceId = 0
             }
             changed()
+        }
+    }
+
+    private fun isUsb(device: AudioDeviceInfo): Boolean =
+        device.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+            device.type == AudioDeviceInfo.TYPE_USB_HEADSET
+
+    private fun clearPreference(device: AudioDeviceInfo) {
+        val manager = audio ?: return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        try {
+            manager.clearPreferredMixerAttributes(mediaAttributes, device)
+        } catch (_: Throwable) {
         }
     }
 
@@ -84,10 +116,7 @@ object GhostUsbDacPlugin {
 
     private fun usbDevices(): List<AudioDeviceInfo> {
         val manager = audio ?: return emptyList()
-        return manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter {
-            it.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
-                it.type == AudioDeviceInfo.TYPE_USB_HEADSET
-        }
+        return manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter { isUsb(it) }
     }
 
     private fun encodingName(encoding: Int): String = when (encoding) {
@@ -164,6 +193,9 @@ object GhostUsbDacPlugin {
         } ?: options.firstOrNull { it.format.sampleRate == rate }
             ?: options.minByOrNull { kotlin.math.abs(it.format.sampleRate - rate) }!!
         val manager = audio!!
+        // Si el ajuste viejo quedó pegado (por ejemplo, de antes de
+        // desconectar el DAC), se limpia antes de poner el nuevo.
+        if (device.id != activeDeviceId) clearPreference(device)
         val ok = try {
             manager.setPreferredMixerAttributes(mediaAttributes, device, chosen)
         } catch (_: Throwable) {
