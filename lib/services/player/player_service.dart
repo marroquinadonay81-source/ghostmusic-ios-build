@@ -202,6 +202,13 @@ abstract interface class StartPositionCapablePlayer {
   void setNextLoadStartPosition(Duration? position);
 }
 
+/// GhostMusic: en modo Video suena el video y la canción queda en silencio por
+/// detrás. Es un silencio aparte del volumen: ningún cambio de canción,
+/// mezcla o volumen parejo puede volver a subirla mientras esté puesto.
+abstract interface class GhostMutablePlayer {
+  Future<void> setGhostMuted(bool muted);
+}
+
 abstract class PlayerService {
   Stream<PlayerSnapshot> get snapshotStream;
   PlayerSnapshot get currentSnapshot;

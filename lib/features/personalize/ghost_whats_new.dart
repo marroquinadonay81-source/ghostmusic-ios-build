@@ -34,6 +34,21 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.97',
+    date: '24 dic 2026',
+    intro: 'Un solo sonido a la vez 🙌',
+    improvements: <String>[
+      'Si el video trae una intro que la canción no tiene, ahora se la salta: '
+          'cuando te pasás al video entra en la misma parte que venías '
+          'cantando.',
+    ],
+    fixes: <String>[
+      'A veces, al pasarte al video, sonaban la canción y el video '
+          'encimados. Ya no: cuando suena el video, la canción se queda '
+          'calladita por detrás.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.96',
     date: '24 dic 2026',
     intro: 'Ahora sí, el video suena a video 🎬',

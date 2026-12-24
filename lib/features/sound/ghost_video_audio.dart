@@ -38,11 +38,26 @@ class GhostVideoAudio {
         _songMuted = true;
       }
       _owner = owner;
-      await service.setVolume(0);
+      await _mute(service);
       return identical(_owner, owner);
     } on Object {
       return false;
     }
+  }
+
+  static Future<void> _mute(PlayerService service) =>
+      service is GhostMutablePlayer
+      ? (service as GhostMutablePlayer).setGhostMuted(true)
+      : service.setVolume(0);
+
+  /// Se asegura de que la canción siga callada mientras suena el video.
+  static Future<void> keepMuted(
+    Object owner,
+    ProviderContainer container,
+  ) async {
+    if (!identical(_owner, owner)) return;
+    final service = container.read(playerServiceProvider);
+    if (service is GhostMutablePlayer) await _mute(service);
   }
 
   /// La canción vuelve a sonar. Con [songPosition] salta a ese segundo.
@@ -90,6 +105,9 @@ class GhostVideoAudio {
       final saved = volume.value ?? 1;
       _songMuted = false;
       volume.value = null;
+      if (service is GhostMutablePlayer) {
+        await (service as GhostMutablePlayer).setGhostMuted(false);
+      }
       await service.setVolume(saved);
     } on Object {
       // La app se está cerrando.

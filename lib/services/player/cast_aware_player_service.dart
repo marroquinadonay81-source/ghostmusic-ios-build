@@ -15,7 +15,16 @@ class CastAwarePlayerService
         NativeRemoteQueuePlayer,
         CrossfadeCapablePlayer,
         SkipSilenceCapablePlayer,
-        StartPositionCapablePlayer {
+        StartPositionCapablePlayer,
+        GhostMutablePlayer {
+  @override
+  Future<void> setGhostMuted(bool muted) async {
+    final local = _local;
+    if (local is GhostMutablePlayer) {
+      await (local as GhostMutablePlayer).setGhostMuted(muted);
+    }
+  }
+
   @override
   void setNextLoadStartPosition(Duration? position) {
     final local = _local;

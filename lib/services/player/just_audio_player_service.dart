@@ -33,7 +33,8 @@ class JustAudioPlayerService
         NativeRemoteQueuePlayer,
         CrossfadeCapablePlayer,
         SkipSilenceCapablePlayer,
-        StartPositionCapablePlayer {
+        StartPositionCapablePlayer,
+        GhostMutablePlayer {
   static const _crossfadeShutdownGrace = Duration(seconds: 2);
   static const _crossfadeRetirementGrace = Duration(milliseconds: 250);
   static const _backgroundPositionSnapshotInterval = Duration(seconds: 1);
@@ -129,8 +130,34 @@ class JustAudioPlayerService
   }
 
   /// Volumen final para un reproductor: el que toca × el del volumen parejo.
-  double _deckVolume(AudioPlayer player, double volume) =>
-      (volume * _loudnessGainOf(player)).clamp(0.0, 1.0).toDouble();
+  double _deckVolume(AudioPlayer player, double volume) => _ghostMuted
+      ? 0
+      : (volume * _loudnessGainOf(player)).clamp(0.0, 1.0).toDouble();
+
+  /// En modo Video suena el video: la canción sigue por detrás en silencio.
+  bool _ghostMuted = false;
+
+  @override
+  Future<void> setGhostMuted(bool muted) async {
+    _ghostMuted = muted;
+    if (_disposed) return;
+    if (muted) {
+      // Todos los reproductores: también el que prepara la siguiente y el que
+      // se está terminando de apagar.
+      await Future.wait<void>([
+        for (final player in <AudioPlayer?>[
+          _player,
+          _crossfadePlayer,
+          _tailPlayer,
+        ])
+          if (player != null) player.setVolume(0).catchError((Object _) {}),
+      ]);
+      return;
+    }
+    // En plena mezcla el volumen lo sube la propia mezcla.
+    if (_crossfadeRamp != null || _tailRamp != null || _swapSilentNow) return;
+    await _player.setVolume(_deckVolume(_player, _masterVolume));
+  }
 
   /// Se prendió o apagó el volumen parejo: se aplica a lo que suena ya.
   static void reapplyLoudness() {
@@ -191,7 +218,11 @@ class JustAudioPlayerService
         final t = i / steps;
         // Curva suave (seno): sin escalones que se oigan.
         final eased = 0.5 - 0.5 * math.cos(math.pi * t);
-        final volume = out ? target * (1 - eased) : target * eased;
+        final volume = _ghostMuted
+            ? 0.0
+            : out
+            ? target * (1 - eased)
+            : target * eased;
         try {
           await player.setVolume(volume);
         } catch (_) {

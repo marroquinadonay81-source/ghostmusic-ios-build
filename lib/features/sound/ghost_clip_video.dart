@@ -46,8 +46,13 @@ class GhostClipVideo extends StatefulWidget {
     this.reportVisibility = false,
     this.zoomLandscape = false,
     this.withSound = false,
+    this.onMappedToSong,
     super.key,
   });
+
+  /// Avisa si el video trae partes sin música (intro, actuación) y por eso va
+  /// en otro segundo que la canción.
+  final ValueChanged<bool>? onMappedToSong;
 
   /// Modo Video: el sonido sale del propio video y no de la canción.
   final bool withSound;
@@ -143,6 +148,98 @@ class _GhostClipVideoState extends State<GhostClipVideo>
               GhostSoundSettings.instance.bitPerfect));
 
   bool get _owns => GhostVideoAudio.isOwner(this);
+
+  // --- Partes del video que no son la canción ------------------------------
+  // Muchos videos traen una intro o una parte actuada que la canción no
+  // tiene (las marca SponsorBlock). Se saltan para que el video entre
+  // cantando lo mismo que venía sonando.
+  List<(int, int)> _gaps = const [];
+  int _muteTicks = 0;
+
+  /// Segundo del video que corresponde a un segundo de la canción.
+  Duration _videoFor(Duration song) {
+    final offset = _songOffsetMs();
+    // Si la sincronizaste a mano, manda tu ajuste.
+    if (offset != 0) return song + Duration(milliseconds: offset);
+    var at = song.inMilliseconds;
+    for (final (start, end) in _gaps) {
+      if (at < start) break;
+      at += end - start;
+    }
+    return Duration(milliseconds: at);
+  }
+
+  /// Segundo de la canción que corresponde a un segundo del video.
+  Duration _songFor(Duration video) {
+    final offset = _songOffsetMs();
+    if (offset != 0) return video - Duration(milliseconds: offset);
+    final at = video.inMilliseconds;
+    var skipped = 0;
+    for (final (start, end) in _gaps) {
+      if (at <= start) break;
+      skipped += (at < end ? at : end) - start;
+    }
+    return Duration(milliseconds: at - skipped);
+  }
+
+  Future<void> _loadGaps(int generation, Uri source) async {
+    bool stale() => !mounted || generation != _generation;
+    try {
+      final id = YouTubeClipCanvasResolver.videoIdByUrl[source.toString()];
+      if (id == null) return;
+      final marks = await GhostSponsorBlock.segmentsFor(id)
+          .timeout(const Duration(seconds: 4));
+      if (stale() || marks.isEmpty) return;
+      var video = Duration.zero;
+      for (var i = 0; i < 20 && video <= Duration.zero; i++) {
+        video = _mpv?.state.duration ?? _exo?.value.duration ?? Duration.zero;
+        if (video > Duration.zero) break;
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        if (stale()) return;
+      }
+      final song = _container
+          ?.read(playerControllerProvider)
+          .value
+          ?.duration;
+      if (video <= Duration.zero || song == null || song <= Duration.zero) {
+        return;
+      }
+      final raw =
+          [
+            for (final mark in marks)
+              if ((mark.category == 'music_offtopic' ||
+                      mark.category == 'intro') &&
+                  mark.end - mark.start >= 1.5)
+                ((mark.start * 1000).round(), (mark.end * 1000).round()),
+          ]..sort((a, b) => a.$1.compareTo(b.$1));
+      final gaps = <(int, int)>[];
+      for (final (start, end) in raw) {
+        // Una intro "casi" al inicio cuenta desde el inicio.
+        final from = start < 1000 ? 0 : start;
+        if (gaps.isNotEmpty && from <= gaps.last.$2) {
+          final last = gaps.removeLast();
+          gaps.add((last.$1, end > last.$2 ? end : last.$2));
+        } else {
+          gaps.add((from, end));
+        }
+      }
+      var total = 0;
+      for (final (start, end) in gaps) {
+        total += end - start;
+      }
+      // Solo si de verdad la canción no las trae: sin esas partes, el video
+      // tiene que durar más parecido a la canción que con ellas.
+      final before = (video.inMilliseconds - song.inMilliseconds).abs();
+      final after = (video.inMilliseconds - total - song.inMilliseconds).abs();
+      if (total == 0 || after + 1000 >= before) return;
+      _gaps = gaps;
+      _resetAlign();
+      widget.onMappedToSong?.call(true);
+      clipLog('Video: se saltan ${(total / 1000).round()} s sin música');
+    } on Object catch (error) {
+      clipLog('Video: sin marcas ($error)');
+    }
+  }
 
   String? _songKey() {
     try {
@@ -337,6 +434,13 @@ class _GhostClipVideoState extends State<GhostClipVideo>
   /// Mientras suena el video: solo se mueve si vos adelantás o regresás, y al
   /// terminar pasa a la siguiente.
   Future<void> _followWhileOwning() async {
+    if (_muteTicks++ % 4 == 0) {
+      final container = _container;
+      if (container != null) {
+        await GhostVideoAudio.keepMuted(this, container);
+        if (!_owns) return;
+      }
+    }
     final song = _songPosition();
     final now = DateTime.now();
     final last = _ownedSongPos;
@@ -348,7 +452,7 @@ class _GhostClipVideoState extends State<GhostClipVideo>
         _ownedSongPos = song;
         _ownedSongAt = now;
         _endHandled = false;
-        await _seekSound(song + Duration(milliseconds: _songOffsetMs()));
+        await _seekSound(_videoFor(song));
         return;
       }
     }
@@ -385,7 +489,7 @@ class _GhostClipVideoState extends State<GhostClipVideo>
     final same = _openedSong != null && _openedSong == _songKey();
     final at = _mpv?.state.position ?? (_voice ?? _exo)?.value.position;
     final target = same && at != null
-        ? at - Duration(milliseconds: _songOffsetMs())
+        ? _songFor(at)
         : null;
     unawaited(_setSoundVolume(0));
     unawaited(
@@ -530,6 +634,7 @@ class _GhostClipVideoState extends State<GhostClipVideo>
     // Mientras carga el video nuevo suena la canción.
     _handBack();
     _resetAlign();
+    _gaps = const [];
     if (mounted) setState(() => _ready = false);
     await _close();
     if (!mounted || generation != _generation) return;
@@ -543,7 +648,7 @@ class _GhostClipVideoState extends State<GhostClipVideo>
         const <String, String>{};
     final videoMode = widget.mode == GhostClipMode.video;
     var startAt = videoMode
-        ? (_songPosition() ?? Duration.zero) + Duration(milliseconds: _songOffsetMs())
+        ? _videoFor(_songPosition() ?? Duration.zero)
         : _start;
     if (startAt < Duration.zero) startAt = Duration.zero;
     _videoRate = 1;
@@ -559,7 +664,13 @@ class _GhostClipVideoState extends State<GhostClipVideo>
           const Duration(milliseconds: 500),
           (_) => unawaited(_tick()),
         );
-        if (_videoSound) unawaited(_prepareVoice(generation, source));
+        // Primero se sabe qué partes se saltan; si no, el video tomaría el
+        // sonido en la intro y luego pegaría un brinco.
+        unawaited(() async {
+          await _loadGaps(generation, source);
+          if (!mounted || generation != _generation) return;
+          if (_videoSound) await _prepareVoice(generation, source);
+        }());
       }
     } on Object catch (error) {
       clipLog('Video: ERROR al abrir $error');
@@ -598,7 +709,7 @@ class _GhostClipVideoState extends State<GhostClipVideo>
         await _setVideoRate(base);
         return;
       }
-      final target = song + Duration(milliseconds: _songOffsetMs());
+      final target = _videoFor(song);
       if (_videoSound && _voiceReady) {
         await _alignAndTake(target);
         // Con el sonido en el mismo reproductor, ya se movió todo junto.
@@ -1267,6 +1378,10 @@ class _GhostYoutubeVideoFrameState extends State<GhostYoutubeVideoFrame> {
   List<GhostSponsorSegment> _segments = const [];
   String? _segmentsFor;
 
+  /// El video se está saltando esas partes: la barra va con los segundos de
+  /// la canción, así que ahí las marcas no van.
+  bool _mapped = false;
+
   @override
   void initState() {
     super.initState();
@@ -1286,6 +1401,7 @@ class _GhostYoutubeVideoFrameState extends State<GhostYoutubeVideoFrame> {
     if (id == null || id == _segmentsFor) return;
     _segmentsFor = id;
     _segments = const [];
+    _mapped = false;
     unawaited(
       GhostSponsorBlock.segmentsFor(id).then((list) {
         if (mounted && _segmentsFor == id) setState(() => _segments = list);
@@ -1412,6 +1528,9 @@ class _GhostYoutubeVideoFrameState extends State<GhostYoutubeVideoFrame> {
               mode: GhostClipMode.video,
               fit: BoxFit.contain,
               withSound: true,
+              onMappedToSong: (mapped) {
+                if (mounted) setState(() => _mapped = mapped);
+              },
             ),
             // Zonas de toque: izquierda / derecha (doble toque = ±10 s).
             Row(
@@ -1632,7 +1751,7 @@ class _GhostYoutubeVideoFrameState extends State<GhostYoutubeVideoFrame> {
                       painter: _YtBarPainter(
                         progress: progress,
                         thick: _controls || _scrub != null,
-                        segments: _segments,
+                        segments: _mapped ? const [] : _segments,
                         totalSeconds: total / 1000,
                       ),
                     ),
