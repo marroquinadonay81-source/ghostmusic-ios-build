@@ -4570,6 +4570,8 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
   }
 
   Future<void> setVolume(double volume) async {
+    // En modo Video el que suena es el video: la barra mueve su volumen.
+    if (GhostVideoAudio.takeVolume(volume)) return;
     await ref.read(playerServiceProvider).setVolume(volume);
   }
 

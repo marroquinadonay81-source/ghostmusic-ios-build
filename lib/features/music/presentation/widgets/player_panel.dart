@@ -15,6 +15,8 @@ import '../../../sound/ghost_lyrics_translate_kit.dart';
 import '../../../sound/ghost_swipe_skip.dart';
 import '../../../themes/ghost_aether.dart';
 import '../../../sound/ghost_speed.dart';
+import '../../../sound/ghost_mini_window.dart';
+import '../../../sound/ghost_video_audio.dart';
 import '../../../sound/ghost_share_card.dart';
 import '../../../sound/ghost_sound.dart';
 import '../../../sound/ghost_sound_widgets.dart';
@@ -1522,6 +1524,7 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
                                           ),
                                           SizedBox(width: 10),
                                           GhostWatchModeToggle(),
+                                          GhostMiniWindowButton(),
                                         ],
                                       )
                                     : const GhostWatchModeToggle(),
@@ -3045,8 +3048,12 @@ class _AppleVolumeRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final foreground = AppColors.playbackControlForegroundFor(context);
     final inactive = foreground.withValues(alpha: 0.28);
-    final volume = snapshot.volume.clamp(0.0, 1.0).toDouble();
-
+    return ValueListenableBuilder<double?>(
+      valueListenable: GhostVideoAudio.volume,
+      builder: (context, videoVolume, _) {
+    final volume = (videoVolume ?? snapshot.volume)
+        .clamp(0.0, 1.0)
+        .toDouble();
     return SizedBox(
       key: const ValueKey('player-volume-control'),
       height: compact ? 36 : 48,
@@ -3086,6 +3093,8 @@ class _AppleVolumeRow extends ConsumerWidget {
           ),
         ],
       ),
+    );
+      },
     );
   }
 }
@@ -6481,13 +6490,28 @@ class _VolumePopover extends ConsumerWidget {
   final VoidCallback onClose;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context, WidgetRef ref) =>
+      ValueListenableBuilder<double?>(
+        // En modo Video se muestra y se mueve el volumen del video.
+        valueListenable: GhostVideoAudio.volume,
+        builder: (context, videoVolume, _) => Consumer(
+          builder: (context, ref, _) =>
+              _buildPopover(context, ref, videoVolume),
+        ),
+      );
+
+  Widget _buildPopover(
+    BuildContext context,
+    WidgetRef ref,
+    double? videoVolume,
+  ) {
     final strings = ref.watch(appStringsProvider);
-    final volume = ref.watch(
+    final songVolume = ref.watch(
       playerControllerProvider.select(
         (player) => (player.value?.volume ?? 1).clamp(0.0, 1.0).toDouble(),
       ),
     );
+    final volume = videoVolume ?? songVolume;
     final surfaceMode = AppColors.surfaceBackgroundModeFor(context);
     final liquidGlass = surfaceMode.isLiquidGlass;
     final menuBackground = AppColors.menuBackgroundFor(context);

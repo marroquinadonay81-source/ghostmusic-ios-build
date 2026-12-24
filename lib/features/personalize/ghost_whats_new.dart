@@ -34,6 +34,25 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.6.96',
+    date: '24 dic 2026',
+    intro: 'Ahora sí, el video suena a video 🎬',
+    improvements: <String>[
+      'En modo Video ahora suena el audio del propio video, como en Spotify, '
+          'y sigue en el segundo donde ibas. Mientras el video carga seguís '
+          'oyendo la canción, así no te quedás en silencio. Y al volver a '
+          'Música, la canción sigue donde iba el video.',
+      'En PC con Windows hay un mini reproductor: un cuadrito que se queda '
+          'encima de todo, aunque estés en WhatsApp. Lo movés donde querás, le '
+          'cambiás el tamaño, y ahí mismo pasás de la canción al video.',
+    ],
+    fixes: <String>[
+      'El video ya no va adelantado ni atrasado con lo que oís: el sonido y '
+          'la imagen son del mismo video.',
+      'En PC el video ya no se congela cuando te pasás a otra ventana.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.95',
     date: '24 dic 2026',
     intro: 'Seguís justo donde te quedaste 🎶',
@@ -55,10 +74,6 @@ const List<GhostRelease> ghostReleases = <GhostRelease>[
       'Llegó Mi tema: escogés tus colores y tu fondo, armás tu Inicio como '
           'querás (quitás la portada grande, apagás secciones o les cambiás '
           'el orden) y lo compartís con tus amigos con un código o un QR.',
-      'En modo Video ahora suena el audio del propio video, como en Spotify: '
-          'arranca en el segundo exacto donde ibas, así que el video ya no va '
-          'adelantado ni atrasado. Al volver a Música, la canción sigue donde '
-          'iba el video.',
     ],
     fixes: <String>[
       'Si cerrabas la app o apagabas el teléfono, la canción se acordaba del '

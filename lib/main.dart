@@ -20,6 +20,7 @@ import 'features/sound/ghost_lyrics_live.dart';
 import 'features/sound/ghost_usb_dac.dart';
 import 'features/sound/ghost_video_choice.dart';
 import 'features/sound/ghost_song_tuning.dart';
+import 'features/sound/ghost_mini_window.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -394,9 +395,12 @@ class GhostMusicApp extends ConsumerWidget {
         child: GhostOfflinePrefetcher(
         child: GhostHandoff(
         child: DesktopWindowShortcuts(
-          child: GhostDownloadsIndicator(
-            child: ScrollNotificationObserver(
-              child: child ?? const SizedBox.shrink(),
+          // PC: mini reproductor flotante, encima de las demás aplicaciones.
+          child: GhostMiniWindowHost(
+            child: GhostDownloadsIndicator(
+              child: ScrollNotificationObserver(
+                child: child ?? const SizedBox.shrink(),
+              ),
             ),
           ),
         ),

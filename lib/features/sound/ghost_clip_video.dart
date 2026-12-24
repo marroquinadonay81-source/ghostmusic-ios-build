@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'ghost_audio_lab.dart';
 import 'ghost_ios_audio.dart';
+import 'ghost_mini_window.dart';
 import 'ghost_video_choice.dart';
 import 'ghost_offline.dart' show GhostProxy;
 import 'package:flutter/material.dart';
@@ -16,8 +17,14 @@ import 'package:video_player/video_player.dart';
 import '../../services/spotify_canvas/clip_debug_log.dart';
 import '../../services/spotify_canvas/youtube_clip_canvas.dart';
 import '../music/presentation/providers/music_providers.dart';
+import '../music/presentation/providers/spotify_canvas_provider.dart';
 import '../themes/ghost_themes.dart' show ghostCanvasShowing;
 import 'ghost_sound.dart';
+import 'ghost_video_audio.dart';
+
+/// PC: está abierto el mini reproductor flotante. Los videos de la ventana
+/// grande se apagan para que no haya dos a la vez.
+final ValueNotifier<bool> ghostMiniWindowOpen = ValueNotifier<bool>(false);
 
 /// Cómo se reproduce el video musical.
 enum GhostClipMode {
@@ -28,64 +35,7 @@ enum GhostClipMode {
   video,
 }
 
-/// GhostMusic: en modo Video el sonido sale del propio video (como Spotify).
-/// Así el video nunca va adelantado ni atrasado: la canción sigue por detrás
-/// sin volumen y, al volver a Música, sigue en el segundo donde iba el video.
-/// Solo un video a la vez es "dueño" del sonido.
-class GhostVideoAudio {
-  GhostVideoAudio._();
-
-  static Object? _owner;
-  static double _savedVolume = 1;
-
-  static bool get active => _owner != null;
-
-  static Future<void> claim(Object owner, ProviderContainer container) async {
-    if (_owner == null) {
-      final volume = container.read(playerControllerProvider).value?.volume;
-      _savedVolume = (volume == null || volume <= 0.01) ? 1 : volume;
-      try {
-        await container.read(playerControllerProvider.notifier).setVolume(0);
-      } on Object {
-        // Si no se pudo bajar, el video igual se ve.
-      }
-    }
-    _owner = owner;
-  }
-
-  /// Devuelve el sonido a la canción. Con [songPosition] la canción salta a
-  /// donde iba el video.
-  static Future<void> release(
-    Object owner,
-    ProviderContainer container, {
-    Duration? songPosition,
-  }) async {
-    if (_owner != owner) return;
-    _owner = null;
-    final controller = container.read(playerControllerProvider.notifier);
-    try {
-      if (songPosition != null) {
-        final duration = container.read(playerControllerProvider).value?.duration;
-        var target = songPosition < Duration.zero ? Duration.zero : songPosition;
-        if (duration != null &&
-            duration > Duration.zero &&
-            target > duration - const Duration(seconds: 1)) {
-          target = duration - const Duration(seconds: 1);
-        }
-        await controller.seek(target);
-      }
-    } on Object {
-      // Sigue donde iba la canción.
-    }
-    try {
-      await controller.setVolume(_savedVolume);
-    } on Object {
-      // nada
-    }
-  }
-}
-
-/// Video musical de YouTube (sin sonido). En Windows usa mpv; en el celular
+/// Video musical de YouTube. En Windows usa mpv; en el celular
 /// usa el reproductor de Android (ExoPlayer), que maneja bien estos videos.
 class GhostClipVideo extends StatefulWidget {
   const GhostClipVideo({
@@ -99,7 +49,7 @@ class GhostClipVideo extends StatefulWidget {
     super.key,
   });
 
-  /// GhostMusic: en modo Video, el sonido sale del video (iPhone y Android).
+  /// Modo Video: el sonido sale del propio video y no de la canción.
   final bool withSound;
 
   final Uri url;
@@ -163,74 +113,299 @@ class _GhostClipVideoState extends State<GhostClipVideo>
 
   bool get _useMpv => Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
+  // --- Sonido del video ---------------------------------------------------
+  // Casi todos los videos de YouTube vienen solo con imagen: el sonido se
+  // busca aparte (el del mismo video). En PC lo une mpv; en el celular va en
+  // un segundo reproductor (_voice) y la imagen lo sigue. La canción solo se
+  // calla cuando ese sonido ya está listo y en el segundo correcto; si no se
+  // consigue, sigue sonando la canción y nadie se queda en silencio.
   ProviderContainer? _container;
-  bool _videoEndHandled = false;
-  String? _openedSongId;
+  VideoPlayerController? _voice;
+  bool _voiceReady = false;
+  bool _claiming = false;
+  bool _ticking = false;
+  bool _endHandled = false;
+  String? _openedSong;
+  double _voiceRate = 1;
+  int _alignTries = 0;
+  Duration _alignLead = Duration.zero;
+  DateTime _alignedAt = DateTime.fromMillisecondsSinceEpoch(0);
+  Duration? _ownedSongPos;
+  DateTime _ownedSongAt = DateTime.now();
 
-  /// El sonido sale del video (no de la canción).
   bool get _videoSound =>
       widget.withSound &&
       widget.mode == GhostClipMode.video &&
-      !_useMpv;
+      // En exclusivo o bit-perfect la canción tiene la tarjeta de sonido solo
+      // para ella: el video no podría sonar.
+      !(_useMpv &&
+          (GhostSoundSettings.instance.exclusive ||
+              GhostSoundSettings.instance.bitPerfect));
+
+  bool get _owns => GhostVideoAudio.isOwner(this);
+
+  String? _songKey() {
+    try {
+      final snap = _container?.read(playerControllerProvider).value;
+      if (snap == null) return null;
+      return '${snap.title}|${snap.artist}';
+    } on Object {
+      return null;
+    }
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _container = ProviderScope.containerOf(context, listen: false);
+  }
+
+  /// En el celular el video se pausa al salir de la app. En la computadora
+  /// sigue aunque estés en otra ventana; solo se pausa si está minimizada.
+  bool _isActive(AppLifecycleState? state) {
+    if (state == null || state == AppLifecycleState.resumed) return true;
+    return _useMpv && state == AppLifecycleState.inactive;
+  }
+
+  /// Volumen de lo que suena del video.
+  Future<void> _setSoundVolume(double volume) async {
     try {
-      _container = ProviderScope.containerOf(context, listen: false);
+      final mpv = _mpv;
+      if (mpv != null) {
+        await mpv.setVolume(volume * 100);
+        return;
+      }
+      await (_voice ?? _exo)?.setVolume(volume);
     } on Object {
-      _container = null;
+      // Se cerró el video.
+    }
+  }
+
+  void _followVolume() {
+    final volume = GhostVideoAudio.volume.value;
+    if (_owns && volume != null) unawaited(_setSoundVolume(volume));
+  }
+
+  void _resetAlign() {
+    _alignTries = 0;
+    _alignLead = Duration(milliseconds: Platform.isIOS ? 350 : 150);
+    _alignedAt = DateTime.fromMillisecondsSinceEpoch(0);
+    _ownedSongPos = null;
+    _endHandled = false;
+  }
+
+  /// Busca el sonido del video (si el enlace no lo trae).
+  Future<void> _prepareVoice(int generation, Uri source) async {
+    bool stale() => !mounted || generation != _generation;
+    try {
+      // iPhone: el formato HLS ya trae imagen y sonido juntos.
+      if (!_useMpv && source.toString().contains('.m3u8')) {
+        _voiceReady = true;
+        return;
+      }
+      final id = YouTubeClipCanvasResolver.videoIdByUrl[source.toString()];
+      final container = _container;
+      if (id == null || container == null) return;
+      final audio = await container
+          .read(youtubeClipCanvasResolverProvider)
+          .resolveSongAudio(id, Duration.zero)
+          .timeout(const Duration(seconds: 25));
+      if (audio == null || stale()) return;
+      if (_useMpv) {
+        for (var i = 0; i < 100 && !_ready; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+          if (stale()) return;
+        }
+        final mpv = _mpv;
+        if (mpv == null || !_ready) return;
+        await mpv.setVolume(0);
+        await mpv.setAudioTrack(mk.AudioTrack.uri(audio.uri.toString()));
+        // Se espera a que de verdad haya salida de sonido.
+        final dynamic native = mpv.platform;
+        for (var i = 0; i < 40; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 250));
+          if (stale()) return;
+          var output = '';
+          try {
+            output = '${await native.getProperty('current-ao')}'.trim();
+          } on Object {
+            // Todavía no abre.
+          }
+          if (output.isNotEmpty && output != 'null') {
+            _voiceReady = true;
+            clipLog('Video: sonido listo ($output)');
+            return;
+          }
+        }
+        clipLog('Video: sin salida de sonido, sigue la canción');
+        return;
+      }
+      final voice = VideoPlayerController.networkUrl(
+        audio.uri,
+        httpHeaders: audio.headers,
+        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: !Platform.isIOS),
+      );
+      try {
+        await voice.initialize().timeout(const Duration(seconds: 20));
+        await voice.setVolume(0);
+      } on Object {
+        unawaited(voice.dispose());
+        rethrow;
+      }
+      if (stale()) {
+        unawaited(voice.dispose());
+        return;
+      }
+      _voice = voice;
+      _voiceRate = 1;
+      _voiceReady = true;
+      clipLog('Video: sonido listo');
+      await _syncPlayback();
+    } on Object catch (error) {
+      clipLog('Video: sin sonido propio ($error), sigue la canción');
+    }
+  }
+
+  Future<Duration?> _freshPosition(VideoPlayerController? player) async {
+    if (player == null || !player.value.isInitialized) return null;
+    return await player.position ?? player.value.position;
+  }
+
+  /// Dónde va lo que se oye (o se va a oír) del video.
+  Future<Duration?> _soundPosition() async {
+    final mpv = _mpv;
+    if (mpv != null) return mpv.state.position;
+    return _freshPosition(_voice ?? _exo);
+  }
+
+  Future<void> _seekSound(Duration position) async {
+    final target = position < Duration.zero ? Duration.zero : position;
+    final voice = _voice;
+    if (voice != null) {
+      await voice.seekTo(target);
+      await _syncPlayback();
+    } else {
+      await _seek(target);
+    }
+  }
+
+  /// Pone el sonido del video en el segundo de la canción y, cuando calza,
+  /// calla la canción y sube el video.
+  Future<void> _alignAndTake(Duration target) async {
+    if (_claiming || !_voiceReady) return;
+    final container = _container;
+    final position = await _soundPosition();
+    if (container == null || position == null) return;
+    final off = position - target;
+    final close =
+        off.abs() <= const Duration(milliseconds: 260) ||
+        (_alignTries >= 4 && off.abs() <= const Duration(milliseconds: 1200));
+    if (close) {
+      _claiming = true;
+      final generation = _generation;
+      try {
+        final mine = await GhostVideoAudio.claim(this, container);
+        if (!mounted || generation != _generation) {
+          if (mine) await GhostVideoAudio.release(this, container);
+          return;
+        }
+        if (mine) {
+          _ownedSongPos = null;
+          _endHandled = false;
+          _openedSong = _songKey();
+          await _setSoundVolume(GhostVideoAudio.volume.value ?? 1);
+        }
+      } finally {
+        _claiming = false;
+      }
+      return;
+    }
+    final now = DateTime.now();
+    if (now.difference(_alignedAt) < const Duration(milliseconds: 1800)) return;
+    // Cada salto tarda lo suyo según el internet: se aprende del anterior.
+    if (_alignTries > 0) {
+      var lead = _alignLead - off;
+      if (lead < Duration.zero) lead = Duration.zero;
+      if (lead > const Duration(seconds: 3)) lead = const Duration(seconds: 3);
+      _alignLead = lead;
+    }
+    _alignTries++;
+    _alignedAt = now;
+    await _seekSound(target + _alignLead);
+  }
+
+  /// Mientras suena el video: solo se mueve si vos adelantás o regresás, y al
+  /// terminar pasa a la siguiente.
+  Future<void> _followWhileOwning() async {
+    final song = _songPosition();
+    final now = DateTime.now();
+    final last = _ownedSongPos;
+    if (song != null && last != null) {
+      final expected = widget.isPlaying
+          ? last + now.difference(_ownedSongAt) * _songRate
+          : last;
+      if ((song - expected).abs() > const Duration(milliseconds: 2500)) {
+        _ownedSongPos = song;
+        _ownedSongAt = now;
+        _endHandled = false;
+        await _seekSound(song + Duration(milliseconds: _songOffsetMs()));
+        return;
+      }
+    }
+    _ownedSongPos = song;
+    _ownedSongAt = now;
+
+    final mpv = _mpv;
+    final sound = _voice ?? _exo;
+    final duration = mpv != null ? mpv.state.duration : sound?.value.duration;
+    final position = mpv != null ? mpv.state.position : sound?.value.position;
+    if (!_endHandled &&
+        widget.isPlaying &&
+        duration != null &&
+        position != null &&
+        duration > const Duration(seconds: 5) &&
+        position >= duration - const Duration(milliseconds: 350)) {
+      _endHandled = true;
+      final container = _container;
+      if (container != null) {
+        unawaited(
+          container
+              .read(playerControllerProvider.notifier)
+              .playNext(automatic: true),
+        );
+      }
     }
   }
 
   /// Le devuelve el sonido a la canción, en el segundo donde iba el video.
   void _handBack() {
     final container = _container;
-    if (container == null || !GhostVideoAudio.active) return;
-    // Solo se mueve la canción si sigue siendo la misma del video.
-    final sameSong = _openedSongId != null && _openedSongId == _songIdentity();
-    final videoAt = sameSong ? _position : null;
+    if (container == null || !_owns) return;
+    // Si ya cambió la canción, no se toca su posición.
+    final same = _openedSong != null && _openedSong == _songKey();
+    final at = _mpv?.state.position ?? (_voice ?? _exo)?.value.position;
+    final target = same && at != null
+        ? at - Duration(milliseconds: _songOffsetMs())
+        : null;
+    unawaited(_setSoundVolume(0));
     unawaited(
-      GhostVideoAudio.release(
-        this,
-        container,
-        songPosition: videoAt == null
-            ? null
-            : videoAt - Duration(milliseconds: _songOffsetMs()),
-      ),
+      GhostVideoAudio.release(this, container, songPosition: target),
     );
-    final exo = _exo;
-    if (exo != null && exo.value.isInitialized) {
-      unawaited(exo.setVolume(0));
-    }
-  }
-
-  /// El video toma el sonido y se pone en el segundo donde va la canción.
-  Future<void> _takeSound() async {
-    final container = _container;
-    if (container == null || !_videoSound) return;
-    await GhostVideoAudio.claim(this, container);
-    final exo = _exo;
-    if (exo != null && exo.value.isInitialized) {
-      await exo.setVolume(1);
-    }
+    _resetAlign();
   }
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    final state = WidgetsBinding.instance.lifecycleState;
-    _active = state == null || state == AppLifecycleState.resumed;
+    GhostVideoAudio.volume.addListener(_followVolume);
+    _active = _isActive(WidgetsBinding.instance.lifecycleState);
     unawaited(_open());
   }
 
   @override
   void didUpdateWidget(covariant GhostClipVideo oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.mode != widget.mode && widget.mode != GhostClipMode.video) {
-      _handBack();
-    }
     if (oldWidget.url != widget.url || oldWidget.mode != widget.mode) {
       unawaited(_open());
     } else if (oldWidget.isPlaying != widget.isPlaying) {
@@ -240,43 +415,17 @@ class _GhostClipVideoState extends State<GhostClipVideo>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final wasActive = _active;
-    _active = state == AppLifecycleState.resumed;
-    if (_videoSound && wasActive != _active) {
-      if (!_active) {
-        // Fuera de la app el video se pausa: la canción vuelve a sonar sola,
-        // en el segundo donde iba el video.
-        _handBack();
-      } else {
-        unawaited(() async {
-          final song = _songPosition();
-          if (song != null) {
-            await _seek(song + Duration(milliseconds: _songOffsetMs()));
-          }
-          await _takeSound();
-        }());
-      }
-    }
+    final active = _isActive(state);
+    // Fuera de la app el video se pausa y la canción sigue sola, en el mismo
+    // segundo. Al volver, el video retoma el sonido.
+    if (_active && !active) _handBack();
+    _active = active;
     unawaited(_syncPlayback());
-  }
-
-  ProviderContainer _containerNow() =>
-      _container ?? ProviderScope.containerOf(context, listen: false);
-
-  String? _songIdentity() {
-    try {
-      final snap = _containerNow().read(playerControllerProvider).value;
-      if (snap == null) return null;
-      return snap.trackId ?? '${snap.title}\u0000${snap.artist}';
-    } on Object {
-      return null;
-    }
   }
 
   Duration? _songPosition() {
     try {
-      final container = _containerNow();
-      return container.read(playerControllerProvider).value?.position;
+      return _container?.read(playerControllerProvider).value?.position;
     } on Object {
       return null;
     }
@@ -285,8 +434,7 @@ class _GhostClipVideoState extends State<GhostClipVideo>
   /// Ajuste de sincronía guardado para la canción que suena (ms).
   int _songOffsetMs() {
     try {
-      final container = _containerNow();
-      final snap = container.read(playerControllerProvider).value;
+      final snap = _container?.read(playerControllerProvider).value;
       if (snap == null) return 0;
       return GhostVideoChoices.instance.offsetFor(snap.title ?? '', snap.artist ?? '');
     } on Object {
@@ -353,9 +501,17 @@ class _GhostClipVideoState extends State<GhostClipVideo>
     _subs.clear();
     final mpv = _mpv;
     final exo = _exo;
+    final voice = _voice;
     _mpv = null;
     _mpvVideo = null;
     _exo = null;
+    _voice = null;
+    _voiceReady = false;
+    try {
+      await voice?.dispose();
+    } on Object {
+      // nada
+    }
     try {
       await mpv?.dispose();
     } on Object {
@@ -371,6 +527,9 @@ class _GhostClipVideoState extends State<GhostClipVideo>
 
   Future<void> _open() async {
     final generation = ++_generation;
+    // Mientras carga el video nuevo suena la canción.
+    _handBack();
+    _resetAlign();
     if (mounted) setState(() => _ready = false);
     await _close();
     if (!mounted || generation != _generation) return;
@@ -383,7 +542,6 @@ class _GhostClipVideoState extends State<GhostClipVideo>
         YouTubeClipCanvasResolver.headersByUrl[source.toString()] ??
         const <String, String>{};
     final videoMode = widget.mode == GhostClipMode.video;
-    _openedSongId = _songIdentity();
     var startAt = videoMode
         ? (_songPosition() ?? Duration.zero) + Duration(milliseconds: _songOffsetMs())
         : _start;
@@ -396,94 +554,96 @@ class _GhostClipVideoState extends State<GhostClipVideo>
         await _openExo(generation, source, headers, startAt);
       }
       if (!mounted || generation != _generation) return;
-      if (videoMode && _videoSound) {
-        // GhostMusic: el sonido sale del video. Ya no se corrige el video
-        // contra la canción (por eso iba adelantado o atrasado); solo se
-        // sigue cuando alguien adelanta o regresa la canción.
-        _videoEndHandled = false;
-        await _takeSound();
-        Duration? lastSong;
-        var lastAt = DateTime.now();
-        _syncTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
-          if (!_ready || _seeking) return;
-          unawaited(_setVideoRate(_songRate));
-          final song = _songPosition();
-          final now = DateTime.now();
-          if (song != null && lastSong != null && widget.isPlaying) {
-            final expected =
-                lastSong! + now.difference(lastAt) * _songRate;
-            if ((song - expected).abs() > const Duration(milliseconds: 2500)) {
-              _seeking = true;
-              unawaited(
-                _seek(song + Duration(milliseconds: _songOffsetMs()))
-                    .whenComplete(() => _seeking = false),
-              );
-            }
-          }
-          lastSong = song;
-          lastAt = now;
-          // Terminó el video antes que la canción: pasa a la siguiente.
-          final exo = _exo;
-          if (!_videoEndHandled &&
-              exo != null &&
-              exo.value.isInitialized &&
-              exo.value.duration > Duration.zero &&
-              exo.value.position >=
-                  exo.value.duration - const Duration(milliseconds: 400)) {
-            _videoEndHandled = true;
-            final container = _container;
-            if (container != null) {
-              unawaited(
-                container.read(playerControllerProvider.notifier).playNext(),
-              );
-            }
-          }
-        });
-      } else if (videoMode) {
-        // Mantiene el video junto a la canción. Desfases chicos se corrigen
-        // acelerando o frenando un poquito el video (sin saltos); solo si se
-        // va muy lejos se salta al punto correcto.
-        var lastSeek = DateTime.fromMillisecondsSinceEpoch(0);
-        _syncTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
-          if (!_ready || _seeking) return;
-          final song = _songNow();
-          final position = _position;
-          if (song == null || position == null) return;
-          final base = _songRate;
-          if (!widget.isPlaying || !_active) {
-            unawaited(_setVideoRate(base));
-            return;
-          }
-          final target = song + Duration(milliseconds: _songOffsetMs());
-          final drift = (position - target).inMilliseconds; // + = video adelantado
-          // En el iPhone cada salto por internet tarda; ahí se salta menos.
-          final ios = Platform.isIOS;
-          final seekLimit = ios ? 2500 : 1500;
-          final cooldown = Duration(seconds: ios ? 10 : 3);
-          if (drift.abs() > seekLimit) {
-            if (DateTime.now().difference(lastSeek) < cooldown) return;
-            lastSeek = DateTime.now();
-            _seeking = true;
-            final lead = Duration(milliseconds: ios ? 350 : 120);
-            unawaited(
-              _seek(target + lead).whenComplete(() {
-                _seeking = false;
-                unawaited(_setVideoRate(base));
-              }),
-            );
-            return;
-          }
-          if (drift.abs() > 90) {
-            final nudge = (1 - drift / 4000).clamp(0.92, 1.08);
-            unawaited(_setVideoRate(base * nudge));
-          } else {
-            unawaited(_setVideoRate(base));
-          }
-        });
+      if (videoMode) {
+        _syncTimer = Timer.periodic(
+          const Duration(milliseconds: 500),
+          (_) => unawaited(_tick()),
+        );
+        if (_videoSound) unawaited(_prepareVoice(generation, source));
       }
     } on Object catch (error) {
       clipLog('Video: ERROR al abrir $error');
       _setShowing(false);
+    }
+  }
+
+  DateTime _lastVideoSeek = DateTime.fromMillisecondsSinceEpoch(0);
+
+  Future<void> _tick() async {
+    if (_ticking || _seeking || !_ready) return;
+    _ticking = true;
+    try {
+      final song = _songNow();
+      if (song == null) return;
+      final base = _songRate;
+      final voice = _voice;
+      if (voice != null && (base - _voiceRate).abs() >= 0.004) {
+        _voiceRate = base;
+        await voice.setPlaybackSpeed(base);
+      }
+      if (_owns) {
+        await _followWhileOwning();
+        if (!_owns) return;
+        // El sonido manda. Si va en el mismo reproductor que la imagen no hay
+        // nada que corregir; si va aparte, la imagen lo sigue.
+        final sound = await _freshPosition(_voice);
+        if (sound == null || !widget.isPlaying || !_active) {
+          await _setVideoRate(base);
+          return;
+        }
+        await _keepVideoAt(sound, base);
+        return;
+      }
+      if (!widget.isPlaying || !_active) {
+        await _setVideoRate(base);
+        return;
+      }
+      final target = song + Duration(milliseconds: _songOffsetMs());
+      if (_videoSound && _voiceReady) {
+        await _alignAndTake(target);
+        // Con el sonido en el mismo reproductor, ya se movió todo junto.
+        if (_voice == null) {
+          await _setVideoRate(base);
+          return;
+        }
+        if (_owns) return;
+      }
+      await _keepVideoAt(target, base);
+    } on Object catch (error) {
+      clipLog('Video: sincronía $error');
+    } finally {
+      _ticking = false;
+    }
+  }
+
+  /// Mantiene la imagen en [target]. Desfases chicos se corrigen acelerando o
+  /// frenando un poquito el video (sin saltos); solo si se va muy lejos se
+  /// salta al punto correcto.
+  Future<void> _keepVideoAt(Duration target, double base) async {
+    final position = _exo != null ? await _freshPosition(_exo) : _position;
+    if (position == null) return;
+    final drift = (position - target).inMilliseconds; // + = video adelantado
+    // En el iPhone cada salto por internet tarda; ahí se salta menos.
+    final ios = Platform.isIOS;
+    final seekLimit = ios ? 2500 : 1500;
+    final cooldown = Duration(seconds: ios ? 10 : 3);
+    if (drift.abs() > seekLimit) {
+      if (DateTime.now().difference(_lastVideoSeek) < cooldown) return;
+      _lastVideoSeek = DateTime.now();
+      _seeking = true;
+      try {
+        await _seek(target + Duration(milliseconds: ios ? 350 : 120));
+      } finally {
+        _seeking = false;
+      }
+      await _setVideoRate(base);
+      return;
+    }
+    if (drift.abs() > 90) {
+      final nudge = (1 - drift / 4000).clamp(0.92, 1.08);
+      await _setVideoRate(base * nudge);
+    } else {
+      await _setVideoRate(base);
     }
   }
 
@@ -527,7 +687,17 @@ class _GhostClipVideoState extends State<GhostClipVideo>
       // Sin pista de audio ni salida de audio: no pelea con la música ni con
       // el DAC (eso causaba distorsión por ratos).
       await (native.setProperty('aid', 'no') as Future<void>);
-      await (native.setProperty('ao', 'null') as Future<void>);
+      if (_videoSound) {
+        // El video suena por la misma salida que elegiste para la música.
+        await player.setVolume(0);
+        await (native.setProperty(
+              'audio-device',
+              GhostSoundSettings.instance.outputDevice,
+            )
+            as Future<void>);
+      } else {
+        await (native.setProperty('ao', 'null') as Future<void>);
+      }
       await (native.setProperty('vid', 'auto') as Future<void>);
       await GhostProxy.applyToMpv(native);
       // El video va a la misma velocidad que la música (PC).
@@ -661,6 +831,14 @@ class _GhostClipVideoState extends State<GhostClipVideo>
 
   Future<void> _syncPlayback() async {
     final shouldPlay = widget.isPlaying && _active;
+    final voice = _voice;
+    if (voice != null && voice.value.isInitialized) {
+      if (shouldPlay && !voice.value.isPlaying) {
+        await voice.play();
+      } else if (!shouldPlay && voice.value.isPlaying) {
+        await voice.pause();
+      }
+    }
     final mpv = _mpv;
     if (mpv != null) {
       if (shouldPlay && !mpv.state.playing) {
@@ -681,8 +859,9 @@ class _GhostClipVideoState extends State<GhostClipVideo>
 
   @override
   void dispose() {
-    // Al salir del video, la canción vuelve a sonar donde iba el video.
-    if (_videoSound) _handBack();
+    // Al salir del video, la canción sigue donde iba el video.
+    _handBack();
+    GhostVideoAudio.volume.removeListener(_followVolume);
     _generation++;
     final rateListener = _rateListener;
     if (rateListener != null) {
@@ -760,13 +939,16 @@ class GhostFullscreenVideoBackground extends StatelessWidget {
             child: const ColoredBox(color: Colors.black),
           ),
         ),
-        GhostClipVideo(
-          key: ValueKey('bg-${url.removeFragment()}-${mode.name}'),
-          url: url,
-          isPlaying: isPlaying,
-          mode: mode,
-          reportVisibility: mode == GhostClipMode.canvas,
-          zoomLandscape: true,
+        ValueListenableBuilder<bool>(
+          valueListenable: ghostMiniWindowOpen,
+          builder: (context, mini, _) => GhostClipVideo(
+            key: ValueKey('bg-${url.removeFragment()}-${mode.name}'),
+            url: url,
+            isPlaying: isPlaying && !mini,
+            mode: mode,
+            reportVisibility: mode == GhostClipMode.canvas,
+            zoomLandscape: true,
+          ),
         ),
         // Oscurece arriba y abajo para que se lean los textos y botones.
         const IgnorePointer(
@@ -836,6 +1018,14 @@ class GhostVideoModeView extends ConsumerWidget {
                       onPressed: onCollapse,
                     ),
                   const Spacer(),
+                  if (GhostMiniWindow.supported) ...[
+                    _PillButton(
+                      icon: Icons.picture_in_picture_alt_rounded,
+                      label: 'Mini',
+                      onTap: () => unawaited(GhostMiniWindow.open()),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
                   _PillButton(
                     icon: Icons.music_note_rounded,
                     label: 'Música',
@@ -876,11 +1066,17 @@ class GhostVideoModeView extends ConsumerWidget {
                             ),
                           ),
                         )
-                      : ValueListenableBuilder<bool>(
-                          valueListenable: ghostLandscapeOpen,
-                          // Mientras está abierta la vista horizontal, este
-                          // video se apaga: dos videos HD a la vez trababan todo.
-                          builder: (context, landscape, _) => landscape
+                      : ListenableBuilder(
+                          listenable: Listenable.merge([
+                            ghostLandscapeOpen,
+                            ghostMiniWindowOpen,
+                          ]),
+                          // Mientras está abierta la vista horizontal (o el
+                          // mini reproductor de PC), este video se apaga: dos
+                          // videos HD a la vez trababan todo.
+                          builder: (context, _) =>
+                              ghostLandscapeOpen.value ||
+                                  ghostMiniWindowOpen.value
                               ? const ColoredBox(color: Colors.black)
                               : GhostYoutubeVideoFrame(
                                   url: url,

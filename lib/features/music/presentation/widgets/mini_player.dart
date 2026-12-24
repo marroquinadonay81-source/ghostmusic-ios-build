@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../../themes/ghost_themes.dart';
 import '../../../sound/ghost_speed.dart';
+import '../../../sound/ghost_mini_window.dart';
+import '../../../sound/ghost_video_audio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
@@ -359,10 +361,13 @@ class MiniPlayer extends ConsumerWidget {
       onPressed: () =>
           ref.read(playerControllerProvider.notifier).cycleRepeatMode(),
     );
-    final desktopVolume = _MiniVolumeControl(
-      key: const ValueKey('mini-player-volume-control'),
-      volume: presentation.volume,
-      tooltip: strings.volume,
+    final desktopVolume = ValueListenableBuilder<double?>(
+      valueListenable: GhostVideoAudio.volume,
+      builder: (context, videoVolume, _) => _MiniVolumeControl(
+        key: const ValueKey('mini-player-volume-control'),
+        volume: videoVolume ?? presentation.volume,
+        tooltip: strings.volume,
+      ),
     );
     final desktopLyrics = _MiniTransportButton(
       key: const ValueKey('mini-player-lyrics-control'),
@@ -646,6 +651,17 @@ class MiniPlayer extends ConsumerWidget {
                                               ),
                                               const SizedBox(width: 6),
                                               desktopLyrics,
+                                              if (GhostMiniWindow.supported)
+                                                _MiniTransportButton(
+                                                  tooltip: 'Mini reproductor',
+                                                  icon: Icons
+                                                      .picture_in_picture_alt_rounded,
+                                                  dimension: 40,
+                                                  iconSize: 21,
+                                                  onPressed: () => unawaited(
+                                                    GhostMiniWindow.open(),
+                                                  ),
+                                                ),
                                               const SizedBox(width: 4),
                                               Flexible(child: desktopVolume),
                                             ],
