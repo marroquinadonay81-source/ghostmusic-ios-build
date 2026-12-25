@@ -241,18 +241,20 @@ Future<void> ghostRelinkDeviceTracks(
 }
 
 /// iPhone: cada actualización cambia la carpeta de la app. Al abrir, las
-/// canciones enlazadas que ya no están en su ruta vieja se buscan en la
-/// carpeta Documents nueva. Devuelve true si cambió alguna.
+/// canciones (enlazadas y descargadas) que ya no están en su ruta vieja se
+/// buscan en la carpeta Documents nueva. Si no, la limpieza de descargas creía
+/// que se habían borrado. Devuelve true si cambió alguna.
 Future<bool> ghostRebaseIosDeviceTracks(LibraryRepository repository) async {
   if (kIsWeb || !Platform.isIOS) return false;
   try {
     final docs = (await getApplicationDocumentsDirectory()).path;
-    final linked = (await repository.getLocalTracks())
-        .where(isGhostDeviceLibraryTrack)
-        .toList(growable: false);
+    final linked = await repository.getLocalTracks();
     var changed = false;
     for (final track in linked) {
-      if (await File(track.filePath).exists()) continue;
+      if (track.filePath.trim().isEmpty ||
+          await File(track.filePath).exists()) {
+        continue;
+      }
       const marker = '/Documents/';
       final at = track.filePath.indexOf(marker);
       if (at < 0) continue;
@@ -266,9 +268,17 @@ Future<bool> ghostRebaseIosDeviceTracks(LibraryRepository repository) async {
         candidate = moved;
       }
       final art = track.thumbnailUrl;
+      final thumb = track.thumbnailPath;
+      final thumbAt = thumb?.indexOf(marker) ?? -1;
+      final movedThumb = thumb == null || thumbAt < 0
+          ? null
+          : '$docs/${thumb.substring(thumbAt + marker.length)}';
       await repository.saveLocalTrack(
         track.copyWith(
           filePath: candidate,
+          thumbnailPath: movedThumb != null && await File(movedThumb).exists()
+              ? movedThumb
+              : null,
           thumbnailUrl: art != null && isDeviceAudioArtworkSource(art)
               ? deviceAudioArtworkSourceForUri(candidate)
               : art,

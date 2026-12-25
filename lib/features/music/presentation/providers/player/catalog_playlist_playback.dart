@@ -62,11 +62,15 @@ List<CatalogPlaybackItem> catalogPlaylistPlaybackItems(
         ? catalog.youtubeVideoId
         : rawVideoId;
     final localId = entry.localTrackId?.trim();
-    final saved = localId != null && localId.isNotEmpty
+    final registered = localId != null && localId.isNotEmpty
         ? localsById[localId]
         : videoId == null
         ? null
         : localsByVideoId[videoId];
+    // En el iPhone la dirección guardada cambia con cada actualización.
+    final saved = registered == null || files == null
+        ? registered
+        : files.current(registered);
     final local =
         files?.betterThan(
           saved,
@@ -74,7 +78,8 @@ List<CatalogPlaybackItem> catalogPlaylistPlaybackItems(
           catalog.artists,
           catalog.duration,
         ) ??
-        saved;
+        saved ??
+        (videoId == null ? registered : null);
     final remote = videoId == null
         ? null
         : trackInfoFromCatalogTrack(catalog, videoId: videoId);

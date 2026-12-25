@@ -193,6 +193,11 @@ public class GhostLockArtworkPlugin: NSObject, FlutterPlugin {
         text: args["text"] as? String ?? ""
       )
       result(nil)
+    case "setSongMuted":
+      // Modo Video: suena el video y la canción sigue por detrás callada.
+      let args = call.arguments as? [String: Any] ?? [:]
+      GhostEq.songMuted = (args["muted"] as? Bool) ?? false
+      result(nil)
     case "setPitch":
       // Tono sin cambiar la velocidad (sonido por canción / Audio Lab).
       let args = call.arguments as? [String: Any] ?? [:]
@@ -1069,6 +1074,8 @@ enum GhostEq {
   /// Cuánta voz queda con "Cantar" (0 = nada, como Apple Music Sing).
   static var karaokeVocals: Float = 0.15
   static var pitch: Float = 1
+  /// La canción (no el video) sale en silencio total.
+  static var songMuted = false
   static var reverbMix: Float = 0
   static var reverbSize: Float = 0.5
   static var reverbDamp: Float = 0.5
@@ -1180,6 +1187,8 @@ enum GhostEq {
         guard item.audioMix == nil else { return }
         let context = GhostTapContext()
         context.item = item
+        // Las canciones vienen de just_audio; los videos, de video_player.
+        context.isSong = NSStringFromClass(type(of: item)).contains("IndexedPlayerItem")
         let info = Unmanaged.passRetained(context).toOpaque()
         var callbacks = MTAudioProcessingTapCallbacks(
           version: kMTAudioProcessingTapCallbacksVersion_0,
@@ -1228,6 +1237,8 @@ extension AVQueuePlayer {
 
 /// Estado de los filtros de una canción (cada tap tiene el suyo).
 final class GhostTapContext {
+  /// Es la canción, no el sonido de un video.
+  var isSong = false
   private static let maxChannels = 8
   var sampleRate: Float = 44100
   var supported = false
@@ -1997,7 +2008,13 @@ private let ghostTapProcess: MTAudioProcessingTapProcessCallback = {
   )
   guard status == noErr else { return }
   let start = range.start.isValid ? CMTimeGetSeconds(range.start) : .nan
-  ghostContext(tap).process(bufferList, frames: Int(numberFramesOut.pointee), startTime: start)
+  let context = ghostContext(tap)
+  context.process(bufferList, frames: Int(numberFramesOut.pointee), startTime: start)
+  if context.isSong && GhostEq.songMuted {
+    for buffer in UnsafeMutableAudioBufferListPointer(bufferList) {
+      if let data = buffer.mData { memset(data, 0, Int(buffer.mDataByteSize)) }
+    }
+  }
 }
 
 // MARK: - Vibración al ritmo

@@ -546,7 +546,21 @@ class GhostFlacResolver extends ChangeNotifier {
       final file = File(cleanPath);
       if (!file.existsSync()) return null;
       raf = file.openSync(mode: FileMode.read);
-      final bytes = raf.readSync(64);
+      var bytes = raf.readSync(64);
+      if (bytes.length >= 10 &&
+          bytes[0] == 0x49 &&
+          bytes[1] == 0x44 &&
+          bytes[2] == 0x33) {
+        // Algunos FLAC traen etiquetas ID3 antes: se saltan para leer los
+        // bits y kHz de verdad.
+        final tagSize =
+            ((bytes[6] & 0x7F) << 21) |
+            ((bytes[7] & 0x7F) << 14) |
+            ((bytes[8] & 0x7F) << 7) |
+            (bytes[9] & 0x7F);
+        raf.setPositionSync(10 + tagSize);
+        bytes = raf.readSync(64);
+      }
       if (bytes.length < 26) return null;
       int flacOffset = -1;
       for (var i = 0; i <= bytes.length - 22; i++) {

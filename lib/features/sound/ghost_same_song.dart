@@ -109,16 +109,16 @@ class GhostSongGroups<T> {
     _Known<T>? best;
     var bestGap = 1 << 30;
     for (final item in known) {
-      final sameArtist =
-          (names.isEmpty && item.artists.isEmpty) ||
-          names.any(item.artists.contains);
-      if (!sameArtist) continue;
       final a = duration;
       final b = item.duration;
-      var gap = 5;
-      if (a != null && b != null && a > Duration.zero && b > Duration.zero) {
-        gap = (a - b).inMilliseconds.abs() ~/ 1000;
-        if (gap > 4) continue;
+      final timed =
+          a != null && b != null && a > Duration.zero && b > Duration.zero;
+      final gap = timed ? (a - b).inMilliseconds.abs() ~/ 1000 : 7;
+      if (timed && gap > 6) continue;
+      if (!names.any(item.artists.contains)) {
+        // Un archivo sin artista cuenta solo si dura lo mismo.
+        final unknown = names.isEmpty || item.artists.isEmpty;
+        if (!unknown || !timed || gap > 3) continue;
       }
       if (gap < bestGap) {
         best = item;
@@ -152,8 +152,46 @@ class GhostSongGroups<T> {
   }
 }
 
+/// Un archivo tuyo sin artista en sus etiquetas devuelve una lista vacía.
 Iterable<String> ghostTrackArtists(LocalTrack track) =>
-    track.artists.isNotEmpty ? track.artists : [track.artist];
+    track.artists.isNotEmpty
+    ? track.artists
+    : track.isExternal
+    ? const <String>[]
+    : [track.artist];
+
+final RegExp _fileToken = RegExp(r'\s*\[[0-9a-fA-F]{8,}\]');
+final RegExp _copyNumber = RegExp(r'\s+(?:\(\d{1,2}\)|\d)$');
+final RegExp _trackNumber = RegExp(r'^\d{1,3}(?:\s*[.\-_)]\s*|\s+)');
+
+/// Otros nombres con los que se puede reconocer un archivo cuando sus
+/// etiquetas vienen raras: "01 Judas", "Lady Gaga - Judas", "Judas 2"…
+Iterable<(String, Iterable<String>)> _namesFromFile(LocalTrack track) sync* {
+  final path = track.filePath;
+  if (path.startsWith('content:')) return;
+  var name = path.split(RegExp(r'[/\\]')).last;
+  final dot = name.lastIndexOf('.');
+  if (dot > 0) name = name.substring(0, dot);
+  name = name.replaceAll(_fileToken, '').trim();
+  final artists = ghostTrackArtists(track);
+  final options = <String>{
+    name,
+    name.replaceFirst(_copyNumber, ''),
+    name.replaceFirst(_trackNumber, ''),
+    name.replaceFirst(_trackNumber, '').replaceFirst(_copyNumber, ''),
+  };
+  for (final option in options) {
+    if (option.isEmpty) continue;
+    yield (option, artists);
+    final dash = option.indexOf(' - ');
+    if (dash <= 0) continue;
+    final left = option.substring(0, dash).trim();
+    final right = option.substring(dash + 3).trim();
+    if (left.isEmpty || right.isEmpty) continue;
+    yield (right, [left]);
+    yield (left, [right]);
+  }
+}
 
 /// Una sola vez cada canción, con el archivo de mejor calidad que haya. A
 /// igual calidad se queda la que viene primero.
@@ -180,19 +218,40 @@ List<LocalTrack> ghostWithoutRepeats(Iterable<LocalTrack> tracks) {
 
 /// Los archivos que tenés en el equipo, para encontrar el de una canción.
 class GhostLocalSongIndex {
-  GhostLocalSongIndex(Iterable<LocalTrack> files) {
-    for (final file in files) {
-      if (file.filePath.trim().isEmpty) continue;
+  GhostLocalSongIndex(
+    Iterable<LocalTrack> files, {
+    Map<String, LocalTrack?> checked = const {},
+  }) : _checked = checked {
+    final usable = files
+        .where((file) => file.filePath.trim().isNotEmpty)
+        .toList(growable: false);
+    void add(LocalTrack file, String title, Iterable<String> artists) {
       final quality = ghostFileQuality(file);
       _groups.add(
         file,
-        title: file.title,
-        artists: ghostTrackArtists(file),
+        title: title,
+        artists: artists,
         duration: file.duration,
         better: (current) => quality > ghostFileQuality(current),
       );
     }
+
+    for (final file in usable) {
+      add(file, file.title, ghostTrackArtists(file));
+    }
+    for (final file in usable) {
+      for (final (title, artists) in _namesFromFile(file)) {
+        add(file, title, artists);
+      }
+    }
   }
+
+  /// Descargas revisadas: con su dirección de ahora, o null si el archivo ya
+  /// no está.
+  final Map<String, LocalTrack?> _checked;
+
+  LocalTrack? current(LocalTrack track) =>
+      _checked.containsKey(track.id) ? _checked[track.id] : track;
 
   final GhostSongGroups<LocalTrack> _groups = GhostSongGroups<LocalTrack>();
 

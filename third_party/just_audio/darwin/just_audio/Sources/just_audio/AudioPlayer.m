@@ -708,6 +708,8 @@
         _player.rate = _speed;
     }
     [_player setVolume:_volume];
+    // GhostMusic: volume 0 is a hard mute (video mode plays its own sound).
+    _player.muted = _volume <= 0.0001f;
     [self broadcastPlaybackEvent];
 
     if (_loadResult && (_indexedAudioSources.count == 0 || !_player.currentItem ||
@@ -1085,6 +1087,7 @@
     _volume = volume;
     if (_player) {
         [_player setVolume:volume];
+        _player.muted = volume <= 0.0001f;
     }
 }
 

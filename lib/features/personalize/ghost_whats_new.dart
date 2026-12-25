@@ -34,6 +34,34 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.7.3',
+    date: '25 dic 2026',
+    intro: 'El video ya no suena doble 🎬',
+    improvements: <String>[
+      'Si bajás el Centro de Control o las notificaciones, el video sigue '
+          'tranquilo, sin cortes.',
+    ],
+    fixes: <String>[
+      'En iPhone, con el video puesto se oía la canción dos veces, como con '
+          'eco. Ahora solo suena el video.',
+    ],
+  ),
+  GhostRelease(
+    version: '1.7.2',
+    date: '25 dic 2026',
+    intro: 'Tu música en Hi-Res, reconocida otra vez 🎧',
+    improvements: <String>[
+      'Si una canción de Favoritos la tenés en tus archivos, la app la '
+          'encuentra aunque el archivo se llame distinto.',
+    ],
+    fixes: <String>[
+      'Tus canciones locales salían con la nubecita, como si no las tuvieras. '
+          'Ya les sale su chequecito y la calidad real.',
+      'En iPhone, al actualizar la app ya no se le olvida dónde está tu '
+          'música descargada.',
+    ],
+  ),
+  GhostRelease(
     version: '1.7.1',
     date: '25 dic 2026',
     intro: 'Cambio de look en el celular y en Linux ✨',

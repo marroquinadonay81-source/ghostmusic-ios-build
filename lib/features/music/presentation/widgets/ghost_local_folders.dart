@@ -70,14 +70,34 @@ class GhostLocalFolders extends ChangeNotifier {
 
   bool get isFiltering => _loaded && !showAll && selected.isNotEmpty;
 
+  /// En el iPhone la carpeta de la app cambia de dirección con cada
+  /// actualización: se compara solo lo que va después de Documents.
+  static String _stable(String id) {
+    final at = id.indexOf('/Documents');
+    return at < 0 ? id : id.substring(at);
+  }
+
+  bool _isSelected(String id, Set<String> stable) =>
+      selected.contains(id) || stable.contains(_stable(id));
+
+  Set<String> get _stableSelected => selected.map(_stable).toSet();
+
+  bool isSelected(String id) => _isSelected(id, _stableSelected);
+
   List<DeviceAudioTrack> filterTracks(List<DeviceAudioTrack> tracks) {
     if (!isFiltering) return tracks;
-    return tracks.where((t) => selected.contains(t.folderId)).toList(growable: false);
+    final stable = _stableSelected;
+    return tracks
+        .where((t) => _isSelected(t.folderId, stable))
+        .toList(growable: false);
   }
 
   List<DeviceAudioFolder> filterFolders(List<DeviceAudioFolder> folders) {
     if (!isFiltering) return folders;
-    return folders.where((f) => selected.contains(f.id)).toList(growable: false);
+    final stable = _stableSelected;
+    return folders
+        .where((f) => _isSelected(f.id, stable))
+        .toList(growable: false);
   }
 }
 
@@ -115,7 +135,7 @@ class _FolderPickerSheetState extends State<_FolderPickerSheet> {
     final store = GhostLocalFolders.instance;
     _all = store.showAll;
     final known = widget.folders.map((f) => f.id).toSet();
-    _picked = store.selected.where(known.contains).toSet();
+    _picked = known.where(store.isSelected).toSet();
     if (_picked.isEmpty) _picked = Set<String>.of(known);
   }
 

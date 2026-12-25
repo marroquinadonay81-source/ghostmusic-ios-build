@@ -282,15 +282,20 @@ class _GhostClipVideoState extends State<GhostClipVideo>
     _container = ProviderScope.containerOf(context, listen: false);
   }
 
-  /// En el celular el video se pausa al salir de la app. En la computadora
-  /// sigue aunque estés en otra ventana; solo se pausa si está minimizada.
-  bool _isActive(AppLifecycleState? state) {
-    if (state == null || state == AppLifecycleState.resumed) return true;
-    return _useMpv && state == AppLifecycleState.inactive;
-  }
+  /// El video se pausa al salir de la app (o al minimizarla en PC). Abrir el
+  /// Centro de Control o las notificaciones no es salir: ahí sigue igual, sin
+  /// pasarle el sonido a la canción y de vuelta.
+  bool _isActive(AppLifecycleState? state) =>
+      state == null ||
+      state == AppLifecycleState.resumed ||
+      state == AppLifecycleState.inactive;
+
+  /// Este video tiene el volumen subido.
+  bool _loud = false;
 
   /// Volumen de lo que suena del video.
   Future<void> _setSoundVolume(double volume) async {
+    _loud = volume > 0;
     try {
       final mpv = _mpv;
       if (mpv != null) {
@@ -820,6 +825,8 @@ class _GhostClipVideoState extends State<GhostClipVideo>
         await _keepVideoAt(sound, base);
         return;
       }
+      // Ya no tiene el sonido: que no se quede sonando junto con la canción.
+      if (_loud) await _setSoundVolume(0);
       if (widget.mode == GhostClipMode.video) {
         await _finishUserSeek(owning: false);
       }

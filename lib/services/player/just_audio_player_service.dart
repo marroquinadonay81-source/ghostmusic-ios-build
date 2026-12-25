@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter/widgets.dart';
 import 'package:just_audio/just_audio.dart';
 
@@ -137,10 +138,28 @@ class JustAudioPlayerService
   /// En modo Video suena el video: la canción sigue por detrás en silencio.
   bool _ghostMuted = false;
 
+  static const MethodChannel _iosAudio = MethodChannel(
+    'ghost_music/lock_artwork',
+  );
+
+  /// iPhone: con el volumen en 0 la canción se seguía oyendo debajo del video.
+  /// Aquí se calla en el propio sonido que sale del reproductor.
+  static Future<void> _muteSongOnIos(bool muted) async {
+    if (!Platform.isIOS) return;
+    try {
+      await _iosAudio
+          .invokeMethod<void>('setSongMuted', {'muted': muted})
+          .timeout(const Duration(seconds: 1));
+    } on Object {
+      // Queda el volumen en 0.
+    }
+  }
+
   @override
   Future<void> setGhostMuted(bool muted) async {
     _ghostMuted = muted;
-    if (_disposed) return;
+    await _muteSongOnIos(muted);
+    if (_disposed || _ghostMuted != muted) return;
     if (muted) {
       // Todos los reproductores: también el que prepara la siguiente y el que
       // se está terminando de apagar.

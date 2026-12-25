@@ -253,7 +253,10 @@ class GhostLibrary {
 /// arma una vez y solo cambia cuando cambia tu música.
 final ghostLibraryProvider = Provider.autoDispose<GhostLibrary>((ref) {
   return GhostLibrary.build(
-    ref.watch(ghostDeviceTracksProvider),
+    [
+      ...ref.watch(ghostDeviceTracksProvider),
+      ...?ref.watch(ghostLooseDownloadsProvider).value,
+    ],
     ref.watch(libraryTracksProvider).value ?? const <LocalTrack>[],
     ref.watch(appStringsProvider.select((s) => s.unknownArtist)),
     saved: ref.watch(ghostSavedCatalogProvider).value ?? const <LocalTrack>[],

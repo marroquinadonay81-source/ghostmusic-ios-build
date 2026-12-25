@@ -13,6 +13,8 @@ typedef LocalAudioUsabilityProbe = Future<bool> Function(String path);
 Future<bool> probeUsableLocalAudio(String path) async {
   final normalized = path.trim();
   if (normalized.isEmpty) return false;
+  // Android: tu música local viene del sistema, no de una carpeta.
+  if (normalized.startsWith('content:')) return true;
   try {
     final file = File(normalized);
     return await file.exists() && await file.length() > 0;
