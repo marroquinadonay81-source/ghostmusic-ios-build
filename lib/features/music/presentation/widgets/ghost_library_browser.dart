@@ -18,12 +18,16 @@ import '../../../../core/utils/duration_formatter.dart';
 import '../../../../services/local_media/local_media_providers.dart';
 import '../../../../services/player/player_service.dart';
 import '../../../sound/ghost_device_library.dart';
+import '../../../sound/ghost_local_index.dart';
 import '../../../sound/ghost_online_artwork.dart';
+import '../../../sound/ghost_same_song.dart';
 import '../../../sound/ghost_sound_widgets.dart';
 import '../../domain/entities/device_audio_track.dart';
 import '../../domain/entities/local_track.dart';
+import '../../domain/entities/track_info.dart';
 import '../providers/music_providers.dart';
 import 'ghost_local_folders.dart';
+import 'playlist_actions.dart';
 import 'source_image.dart';
 
 // ---------------------------------------------------------------- datos ----
@@ -66,6 +70,66 @@ class GhostLibGenre {
   String? get art => tracks.map(ghostLibArt).whereType<String>().firstOrNull;
 }
 
+/// Una canción guardada (Me gusta o una playlist) que no está descargada:
+/// suena por internet, así que no tiene archivo.
+bool ghostIsStreamedTrack(LocalTrack track) => track.filePath.isEmpty;
+
+TrackInfo _streamedInfo(LocalTrack track) => TrackInfo(
+  id: track.sourceId ?? track.id,
+  title: track.title,
+  artist: track.artist,
+  artists: track.artists,
+  artistBrowseIds: track.artistBrowseIds,
+  album: track.album,
+  duration: track.duration,
+  thumbnailUrl: track.thumbnailUrl,
+  catalogThumbnailUrl: track.catalogThumbnailUrl,
+  url:
+      track.sourceUrl ??
+      'https://www.youtube.com/watch?v=${track.sourceId ?? track.id}',
+  metadataSource: track.metadataSource,
+);
+
+/// Lo que guardaste en Me gusta y en tus playlists, esté descargado o no.
+final ghostSavedCatalogProvider = FutureProvider<List<LocalTrack>>((ref) async {
+  final playlists = await ref.watch(playlistsControllerProvider.future);
+  final catalogs = await Future.wait([
+    for (final playlist in playlists)
+      if (playlist.deletedAt == null)
+        ref.watch(catalogPlaylistProvider(playlist.id).future),
+  ]);
+  final byVideo = <String, LocalTrack>{};
+  for (final catalog in catalogs) {
+    if (catalog == null) continue;
+    for (final entry in catalog.entries) {
+      if (entry.isDeleted) continue;
+      final videoId = entry.videoId?.trim() ?? '';
+      if (videoId.isEmpty) continue;
+      final known = byVideo[videoId];
+      // Si está en varias listas, cuenta la primera vez que la guardaste.
+      if (known != null && !entry.createdAt.isBefore(known.addedAt)) continue;
+      final info = trackInfoFromCatalogTrack(entry.track, videoId: videoId);
+      byVideo[videoId] = LocalTrack(
+        id: videoId,
+        title: info.title,
+        artist: info.artist,
+        artists: info.artists,
+        artistBrowseIds: info.artistBrowseIds,
+        album: info.album,
+        duration: info.duration,
+        thumbnailUrl: info.thumbnailUrl,
+        catalogThumbnailUrl: info.catalogThumbnailUrl,
+        sourceUrl: info.url,
+        sourceId: videoId,
+        metadataSource: info.metadataSource,
+        filePath: '',
+        addedAt: entry.createdAt,
+      );
+    }
+  }
+  return byVideo.values.toList(growable: false);
+});
+
 /// Toda la biblioteca ya ordenada.
 class GhostLibrary {
   GhostLibrary(this.songs, this.recent, this.albums, this.artists, this.genres);
@@ -79,28 +143,37 @@ class GhostLibrary {
   static GhostLibrary build(
     List<DeviceAudioTrack> device,
     List<LocalTrack> downloads,
-    String unknownArtist,
-  ) {
+    String unknownArtist, {
+    List<LocalTrack> saved = const <LocalTrack>[],
+  }) {
     final now = DateTime.now();
+    // De lo guardado, solo lo que no está ya descargado.
+    final downloadedIds = <String>{
+      for (final t in downloads) ...[t.id, t.sourceId?.trim() ?? ''],
+    };
+    final streamed = saved
+        .where((t) => !downloadedIds.contains(t.id))
+        .toList(growable: false);
     // Etiquetas del archivo (género, pista, disco, año) por canción.
     final meta = <String, DeviceAudioTrack>{for (final d in device) d.id: d};
-    final all = <LocalTrack>[
+    final seen = <String>{};
+    // La misma canción en Me gusta, en tus descargas y en tu carpeta sale una
+    // sola vez, con el archivo de mejor calidad.
+    final songs = ghostWithoutRepeats([
       ...downloads.where((t) => !t.isExternal),
       for (final d in device)
         d.toTransientLocalTrack(unknownArtist: unknownArtist, addedAt: now),
-    ];
-    final seen = <String>{};
-    // GhostMusic: tampoco se repite la misma canción que está en tus
-    // descargas y en tu carpeta de música (se queda la primera: la descarga).
-    final seenSongs = <String>{};
-    final songs = all
-        .where((t) => seen.add(t.id))
-        .where((t) => seenSongs.add(ghostSongKey(t.title, t.artist, t.duration)))
-        .toList()
+      ...streamed,
+    ].where((t) => seen.add(t.id)))
       ..sort((a, b) => _sortKey(a.title).compareTo(_sortKey(b.title)));
 
-    final recent = downloads.where((t) => !t.isExternal).toList()
+    final added = [...downloads.where((t) => !t.isExternal), ...streamed]
       ..sort((a, b) => b.addedAt.compareTo(a.addedAt));
+    final files = GhostLocalSongIndex(songs);
+    final recent = [
+      for (final t in ghostWithoutRepeats(added))
+        files.betterThan(t, t.title, ghostTrackArtists(t), t.duration) ?? t,
+    ];
 
     final albumMap = <String, GhostLibAlbum>{};
     for (final t in songs) {
@@ -175,6 +248,17 @@ class GhostLibrary {
     return GhostLibrary(songs, recent, albums, artists, genres);
   }
 }
+
+/// La biblioteca completa: descargas, tus archivos, Me gusta y playlists. Se
+/// arma una vez y solo cambia cuando cambia tu música.
+final ghostLibraryProvider = Provider.autoDispose<GhostLibrary>((ref) {
+  return GhostLibrary.build(
+    ref.watch(ghostDeviceTracksProvider),
+    ref.watch(libraryTracksProvider).value ?? const <LocalTrack>[],
+    ref.watch(appStringsProvider.select((s) => s.unknownArtist)),
+    saved: ref.watch(ghostSavedCatalogProvider).value ?? const <LocalTrack>[],
+  );
+});
 
 String? ghostLibArt(LocalTrack t) {
   for (final s in [t.thumbnailPath, t.catalogThumbnailUrl, t.thumbnailUrl]) {
@@ -253,6 +337,20 @@ Future<void> _play(
   final player = ref.read(playerControllerProvider.notifier);
   if (shuffle != null) player.setShuffleEnabled(shuffle);
   try {
+    if (queue.any(ghostIsStreamedTrack)) {
+      // Mezcla de descargadas y de internet: cada una suena de donde esté.
+      RecommendationPlaybackItem item(LocalTrack t) =>
+          RecommendationPlaybackItem(
+            track: _streamedInfo(t),
+            localTrack: ghostIsStreamedTrack(t) ? null : t,
+          );
+      await player.playRecommendation(
+        item(selected),
+        queue: queue.map(item).toList(growable: false),
+        queueSourceId: sourceId,
+      );
+      return;
+    }
     await player.playLocal(
       selected,
       queue: queue,
@@ -949,6 +1047,9 @@ class _LibScaffold extends StatelessWidget {
   }
 }
 
+/// PC con el reproductor arriba: estas barritas sobran y no se muestran.
+bool ghostHideNowPlayingStrips = false;
+
 /// Barrita de lo que suena, para no perderlo mientras navegás.
 class _NowPlayingStrip extends ConsumerWidget {
   const _NowPlayingStrip();
@@ -957,7 +1058,9 @@ class _NowPlayingStrip extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final snap = ref.watch(playerControllerProvider).value;
     final title = snap?.title?.trim() ?? '';
-    if (title.isEmpty) return const SizedBox.shrink();
+    if (title.isEmpty || ghostHideNowPlayingStrips) {
+      return const SizedBox.shrink();
+    }
     final player = ref.read(playerControllerProvider.notifier);
     final playing =
         snap?.status == PlayerStatus.playing || snap?.status == PlayerStatus.loading;
@@ -1064,6 +1167,46 @@ class _PlayShuffleRow extends ConsumerWidget {
   }
 }
 
+/// Lo mismo, para las otras páginas de la biblioteca.
+Future<void> ghostPlayFromLibrary(
+  BuildContext context,
+  WidgetRef ref,
+  List<LocalTrack> queue,
+  LocalTrack selected,
+  String sourceId,
+) => _play(context, ref, queue, selected, sourceId);
+
+Future<void> ghostLibrarySongMenu(
+  BuildContext context,
+  WidgetRef ref,
+  LocalTrack track,
+) => _songMenu(context, ref, track);
+
+Future<void> _songMenu(BuildContext context, WidgetRef ref, LocalTrack track) =>
+    ghostIsStreamedTrack(track)
+    ? addCollectionToPlaylist(context, ref, [_streamedInfo(track)])
+    : showGhostLocalTrackMenu(context, ref, track);
+
+Future<void> _songLike(
+  BuildContext context,
+  WidgetRef ref,
+  LocalTrack track,
+) async {
+  if (!ghostIsStreamedTrack(track)) {
+    return ghostToggleLikeLocalTrack(context, ref, track);
+  }
+  try {
+    await ref
+        .read(playlistsControllerProvider.notifier)
+        .toggleFavoriteRemote(_streamedInfo(track));
+  } on Object {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('No se pudo cambiar el Me gusta')),
+    );
+  }
+}
+
 class _SongRow extends ConsumerWidget {
   const _SongRow({
     required this.track,
@@ -1096,7 +1239,7 @@ class _SongRow extends ConsumerWidget {
     return InkWell(
       onTap: () => unawaited(_play(context, ref, queue, track, sourceId)),
       // Mantener presionado → Favoritos / Agregar a playlist.
-      onLongPress: () => unawaited(showGhostLocalTrackMenu(context, ref, track)),
+      onLongPress: () => unawaited(_songMenu(context, ref, track)),
       child: SizedBox(
         height: 64,
         child: Padding(
@@ -1178,8 +1321,7 @@ class _SongRow extends ConsumerWidget {
               IconButton(
                 tooltip: liked ? 'Quitar de Favoritos' : 'Agregar a Favoritos',
                 visualDensity: VisualDensity.compact,
-                onPressed: () =>
-                    unawaited(ghostToggleLikeLocalTrack(context, ref, track)),
+                onPressed: () => unawaited(_songLike(context, ref, track)),
                 icon: Icon(
                   liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
                   size: 22,
@@ -1189,10 +1331,11 @@ class _SongRow extends ConsumerWidget {
                 ),
               ),
               IconButton(
-                tooltip: 'Más opciones',
+                tooltip: ghostIsStreamedTrack(track)
+                    ? 'Agregar a una playlist'
+                    : 'Más opciones',
                 visualDensity: VisualDensity.compact,
-                onPressed: () =>
-                    unawaited(showGhostLocalTrackMenu(context, ref, track)),
+                onPressed: () => unawaited(_songMenu(context, ref, track)),
                 icon: Icon(
                   Icons.more_vert_rounded,
                   size: 22,

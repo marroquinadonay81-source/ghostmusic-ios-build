@@ -4,7 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../services/player/player_service.dart';
+import '../music/presentation/widgets/ghost_library_browser.dart'
+    show ghostHideNowPlayingStrips;
 import '../music/presentation/providers/music_providers.dart';
+import '../themes/ghost_look_widgets.dart';
 import 'ghost_audiobooks.dart';
 import 'ghost_live.dart';
 import 'ghost_podcasts.dart';
@@ -60,6 +63,66 @@ class GhostRadioHubPage extends StatelessWidget {
   }
 }
 
+/// La pestaña "Radio" de abajo (apariencia GhostMusic): lo mismo que "Radio y
+/// Podcasts", sin flecha para regresar.
+class GhostRadioTab extends StatelessWidget {
+  const GhostRadioTab({required this.bottomPadding, super.key});
+
+  final double bottomPadding;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final media = MediaQuery.of(context);
+    return DefaultTabController(
+      length: 3,
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 8, 16, 4),
+              child: GhostLookTitle('Radio'),
+            ),
+            TabBar(
+              dividerColor: Colors.transparent,
+              labelColor: scheme.onSurface,
+              unselectedLabelColor: scheme.onSurface.withValues(alpha: 0.55),
+              labelStyle: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+              ),
+              tabs: const [
+                Tab(text: 'En vivo'),
+                Tab(text: 'Podcasts'),
+                Tab(text: 'Audiolibros'),
+              ],
+            ),
+            Expanded(
+              child: MediaQuery(
+                // Lo último de la lista queda arriba del mini reproductor.
+                data: media.copyWith(
+                  padding: media.padding.copyWith(
+                    top: 0,
+                    bottom: bottomPadding,
+                  ),
+                ),
+                child: const TabBarView(
+                  children: [
+                    GhostRadioView(),
+                    GhostPodcastsView(),
+                    GhostAudiobooksView(),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Barrita de "sonando ahora" dentro de Radio y Podcasts.
 class _HubNowPlaying extends ConsumerWidget {
   const _HubNowPlaying();
@@ -68,6 +131,7 @@ class _HubNowPlaying extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final snapshot = ref.watch(playerControllerProvider).value;
     if (snapshot == null ||
+        ghostHideNowPlayingStrips ||
         snapshot.status == PlayerStatus.idle ||
         (snapshot.title ?? '').isEmpty) {
       return const SizedBox.shrink();

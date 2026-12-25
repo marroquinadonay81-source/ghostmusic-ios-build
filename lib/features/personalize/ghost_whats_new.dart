@@ -34,6 +34,75 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.7.1',
+    date: '25 dic 2026',
+    intro: 'Cambio de look en el celular y en Linux ✨',
+    improvements: <String>[
+      'Con la apariencia GhostMusic, la Biblioteca es otra: tus fijadas '
+          'arriba, todo ordenado en filas y abajo lo que agregaste hace poco.',
+      'Radio ya tiene su botón abajo, y tu música local ahora vive dentro de '
+          'la Biblioteca.',
+      'Inicio, Buscar, los álbumes, los artistas y las letras también se '
+          'pusieron guapos.',
+      'Para cantar, le bajás la voz a la canción con el dedo, de arriba para '
+          'abajo.',
+      'Entrás a un artista y te sale si viene de gira, primero en tu país.',
+    ],
+    fixes: <String>[
+      'Lo que agregás a la cola ya no se borra: suena apenas termina la '
+          'canción que estás escuchando.',
+      'Si una canción está en Favoritos y también en tus archivos, sale una '
+          'sola vez y suena la de mejor calidad.',
+      'El botón de buscar ahora es una lupa y ya.',
+    ],
+  ),
+  GhostRelease(
+    version: '1.7.0',
+    date: '25 dic 2026',
+    intro: 'Pantalla completa sin interrupciones 🎬',
+    improvements: <String>[
+      'Podés dejar los videos corriendo en pantalla completa: termina uno y '
+          'entra el que sigue solito.',
+    ],
+    fixes: <String>[
+      'En pantalla completa, al terminar un video volvía a empezar el mismo '
+          'aunque ya sonara la otra canción.',
+      'La barra del video se queda donde la soltás, ya no se regresa al '
+          'inicio.',
+    ],
+  ),
+  GhostRelease(
+    version: '1.6.99',
+    date: '25 dic 2026',
+    intro: 'Tu biblioteca, ahora sí completa 📚',
+    improvements: <String>[
+      'En PC el buscador del menú es más grande y cómodo.',
+      'La franja de arriba de la ventana quedó limpia, sin el nombre ni el '
+          'iconito, y del mismo color que la app.',
+    ],
+    fixes: <String>[
+      'En PC, Canciones, Artistas y las agregadas hace poco salían vacías si '
+          'no tenías nada descargado. Ahora sale lo de tus Me gusta y tus '
+          'playlists, aunque lo escuchés por internet.',
+    ],
+  ),
+  GhostRelease(
+    version: '1.6.98',
+    date: '25 dic 2026',
+    intro: 'La compu se estrena diseño 🎁',
+    improvements: <String>[
+      'En PC, con la apariencia GhostMusic, todo cambió de lugar: el menú y '
+          'tus playlists a la izquierda, el reproductor arriba y tu música en '
+          'grande en el resto.',
+      'Tocás una canción y suena sin sacarte de donde estabas. Si querés el '
+          'reproductor grande, le das clic a la carátula de arriba.',
+      'La cola se abre a la derecha y te deja seguir navegando.',
+    ],
+    fixes: <String>[
+      'En PC, abrir un álbum o un artista ya no tapa el reproductor.',
+    ],
+  ),
+  GhostRelease(
     version: '1.6.97',
     date: '24 dic 2026',
     intro: 'Un solo sonido a la vez 🙌',

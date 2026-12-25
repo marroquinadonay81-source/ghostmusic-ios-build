@@ -1325,7 +1325,9 @@ class _GhostAudiobooksViewState extends ConsumerState<GhostAudiobooksView>
             ),
           ),
         ],
-        const SliverToBoxAdapter(child: SizedBox(height: 120)),
+        SliverToBoxAdapter(
+          child: SizedBox(height: 120 + MediaQuery.paddingOf(context).bottom),
+        ),
       ],
     );
   }

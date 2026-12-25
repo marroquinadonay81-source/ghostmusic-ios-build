@@ -22,6 +22,10 @@ import '../../../sound/ghost_blend.dart';
 import '../../../sound/ghost_dislikes.dart';
 import '../../../sound/ghost_flac_resolver.dart';
 import '../../../sound/ghost_sound.dart';
+import '../../../sound/ghost_mini_window.dart';
+import '../../../sound/ghost_video_audio.dart';
+import '../../../themes/ghost_look_widgets.dart';
+import '../../../themes/ghost_studio_layout.dart';
 import '../../../themes/ghost_themes.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
@@ -35,13 +39,17 @@ import '../../../../core/utils/image_source.dart';
 import '../../../../core/platform/app_platform.dart';
 import '../../../../platform_channels/android_app_activation_channel.dart';
 import '../../../../platform_channels/android_external_audio_channel.dart';
+import '../../../../services/local_media/local_media_providers.dart';
+import '../../../../services/player/player_service.dart';
 import '../../../../services/recommendations/recommendation_feed_models.dart';
 import '../../../../services/sharing/ghost_track_link.dart';
 import '../../../../services/sharing/incoming_csv_file_service.dart';
 import '../../../../services/sharing/youtube_music_link.dart';
 import '../../../../services/youtube_music/innertube_search_service.dart';
 import '../../data/datasources/remote_music_datasource.dart';
+import '../../domain/entities/device_audio_track.dart';
 import '../../domain/entities/local_track.dart';
+import '../../domain/entities/playlist.dart';
 import '../../domain/entities/track_info.dart';
 import '../../domain/usecases/get_track_info.dart';
 import '../providers/music_providers.dart';
@@ -52,6 +60,10 @@ import '../widgets/app_update_dialog.dart';
 import '../widgets/ghost_auth_gate.dart';
 import '../../../radio/ghost_radio_hub.dart';
 import '../widgets/ghost_logo.dart';
+import '../widgets/ghost_library_browser.dart';
+import '../widgets/ghost_local_folders.dart';
+import '../widgets/pinned_playlists.dart';
+import '../widgets/playlist_artwork.dart';
 import '../widgets/favorite_star_badge.dart';
 import '../widgets/library_panel.dart';
 import '../widgets/library_csv_import_dialog.dart';
@@ -75,6 +87,7 @@ import 'search_view.dart';
 part 'home_bitchord.dart';
 part 'home_explore.dart';
 part 'home_mochy.dart';
+part 'home_studio.dart';
 
 double _shellSystemBottomInset(BuildContext context) {
   // Chrome exits behind the keyboard. Retain its system inset so reopening
@@ -655,6 +668,9 @@ class _HomePageState extends ConsumerState<HomePage>
   int get _libraryIndex => _usesMobileNavigation ? 3 : 4;
   int get _settingsIndex => _usesMobileNavigation ? 4 : 5;
 
+  /// Solo sale abajo con la apariencia GhostMusic (iPhone, Android y Linux).
+  int get _radioIndex => 6;
+
   bool get _isPlayerSelected => _selectedIndex == _playerIndex;
 
   void _selectIndex(int index) {
@@ -945,6 +961,9 @@ class _HomePageState extends ConsumerState<HomePage>
       return;
     }
 
+    // PC: lo que estuviera abierto encima taparía la pestaña nueva.
+    _studioNavigatorKey.currentState?.popUntil((route) => route.isFirst);
+
     // Profile-only markers distinguish the first newly built tab frame from
     // the end of the decorative lens animation. Release builds omit this.
     final profileRequestId = kProfileMode ? ++_profileTabRequestId : 0;
@@ -1033,6 +1052,88 @@ class _HomePageState extends ConsumerState<HomePage>
     _setSelectedIndex(_playerIndex);
   }
 
+  void _openLocalFromLibrary() => _setSelectedIndex(_localIndex);
+
+  void _backToLibrary() {
+    _setSelectedIndex(_libraryIndex, recordHistory: false);
+  }
+
+  // PC, apariencia "GhostMusic" -----------------------------------------
+  // Lo que se abre queda dentro del espacio de la derecha: el menú y el
+  // reproductor de arriba no se van.
+  final GlobalKey<NavigatorState> _studioNavigatorKey =
+      GlobalKey<NavigatorState>();
+  String? _studioSection;
+  bool _studioQueueOpen = false;
+  int _studioOpenCount = 0;
+
+  /// En este diseño tocar una canción solo la pone; el reproductor grande se
+  /// abre desde la carátula de arriba.
+  void _studioKeepBrowsing() {}
+
+  void _studioCloseOpened() {
+    _studioNavigatorKey.currentState?.popUntil((route) => route.isFirst);
+    if (_studioSection != null) setState(() => _studioSection = null);
+  }
+
+  void _studioSelect(int index) {
+    _studioCloseOpened();
+    // Tocar otra vez Biblioteca o Ajustes vuelve al principio.
+    if (index == _libraryIndex) {
+      while (_libraryNavigationController.canPop &&
+          _libraryNavigationController.maybePop()) {}
+    }
+    _setSelectedIndex(index);
+  }
+
+  void _studioOpenPlaylist(String playlistId) {
+    _studioCloseOpened();
+    _libraryNavigationController.openPlaylist(playlistId);
+    _setSelectedIndex(_libraryIndex);
+    setState(() => _studioSection = 'playlist:$playlistId');
+  }
+
+  void _studioSearch(String query) {
+    _studioSelect(_searchIndex);
+    unawaited(ref.read(searchControllerProvider.notifier).submit(query));
+  }
+
+  void _studioOpenItem(_StudioItem item) {
+    final navigator = _studioNavigatorKey.currentState;
+    if (navigator == null) return;
+    _studioCloseOpened();
+    final opened = ++_studioOpenCount;
+    setState(() => _studioSection = item.name);
+    final page = switch (item) {
+      _StudioItem.explore => _GhostExplorePage(
+        onOpenPlayer: _studioKeepBrowsing,
+        onAddRemoteTracksToPlaylist: _addRemoteTracksToPlaylist,
+      ),
+      _StudioItem.radio => const GhostRadioHubPage(),
+      _ => _StudioLibraryPage(item),
+    };
+    unawaited(
+      navigator
+          .push<void>(
+            PageRouteBuilder<void>(
+              transitionDuration: const Duration(milliseconds: 160),
+              reverseTransitionDuration: const Duration(milliseconds: 120),
+              pageBuilder: (_, _, _) => page,
+              transitionsBuilder: (_, animation, _, child) =>
+                  FadeTransition(opacity: animation, child: child),
+            ),
+          )
+          .whenComplete(() {
+            // Se regresó con la flecha: se marca otra vez la pestaña.
+            if (mounted &&
+                opened == _studioOpenCount &&
+                _studioSection == item.name) {
+              setState(() => _studioSection = null);
+            }
+          }),
+    );
+  }
+
   void _openPlayerFromExternalEntry() {
     Navigator.maybeOf(context)?.popUntil((route) => route.isFirst);
     _viewHistory.clear();
@@ -1057,6 +1158,63 @@ class _HomePageState extends ConsumerState<HomePage>
 
   void _openLyrics() {
     Navigator.of(context).push<void>(buildLyricsPageRoute(context));
+  }
+
+  /// En el diseño de PC lo que se abre va en su propio espacio, al lado del
+  /// menú; en los demás, encima de toda la app como siempre.
+  Widget _studioFrame(bool studio, Widget views) {
+    if (!studio) return views;
+    final theme = Theme.of(context);
+    final content = _studioContentColor(context);
+    return Theme(
+      // Lo que se abre lleva el mismo fondo que el resto de la ventana.
+      data: theme.copyWith(
+        scaffoldBackgroundColor: content,
+        appBarTheme: theme.appBarTheme.copyWith(
+          backgroundColor: content,
+          surfaceTintColor: Colors.transparent,
+        ),
+      ),
+      child: Navigator(
+        key: _studioNavigatorKey,
+        pages: [
+          MaterialPage<void>(
+            key: const ValueKey('studio-root'),
+            child: views,
+          ),
+        ],
+        onDidRemovePage: (_) {},
+      ),
+    );
+  }
+
+  static const _windowChannel = MethodChannel('ghost/desktop_window');
+  ({bool clean, int color, bool dark})? _titleBar;
+
+  /// Windows: la franja de arriba va sin el nombre ni el iconito y del mismo
+  /// color que la app. En la barra de tareas el nombre sigue.
+  void _syncTitleBar({required bool studio, required bool player}) {
+    if (defaultTargetPlatform != TargetPlatform.windows) return;
+    final dark = player || Theme.of(context).brightness == Brightness.dark;
+    final color = player ? const Color(0xFF0E0E10) : _studioSidebarColor(context);
+    final next = (
+      clean: studio,
+      color: color.toARGB32() & 0xFFFFFF,
+      dark: dark,
+    );
+    if (_titleBar == next || (!studio && _titleBar == null)) return;
+    _titleBar = studio ? next : null;
+    unawaited(
+      _windowChannel
+          .invokeMethod<void>('titleBar', <String, Object>{
+            'clean': next.clean,
+            'color': next.color.toDouble(),
+            'dark': next.dark,
+          })
+          .catchError((Object error) {
+            debugPrint('Barra de la ventana: $error');
+          }),
+    );
   }
 
   void _releaseFocusForViewChange() {
@@ -1291,8 +1449,24 @@ class _HomePageState extends ConsumerState<HomePage>
     final myTheme = ref.watch(ghostMyThemeProvider);
     _scheduleHomeFeedActivityUpdate();
     final width = MediaQuery.sizeOf(context).width;
+    // PC con la apariencia "GhostMusic": menú, reproductor arriba y contenido.
+    final studio = ref.watch(ghostStudioLayoutProvider);
+    ghostHideNowPlayingStrips = studio;
+    final look = ref.watch(ghostMusicLookProvider);
+    if (!look && _selectedIndex == _radioIndex) {
+      // Se cambió de apariencia estando en Radio: esa pestaña ya no está.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _selectedIndex == _radioIndex) {
+          _setSelectedIndex(_homeIndex, recordHistory: false);
+        }
+      });
+    }
+    // El reproductor grande usa toda la ventana.
+    final studioChrome = studio && !_isPlayerSelected;
+    _syncTitleBar(studio: studio, player: _isPlayerSelected);
     final useSideNavigation =
-        width >= 920 && !_usesMobileNavigation && !_desktopFloatingNavigation;
+        studio ||
+        (width >= 920 && !_usesMobileNavigation && !_desktopFloatingNavigation);
     final showBottomNavigation = !useSideNavigation && !_isPlayerSelected;
     final systemBottomInset = _shellSystemBottomInset(context);
     final defaultMode = defaultMiniPlayerModeForPlatform(
@@ -1332,7 +1506,9 @@ class _HomePageState extends ConsumerState<HomePage>
         miniPlayerAppearance.surfaceMode ??
         AppColors.surfaceBackgroundModeFor(context);
     final transparentSurfaces = surfaceMode.usesBackdrop;
-    final miniPlayerHeight = miniPlayerHeightFor(context, mode: miniPlayerMode);
+    final miniPlayerHeight = studio
+        ? 0.0
+        : miniPlayerHeightFor(context, mode: miniPlayerMode);
     final bottomNavigationHeight = useSideNavigation
         ? 0.0
         : _BottomNavigation.baseHeight(glassyCompact: _usesMobileNavigation) +
@@ -1362,6 +1538,13 @@ class _HomePageState extends ConsumerState<HomePage>
               : playerReverseTransitionDuration
         : shellTransitionDuration;
     final strings = ref.watch(appStringsProvider);
+    final studioHasPhoto =
+        studio &&
+        ref.watch(
+          settingsControllerProvider.select(
+            (settings) => settings.value?.appBackgroundPath != null,
+          ),
+        );
     final destinations = _usesMobileNavigation
         ? [
             _AppDestination(
@@ -1371,7 +1554,7 @@ class _HomePageState extends ConsumerState<HomePage>
             ),
             _AppDestination(
               index: _searchIndex,
-              icon: Icons.travel_explore_rounded,
+              icon: Icons.search_rounded,
               label: strings.search,
             ),
             _AppDestination(
@@ -1398,7 +1581,7 @@ class _HomePageState extends ConsumerState<HomePage>
             ),
             _AppDestination(
               index: _searchIndex,
-              icon: Icons.travel_explore_rounded,
+              icon: Icons.search_rounded,
               label: strings.search,
             ),
             _AppDestination(
@@ -1429,7 +1612,14 @@ class _HomePageState extends ConsumerState<HomePage>
     final bottomNavigationDestinations = useLiquidBottomNavigation
         ? <_AppDestination>[
             destinationAt(_homeIndex),
-            destinationAt(_localIndex),
+            if (look)
+              _AppDestination(
+                index: _radioIndex,
+                icon: Icons.sensors_rounded,
+                label: 'Radio',
+              )
+            else
+              destinationAt(_localIndex),
             destinationAt(_libraryIndex),
             destinationAt(_settingsIndex),
           ]
@@ -1531,12 +1721,15 @@ class _HomePageState extends ConsumerState<HomePage>
                           )
                         : myTheme.colorsOn
                         ? GhostMyThemeBackdrop(theme: myTheme)
+                        : studio && !studioHasPhoto
+                        ? ColoredBox(color: _studioContentColor(context))
                         : BrowsingTabBackground(
                       showCustomPhoto:
                           _selectedIndex == _homeIndex ||
                           _selectedIndex == _searchIndex ||
                           _selectedIndex == _localIndex ||
                           _selectedIndex == _libraryIndex ||
+                          _selectedIndex == _radioIndex ||
                           _selectedIndex == _settingsIndex,
                     ),
                   ),
@@ -1567,7 +1760,24 @@ class _HomePageState extends ConsumerState<HomePage>
                     bottom: false,
                     child: Row(
                       children: [
-                        if (useSideNavigation)
+                        if (studio)
+                          Offstage(
+                            offstage: !studioChrome,
+                            child: _StudioSidebar(
+                              selectedIndex: _selectedIndex,
+                              section: _studioSection,
+                              homeIndex: _homeIndex,
+                              searchIndex: _searchIndex,
+                              localIndex: _localIndex,
+                              libraryIndex: _libraryIndex,
+                              settingsIndex: _settingsIndex,
+                              onDestination: _studioSelect,
+                              onItem: _studioOpenItem,
+                              onPlaylist: _studioOpenPlaylist,
+                              onSearch: _studioSearch,
+                            ),
+                          )
+                        else if (useSideNavigation)
                           _SideNavigation(
                             selectedIndex: _selectedIndex,
                             dimPlaybackBackground: _isPlayerSelected,
@@ -1576,7 +1786,32 @@ class _HomePageState extends ConsumerState<HomePage>
                             destinations: destinations,
                           ),
                         Expanded(
-                          child: ClipRect(
+                          child: _StudioContentColumn(
+                            bar: studio
+                                ? Offstage(
+                                    offstage: !studioChrome,
+                                    child: _StudioPlayerBar(
+                                      queueOpen: _studioQueueOpen,
+                                      onToggleQueue: () => setState(
+                                        () => _studioQueueOpen =
+                                            !_studioQueueOpen,
+                                      ),
+                                      onOpenPlayer: () {
+                                        _studioCloseOpened();
+                                        _openPlayer();
+                                      },
+                                      onOpenLyrics: _openLyrics,
+                                    ),
+                                  )
+                                : null,
+                            queue: studioChrome && _studioQueueOpen
+                                ? GhostQueueSidePanel(
+                                    onClose: () => setState(
+                                      () => _studioQueueOpen = false,
+                                    ),
+                                  )
+                                : null,
+                            child: ClipRect(
                             child: Stack(
                               fit: StackFit.expand,
                               children: [
@@ -1590,7 +1825,9 @@ class _HomePageState extends ConsumerState<HomePage>
                                         // changed: rebuilding every retained
                                         // tab here also rebuilt offscreen Home
                                         // shelves inside the scroll's layout.
-                                        child: _retainCurrentViews(
+                                        child: _studioFrame(
+                                          studio,
+                                          _retainCurrentViews(
                                           _PersistentCurrentViews(
                                             selectedIndex: _selectedIndex,
                                             homeIndex: _homeIndex,
@@ -1599,6 +1836,13 @@ class _HomePageState extends ConsumerState<HomePage>
                                             playerIndex: _playerIndex,
                                             libraryIndex: _libraryIndex,
                                             settingsIndex: _settingsIndex,
+                                            radioIndex: _radioIndex,
+                                            onOpenLocal: look
+                                                ? _openLocalFromLibrary
+                                                : null,
+                                            onCloseLocal: look
+                                                ? _backToLibrary
+                                                : null,
                                             viewportBottomPadding:
                                                 browsingViewportBottomPadding,
                                             contentBottomPadding:
@@ -1624,12 +1868,15 @@ class _HomePageState extends ConsumerState<HomePage>
                                                 spotifyCanvasEnabled,
                                             appleAnimatedArtworkEnabled:
                                                 appleAnimatedArtworkEnabled,
-                                            onOpenPlayer: _openPlayer,
+                                            onOpenPlayer: studio
+                                                ? _studioKeepBrowsing
+                                                : _openPlayer,
                                             onCollapsePlayer: _handleSystemBack,
                                             onOpenSearch: _openSearch,
                                             onAddRemoteTracksToPlaylist:
                                                 _addRemoteTracksToPlaylist,
                                           ),
+                                        ),
                                         ),
                                       ),
                                 ),
@@ -1663,7 +1910,13 @@ class _HomePageState extends ConsumerState<HomePage>
                                       child: _DesktopNavigationWidth(
                                         child: _BottomNavigation(
                                         floating: !_usesMobileNavigation,
-                                        selectedIndex: _selectedIndex,
+                                        // La música local es parte de la
+                                        // Biblioteca.
+                                        selectedIndex:
+                                            look &&
+                                                _selectedIndex == _localIndex
+                                            ? _libraryIndex
+                                            : _selectedIndex,
                                         onDestinationSelected:
                                             selectBottomNavigationDestination,
                                         onExpandLiquidNavigation: () =>
@@ -1690,10 +1943,12 @@ class _HomePageState extends ConsumerState<HomePage>
                               ],
                             ),
                           ),
+                          ),
                         ),
                       ],
                     ),
                   ),
+                  if (!studio)
                   Positioned(
                     left: 0,
                     right: 0,
@@ -3280,6 +3535,9 @@ class _PersistentCurrentViews extends StatefulWidget {
     required this.playerIndex,
     required this.libraryIndex,
     required this.settingsIndex,
+    required this.radioIndex,
+    required this.onOpenLocal,
+    required this.onCloseLocal,
     required this.viewportBottomPadding,
     required this.contentBottomPadding,
     required this.playerTransitionDuration,
@@ -3306,6 +3564,9 @@ class _PersistentCurrentViews extends StatefulWidget {
   final int playerIndex;
   final int libraryIndex;
   final int settingsIndex;
+  final int radioIndex;
+  final VoidCallback? onOpenLocal;
+  final VoidCallback? onCloseLocal;
   final double viewportBottomPadding;
   final double contentBottomPadding;
   final Duration playerTransitionDuration;
@@ -3335,6 +3596,9 @@ class _PersistentCurrentViews extends StatefulWidget {
     playerIndex,
     libraryIndex,
     settingsIndex,
+    radioIndex,
+    onOpenLocal,
+    onCloseLocal,
     viewportBottomPadding,
     contentBottomPadding,
     playerTransitionDuration,
@@ -3366,6 +3630,7 @@ class _PersistentCurrentViewsState extends State<_PersistentCurrentViews> {
   final _localContent = _PersistentViewContentCache();
   final _libraryContent = _PersistentViewContentCache();
   final _settingsContent = _PersistentViewContentCache();
+  final _radioContent = _PersistentViewContentCache();
   late final bool _playerWasInitialDestination;
   late bool _playerVisuallyCoversBrowsing =
       widget.selectedIndex == widget.playerIndex;
@@ -3530,9 +3795,11 @@ class _PersistentCurrentViewsState extends State<_PersistentCurrentViews> {
                 widget.contentBottomPadding,
                 widget.onOpenPlayer,
                 widget.localMusicNavigationController,
+                widget.onCloseLocal,
               ),
               () => LocalMusicPanel(
                 bottomContentPadding: widget.contentBottomPadding,
+                onBack: widget.onCloseLocal,
                 onOpenPlayer: widget.onOpenPlayer,
                 navigationController: widget.localMusicNavigationController,
               ),
@@ -3552,9 +3819,11 @@ class _PersistentCurrentViewsState extends State<_PersistentCurrentViews> {
                 widget.contentBottomPadding,
                 widget.onOpenPlayer,
                 widget.libraryNavigationController,
+                widget.onOpenLocal,
               ),
               () => LibraryPanel(
                 bottomContentPadding: widget.contentBottomPadding,
+                onOpenLocal: widget.onOpenLocal,
                 onOpenPlayer: widget.onOpenPlayer,
                 navigationController: widget.libraryNavigationController,
               ),
@@ -3580,6 +3849,20 @@ class _PersistentCurrentViewsState extends State<_PersistentCurrentViews> {
                 active: widget.selectedIndex == widget.settingsIndex,
                 navigationController: widget.settingsNavigationController,
               ),
+            ),
+          ),
+        if (_visitedIndexes.contains(widget.radioIndex))
+          _PersistentViewSlot(
+            key: const ValueKey('radio-view'),
+            selected: _isBrowsingViewSelected(widget.radioIndex),
+            keepVisible: _keepBrowsingViewVisible(widget.radioIndex),
+            instantVisibilityChange: _switchBrowsingViewImmediately(
+              widget.radioIndex,
+            ),
+            bottomPadding: widget.viewportBottomPadding,
+            child: _radioContent.resolve(
+              widget.contentBottomPadding,
+              () => GhostRadioTab(bottomPadding: widget.contentBottomPadding),
             ),
           ),
         // The player is the transition foreground. Keeping it last lets the
@@ -4445,6 +4728,11 @@ class _HomeView extends ConsumerWidget {
       }),
     );
 
+    final studio = ref.watch(ghostStudioLayoutProvider);
+    // iPhone, Android y Linux con la apariencia GhostMusic: título grande,
+    // tarjetas altas y lo reciente en portadas.
+    final look = ref.watch(ghostMusicLookProvider);
+
     // GhostMusic: "Mi tema" decide qué partes del Inicio salen y en qué
     // orden. Sin cambios, queda igual que siempre.
     final myTheme = ref.watch(ghostMyThemeProvider);
@@ -4594,9 +4882,78 @@ class _HomeView extends ConsumerWidget {
       ],
     };
 
-    final homeSlivers = <Widget>[];
+    // PC con la apariencia "GhostMusic": tarjetas altas arriba y lo reciente
+    // en portadas; lo que ya está en el menú no se repite.
+    List<Widget>? studioSlivers(GhostHomeBlock block) => switch (block) {
+      GhostHomeBlock.hero => <Widget>[
+        SliverToBoxAdapter(
+          child: _StudioTopPicks(
+            sections:
+                recommendationsState.value ??
+                const <HomeRecommendationSection>[],
+            libraryTracks: libraryTracks,
+            onOpenPlayer: onOpenPlayer,
+            onAddRemoteTracksToPlaylist: onAddRemoteTracksToPlaylist,
+          ),
+        ),
+      ],
+      GhostHomeBlock.speedDial => <Widget>[
+        if (hasHistory)
+          SliverToBoxAdapter(
+            child: _StudioRecentShelf(
+              tracks: _bitUniqueTracks(history.value!, 24),
+              onTrackSelected: playHistory,
+            ),
+          ),
+      ],
+      GhostHomeBlock.chips ||
+      GhostHomeBlock.recents => const <Widget>[],
+      // En el celular no hay menú a la izquierda, así que Explorar se queda.
+      GhostHomeBlock.explore => look ? null : const <Widget>[],
+      _ => null,
+    };
+
+    final homeSlivers = <Widget>[
+      if (look)
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              _bitGutter,
+              MediaQuery.paddingOf(context).top + 8,
+              16,
+              14,
+            ),
+            child: GhostLookTitle(
+              strings.home,
+              actions: [
+                IconButton(
+                  tooltip: 'Recap ${DateTime.now().year}',
+                  icon: const Icon(Icons.replay_rounded, size: 24),
+                  onPressed: () => openGhostStats(context),
+                ),
+              ],
+            ),
+          ),
+        ),
+      if (studio)
+        SliverToBoxAdapter(
+          child: _StudioHomeHeader(
+            title: strings.home,
+            refreshing: recommendationsState.isLoading,
+            onRefresh: () => unawaited(
+              ref.read(homeRecommendationsProvider.notifier).refresh(),
+            ),
+            onShuffle: () => _GhostGachaSheet.show(context, onOpenPlayer),
+          ),
+        ),
+    ];
     for (final block in myTheme.orderedBlocks) {
-      if (myTheme.shows(block)) homeSlivers.addAll(blockSlivers(block));
+      if (myTheme.shows(block)) {
+        homeSlivers.addAll(
+          (studio || look ? studioSlivers(block) : null) ??
+              blockSlivers(block),
+        );
+      }
       // El aviso de iniciar sesión va donde está la portada grande.
       if (block == GhostHomeBlock.hero && showSignInHint) {
         homeSlivers.add(const SliverToBoxAdapter(child: GhostSignInHint()));
@@ -4656,6 +5013,7 @@ class _HomeView extends ConsumerWidget {
               child: frame,
             ),
         ),
+        if (!studio)
         Positioned(
           right: 16,
           bottom: bottomContentPadding + 14,

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../platform/app_platform.dart';
+
 /// The appearance modes exposed by the settings screen.
 enum AppThemeMode {
   system,
@@ -201,13 +203,16 @@ enum GhostAppLook {
   appleMusic;
 
   AppThemeMode get themeMode => switch (this) {
-    GhostAppLook.glass => AppThemeMode.dark,
+    // En PC "GhostMusic" es claro con rojo (se puede pasar a oscuro).
+    GhostAppLook.glass =>
+      AppPlatform.isDesktop ? AppThemeMode.light : AppThemeMode.dark,
     GhostAppLook.spotify => AppThemeMode.dark,
     GhostAppLook.appleMusic => AppThemeMode.system,
   };
 
   AppAccent get accent => switch (this) {
-    GhostAppLook.glass => AppAccent.lavender,
+    GhostAppLook.glass =>
+      AppPlatform.isDesktop ? AppAccent.red : AppAccent.lavender,
     GhostAppLook.spotify => AppAccent.green,
     GhostAppLook.appleMusic => AppAccent.red,
   };

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
@@ -11,9 +12,13 @@ import '../../../personalize/ghost_home_hero.dart';
 import '../../../radio/ghost_audiobooks.dart';
 import '../../../sound/ghost_blend.dart';
 import '../../../sound/ghost_license.dart';
+import '../../../sound/ghost_local_index.dart';
 import '../../../sound/ghost_playlist_covers.dart';
 import '../../../sound/ghost_qr.dart';
+import '../../../sound/ghost_same_song.dart';
 import '../../../sound/ghost_sound_widgets.dart';
+import '../../../themes/ghost_look_widgets.dart';
+import '../../../themes/ghost_studio_layout.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_dialog.dart';
 import '../../../../core/theme/app_theme.dart';
@@ -53,7 +58,7 @@ import 'scrolled_under_tab_frame.dart';
 import 'source_image.dart';
 import 'track_play_button.dart';
 
-enum _LibraryRouteType { root, downloads, live, playlist }
+enum _LibraryRouteType { root, playlists, downloads, live, playlist }
 
 enum _TrackMenuAction {
   playNext,
@@ -95,6 +100,10 @@ const EdgeInsets _libraryOverviewContentPadding = EdgeInsets.only(
 class _LibraryRoute {
   const _LibraryRoute.root() : type = _LibraryRouteType.root, playlistId = null;
 
+  const _LibraryRoute.playlists()
+    : type = _LibraryRouteType.playlists,
+      playlistId = null;
+
   const _LibraryRoute.downloads()
     : type = _LibraryRouteType.downloads,
       playlistId = null;
@@ -109,6 +118,7 @@ class _LibraryRoute {
 
   String get key => switch (type) {
     _LibraryRouteType.root => 'root',
+    _LibraryRouteType.playlists => 'playlists',
     _LibraryRouteType.downloads => 'downloads',
     _LibraryRouteType.live => 'live',
     _LibraryRouteType.playlist => 'playlist-$playlistId',
@@ -120,9 +130,12 @@ class LibraryPanel extends ConsumerStatefulWidget {
     required this.onOpenPlayer,
     this.navigationController,
     this.bottomContentPadding = 0,
+    this.onOpenLocal,
     super.key,
   });
 
+  /// Con la apariencia GhostMusic la música local se abre desde aquí.
+  final VoidCallback? onOpenLocal;
   final VoidCallback onOpenPlayer;
   final LibraryNavigationController? navigationController;
   final double bottomContentPadding;
@@ -290,6 +303,19 @@ class _LibraryPanelState extends ConsumerState<LibraryPanel> {
               onOpenPlaylist: _openPlaylist,
               onCreatePlaylist: () => _showCreateDialog(context),
               onOpenArtist: _openSubscribedArtist,
+              onOpenPlaylists: _openPlaylists,
+              onOpenLocal: widget.onOpenLocal,
+            ),
+            _LibraryRouteType.playlists => _LookPlaylistsView(
+              artworkRotationSeed: _artworkRotationSeed,
+              bottomContentPadding: widget.bottomContentPadding,
+              tracks: tracks,
+              playlists: playlists,
+              catalogPlaylists: catalogPlaylists,
+              strings: strings,
+              onBack: _goRoot,
+              onOpenPlaylist: _openPlaylist,
+              onCreatePlaylist: () => _showCreateDialog(context),
             ),
             _LibraryRouteType.downloads => tracks.when(
               data: (items) => _TrackListView(
@@ -363,6 +389,7 @@ class _LibraryPanelState extends ConsumerState<LibraryPanel> {
                             final allItems = _catalogDisplayItems(
                               catalogPlaylist,
                               libraryTracks,
+                              ref.watch(ghostLocalSongIndexProvider),
                             );
                             // A legacy backup can briefly expose playlist.trackIds
                             // before its v8 catalog entries are repaired. Keep the
@@ -486,10 +513,12 @@ class _LibraryPanelState extends ConsumerState<LibraryPanel> {
                                   ),
                               onReorderEntries: (entryIds) => ref
                                   .read(playlistsControllerProvider.notifier)
-                                  .reorderCatalogPlaylist(
-                                    playlist.id,
-                                    entryIds,
-                                  ),
+                                  .reorderCatalogPlaylist(playlist.id, [
+                                    ...entryIds,
+                                    // Las repetidas no se ven, pero siguen
+                                    // siendo parte de la lista.
+                                    ...ghostRepeatedFavorites(catalogPlaylist),
+                                  ]),
                             );
                           },
                           loading: () => const _PanelLoading(
@@ -536,6 +565,14 @@ class _LibraryPanelState extends ConsumerState<LibraryPanel> {
     setState(() {
       _routeDirection = 1;
       _route = const _LibraryRoute.downloads();
+    });
+    widget.navigationController?._notifyRouteChanged(_route);
+  }
+
+  void _openPlaylists() {
+    setState(() {
+      _routeDirection = 1;
+      _route = const _LibraryRoute.playlists();
     });
     widget.navigationController?._notifyRouteChanged(_route);
   }
@@ -1172,8 +1209,12 @@ class _LibraryRootView extends StatelessWidget {
     required this.onOpenPlaylist,
     required this.onCreatePlaylist,
     required this.onOpenArtist,
+    required this.onOpenPlaylists,
+    this.onOpenLocal,
   });
 
+  final VoidCallback onOpenPlaylists;
+  final VoidCallback? onOpenLocal;
   final double bottomContentPadding;
   final int artworkRotationSeed;
   final AsyncValue<List<LocalTrack>> tracks;
@@ -1197,6 +1238,26 @@ class _LibraryRootView extends StatelessWidget {
     };
     final followedArtists =
         subscribedArtists.value ?? const <RemoteSubscribedArtist>[];
+    final openLocal = onOpenLocal;
+    if (openLocal != null) {
+      return _LookLibraryRoot(
+        artworkRotationSeed: artworkRotationSeed,
+        bottomContentPadding: bottomContentPadding,
+        downloads: localTracks,
+        playlists: playlists.value ?? const <Playlist>[],
+        catalogsById: catalogsById,
+        artists: followedArtists,
+        supportsTikTokLive: supportsTikTokLive,
+        strings: strings,
+        onOpenPlaylists: onOpenPlaylists,
+        onOpenPlaylist: onOpenPlaylist,
+        onOpenDownloads: onOpenDownloads,
+        onOpenLocal: openLocal,
+        onOpenLive: onOpenLive,
+        onCreatePlaylist: onCreatePlaylist,
+        onOpenArtist: onOpenArtist,
+      );
+    }
 
     return ScrolledUnderTabFrame(
       surfaceKey: const ValueKey('library-tab-header-surface'),
@@ -1351,6 +1412,320 @@ class _LibraryRootView extends StatelessWidget {
             height: bottomContentPadding + 24,
           ),
         ),
+      ],
+    );
+  }
+}
+
+enum _LookLibraryAction { newPlaylist, blend, scanQr, live }
+
+/// Biblioteca con la apariencia GhostMusic: tus fijadas arriba, las secciones
+/// en filas y lo que agregaste hace poco abajo.
+class _LookLibraryRoot extends ConsumerWidget {
+  const _LookLibraryRoot({
+    required this.artworkRotationSeed,
+    required this.bottomContentPadding,
+    required this.downloads,
+    required this.playlists,
+    required this.catalogsById,
+    required this.artists,
+    required this.supportsTikTokLive,
+    required this.strings,
+    required this.onOpenPlaylists,
+    required this.onOpenPlaylist,
+    required this.onOpenDownloads,
+    required this.onOpenLocal,
+    required this.onOpenLive,
+    required this.onCreatePlaylist,
+    required this.onOpenArtist,
+  });
+
+  final int artworkRotationSeed;
+  final double bottomContentPadding;
+  final List<LocalTrack> downloads;
+  final List<Playlist> playlists;
+  final Map<String, CatalogPlaylist> catalogsById;
+  final List<RemoteSubscribedArtist> artists;
+  final bool supportsTikTokLive;
+  final AppStrings strings;
+  final VoidCallback onOpenPlaylists;
+  final ValueChanged<String> onOpenPlaylist;
+  final VoidCallback onOpenDownloads;
+  final VoidCallback onOpenLocal;
+  final VoidCallback onOpenLive;
+  final VoidCallback onCreatePlaylist;
+  final ValueChanged<RemoteSubscribedArtist> onOpenArtist;
+
+  List<GhostLookPin> _pins(BuildContext context, WidgetRef ref) {
+    final pinnedIds = ref.watch(pinnedPlaylistsProvider);
+    final files = ref.watch(ghostLocalSongIndexProvider);
+    final active = playlists.where((p) => p.deletedAt == null).toList();
+    // Primero las que fijaste, luego Me gusta y las demás.
+    final ordered = <Playlist>[
+      for (final id in pinnedIds) ...active.where((p) => p.id == id),
+      ...active.where((p) => p.isFavorites && !pinnedIds.contains(p.id)),
+      ...active.where((p) => !p.isFavorites && !pinnedIds.contains(p.id)),
+    ];
+    final fixedCount = pinnedIds.length.clamp(0, ordered.length);
+    // Seis en total; si seguís artistas, les queda un espacio.
+    final artistCount = artists.isEmpty
+        ? 0
+        : (6 - ordered.length).clamp(fixedCount >= 6 ? 0 : 1, 3);
+    final playlistCount = fixedCount > 6 - artistCount
+        ? fixedCount
+        : 6 - artistCount;
+    final tracksById = {for (final track in downloads) track.id: track};
+    return [
+      for (final playlist in ordered.take(playlistCount))
+        GhostLookPin(
+          title: playlist.isFavorites ? strings.favorites : playlist.name,
+          icon: playlist.isFavorites
+              ? Icons.favorite_rounded
+              : Icons.queue_music_rounded,
+          sources: switch (catalogsById[playlist.id]) {
+            final catalog? => _catalogPlaylistThumbnailSources(
+              playlist.id,
+              _catalogDisplayItems(catalog, downloads, files),
+              rotationSeed: artworkRotationSeed,
+            ),
+            null => _playlistThumbnailSources(
+              playlist,
+              tracksById,
+              rotationSeed: artworkRotationSeed,
+            ),
+          },
+          onTap: () => onOpenPlaylist(playlist.id),
+          onLongPress: () =>
+              unawaited(showGhostPlaylistCardMenu(context, ref, playlist)),
+        ),
+      for (final artist in artists.take(artistCount))
+        GhostLookPin(
+          title: artist.name,
+          image: artist.thumbnailUrl,
+          icon: Icons.person_rounded,
+          circular: true,
+          onTap: () => onOpenArtist(artist),
+        ),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final library = ref.watch(ghostLibraryProvider);
+    final localCount = ref.watch(
+      ghostDeviceTracksProvider.select((tracks) => tracks.length),
+    );
+    final pins = _pins(context, ref);
+    final scheme = Theme.of(context).colorScheme;
+    void open(Widget page) => unawaited(
+      Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(builder: (_) => page),
+      ),
+    );
+    String? count(int value) => value == 0 ? null : '$value';
+
+    return ScrolledUnderTabFrame(
+      surfaceKey: const ValueKey('library-tab-header-surface'),
+      header: GhostLookTitle(
+        strings.library,
+        actions: [
+          PopupMenuButton<_LookLibraryAction>(
+            tooltip: strings.choose('Más', 'More'),
+            icon: Icon(Icons.more_horiz_rounded, color: scheme.onSurface),
+            onSelected: (action) {
+              switch (action) {
+                case _LookLibraryAction.newPlaylist:
+                  onCreatePlaylist();
+                case _LookLibraryAction.blend:
+                  unawaited(showGhostBlend(context));
+                case _LookLibraryAction.scanQr:
+                  unawaited(scanAndOpenGhostQr(context, ref));
+                case _LookLibraryAction.live:
+                  onOpenLive();
+              }
+            },
+            itemBuilder: (context) => [
+              PopupMenuItem(
+                value: _LookLibraryAction.newPlaylist,
+                child: _trackMenuItem(
+                  context,
+                  Icons.add_rounded,
+                  strings.choose('Nueva playlist', 'New playlist'),
+                ),
+              ),
+              PopupMenuItem(
+                value: _LookLibraryAction.blend,
+                child: _trackMenuItem(
+                  context,
+                  Icons.join_inner_rounded,
+                  'Blend',
+                ),
+              ),
+              if (ghostQrScannerAvailable)
+                PopupMenuItem(
+                  value: _LookLibraryAction.scanQr,
+                  child: _trackMenuItem(
+                    context,
+                    Icons.qr_code_scanner_rounded,
+                    strings.choose('Escanear QR', 'Scan QR'),
+                  ),
+                ),
+              if (supportsTikTokLive)
+                PopupMenuItem(
+                  value: _LookLibraryAction.live,
+                  child: _trackMenuItem(
+                    context,
+                    Icons.podcasts_rounded,
+                    strings.liveQueue,
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+      scrollKey: const ValueKey('library-root-scroll'),
+      scrollCacheExtent: const ScrollCacheExtent.pixels(800),
+      slivers: [
+        if (pins.isNotEmpty)
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
+            sliver: SliverToBoxAdapter(child: GhostLookPinGrid(pins: pins)),
+          ),
+        SliverList.list(
+          children: [
+            GhostLookRow(
+              icon: Icons.queue_music_rounded,
+              title: strings.choose('Playlists', 'Playlists'),
+              onTap: onOpenPlaylists,
+            ),
+            GhostLookRow(
+              icon: Icons.mic_external_on_rounded,
+              title: strings.choose('Artistas', 'Artists'),
+              detail: count(library.artists.length),
+              onTap: () => open(GhostLibArtistsPage(library: library)),
+            ),
+            GhostLookRow(
+              icon: Icons.album_outlined,
+              title: strings.albums,
+              detail: count(library.albums.length),
+              onTap: () => open(GhostLibAlbumsPage(library: library)),
+            ),
+            GhostLookRow(
+              icon: Icons.music_note_rounded,
+              title: strings.choose('Canciones', 'Songs'),
+              detail: count(library.songs.length),
+              onTap: () => open(GhostLibSongsPage(library: library)),
+            ),
+            GhostLookRow(
+              icon: Icons.folder_outlined,
+              title: strings.choose('Música local', 'Local music'),
+              detail: count(localCount),
+              onTap: onOpenLocal,
+            ),
+            GhostLookRow(
+              icon: Icons.download_for_offline_outlined,
+              title: strings.downloadedSongs,
+              detail: count(downloads.length),
+              onTap: onOpenDownloads,
+            ),
+          ],
+        ),
+        const SliverToBoxAdapter(child: SizedBox(height: 8)),
+        const SliverToBoxAdapter(child: _CloudSyncedSongsEntry()),
+        const SliverToBoxAdapter(child: GhostAudiobookLibraryShelf()),
+        if (library.recent.isNotEmpty) ...[
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
+            sliver: SliverToBoxAdapter(
+              child: Text(
+                strings.choose('Agregadas hace poco', 'Recently added'),
+                style: TextStyle(
+                  fontSize: 23,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.4,
+                  color: scheme.onSurface,
+                ),
+              ),
+            ),
+          ),
+          GhostLookRecentGrid(
+            tracks: library.recent.take(60).toList(growable: false),
+          ),
+        ],
+        SliverToBoxAdapter(
+          child: SizedBox(
+            key: const ValueKey('library-scroll-bottom-reserve'),
+            height: bottomContentPadding + 24,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Todas tus playlists (apariencia GhostMusic).
+class _LookPlaylistsView extends StatelessWidget {
+  const _LookPlaylistsView({
+    required this.artworkRotationSeed,
+    required this.bottomContentPadding,
+    required this.tracks,
+    required this.playlists,
+    required this.catalogPlaylists,
+    required this.strings,
+    required this.onBack,
+    required this.onOpenPlaylist,
+    required this.onCreatePlaylist,
+  });
+
+  final int artworkRotationSeed;
+  final double bottomContentPadding;
+  final AsyncValue<List<LocalTrack>> tracks;
+  final AsyncValue<List<Playlist>> playlists;
+  final AsyncValue<List<CatalogPlaylist>> catalogPlaylists;
+  final AppStrings strings;
+  final VoidCallback onBack;
+  final ValueChanged<String> onOpenPlaylist;
+  final VoidCallback onCreatePlaylist;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = playlists.value ?? const <Playlist>[];
+    return ScrolledUnderTabFrame(
+      surfaceKey: const ValueKey('library-detail-header-surface'),
+      header: _DetailHeader(
+        title: strings.choose('Playlists', 'Playlists'),
+        subtitle: items.length == 1
+            ? '1 playlist'
+            : '${items.length} playlists',
+        onBack: onBack,
+        trailing: _NeutralLibraryIconButton(
+          tooltip: strings.choose('Nueva playlist', 'New playlist'),
+          icon: Icons.add_rounded,
+          iconSize: 26,
+          buttonSize: 48,
+          onPressed: onCreatePlaylist,
+        ),
+      ),
+      slivers: [
+        const SliverToBoxAdapter(child: SizedBox(height: 10)),
+        playlists.when(
+          data: (items) => _PlaylistList(
+            artworkRotationSeed: artworkRotationSeed,
+            playlists: items,
+            libraryTracks: tracks.value ?? const <LocalTrack>[],
+            catalogPlaylists: {
+              for (final catalog
+                  in catalogPlaylists.value ?? const <CatalogPlaylist>[])
+                catalog.playlist.id: catalog,
+            },
+            strings: strings,
+            onOpenPlaylist: onOpenPlaylist,
+          ),
+          loading: () => const SliverToBoxAdapter(child: _LoadingRow()),
+          error: (error, _) =>
+              SliverToBoxAdapter(child: _ErrorRow(error: error)),
+        ),
+        SliverToBoxAdapter(child: SizedBox(height: bottomContentPadding + 24)),
       ],
     );
   }
@@ -1898,12 +2273,20 @@ class _PlaylistDownloadProgress extends StatelessWidget {
 List<_CatalogDisplayItem> _catalogDisplayItems(
   CatalogPlaylist playlist,
   Iterable<LocalTrack> libraryTracks,
+  GhostLocalSongIndex files,
 ) {
   final playbackByEntry = <String, CatalogPlaybackItem>{
-    for (final item in catalogPlaylistPlaybackItems(playlist, libraryTracks))
+    for (final item in catalogPlaylistPlaybackItems(
+      playlist,
+      libraryTracks,
+      files: files,
+    ))
       item.entryId: item,
   };
-  final entries = playlist.entries.where((entry) => !entry.isDeleted).toList()
+  final repeated = ghostRepeatedFavorites(playlist);
+  final entries = playlist.entries
+      .where((entry) => !entry.isDeleted && !repeated.contains(entry.id))
+      .toList()
     ..sort((left, right) {
       final byPosition = left.position.compareTo(right.position);
       return byPosition != 0 ? byPosition : left.id.compareTo(right.id);
@@ -2244,6 +2627,24 @@ class _CatalogTrackListView extends ConsumerWidget {
             sources: artworkSources,
             onPlayAll: queueItems.any((item) => item.isPlayable)
                 ? onPlayAll
+                : null,
+            onShuffleAll: queueItems.any((item) => item.isPlayable)
+                ? () {
+                    final playable = queueItems
+                        .map((item) => item.playback)
+                        .whereType<CatalogPlaybackItem>()
+                        .toList(growable: false);
+                    final player = ref.read(playerControllerProvider.notifier);
+                    player.setShuffleEnabled(true);
+                    unawaited(
+                      player.playCatalogPlaylist(
+                        playable[math.Random().nextInt(playable.length)],
+                        queue: playable,
+                        playlistId: playlist.id,
+                      ),
+                    );
+                    onOpenPlayer();
+                  }
                 : null,
           ),
         ),
@@ -2775,14 +3176,41 @@ class _CatalogTrackTileState extends ConsumerState<_CatalogTrackTile> {
         await ghostAddToPlaylists(
           context,
           ref,
-          remote: local == null ? remote : null,
+          // Un archivo de tu carpeta que no está registrado va como la
+          // canción de internet.
+          remote: local == null || (local.isExternal && remote != null)
+              ? remote
+              : null,
           localTrackId: local?.id,
         );
       case _TrackMenuAction.removeFromPlaylist:
-        await controller.removeCatalogEntry(
-          widget.playlist.id,
-          widget.item.entry.id,
-        );
+        // Si estaba repetida en Me gusta, se quitan todas de una vez.
+        final catalog = widget.playlist.isFavorites
+            ? ref.read(catalogPlaylistProvider(widget.playlist.id)).value
+            : null;
+        final entry = widget.item.entry;
+        final song = GhostSongGroups<bool>()
+          ..add(
+            true,
+            title: entry.track.title,
+            artists: entry.track.artists,
+            duration: entry.track.duration,
+          );
+        final repeated = catalog == null
+            ? const <String>{}
+            : ghostRepeatedFavorites(catalog);
+        for (final other in catalog?.entries ?? const <PlaylistEntry>[]) {
+          if (repeated.contains(other.id) &&
+              song.find(
+                    other.track.title,
+                    other.track.artists,
+                    other.track.duration,
+                  ) !=
+                  null) {
+            await controller.removeCatalogEntry(widget.playlist.id, other.id);
+          }
+        }
+        await controller.removeCatalogEntry(widget.playlist.id, entry.id);
       case _TrackMenuAction.renameTrack:
       case _TrackMenuAction.toggleFavorite:
       case _TrackMenuAction.deleteTrack:
@@ -4215,6 +4643,7 @@ class _PlaylistList extends ConsumerWidget {
     }
 
     final tracksById = {for (final track in libraryTracks) track.id: track};
+    final files = ref.watch(ghostLocalSongIndexProvider);
 
     // Playlists en cuadrícula con portadas grandes (diseño GhostMusic).
     return SliverPadding(
@@ -4236,7 +4665,7 @@ class _PlaylistList extends ConsumerWidget {
           final catalog = catalogPlaylists[playlist.id];
           final catalogItems = catalog == null
               ? const <_CatalogDisplayItem>[]
-              : _catalogDisplayItems(catalog, libraryTracks);
+              : _catalogDisplayItems(catalog, libraryTracks, files);
           final itemCount = catalog == null
               ? playlistTracks.length
               : catalogItems.length;
@@ -4555,8 +4984,10 @@ class _PlaylistArtworkHeader extends ConsumerWidget {
     required this.subtitle,
     required this.sources,
     this.onPlayAll,
+    this.onShuffleAll,
   });
 
+  final VoidCallback? onShuffleAll;
   final Playlist playlist;
   final String title;
   final String subtitle;
@@ -4566,11 +4997,14 @@ class _PlaylistArtworkHeader extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final strings = ref.watch(appStringsProvider);
+    final look = ref.watch(ghostMusicLookProvider);
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 700;
         final artworkSize = wide
             ? 180.0
+            : look
+            ? (constraints.maxWidth * 0.66).clamp(180.0, 300.0).toDouble()
             : (constraints.maxWidth * 0.44).clamp(120.0, 200.0).toDouble();
         // Foreground and blur reuse the same four bounded cache entries.
         final decodeWidth =
@@ -4610,6 +5044,13 @@ class _PlaylistArtworkHeader extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 16),
+            if (look)
+              GhostLookActions(
+                playLabel: strings.play,
+                onPlay: onPlayAll,
+                onShuffle: onShuffleAll,
+              )
+            else
             Center(
               child: FilledButton.icon(
                 key: ValueKey('library-play-all-${playlist.id}'),

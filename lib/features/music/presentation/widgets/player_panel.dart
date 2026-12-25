@@ -3490,6 +3490,21 @@ class _HeaderIconSlot extends StatelessWidget {
   }
 }
 
+/// La cola, para el diseño de PC con el reproductor arriba.
+class GhostQueueSidePanel extends ConsumerWidget {
+  const GhostQueueSidePanel({required this.onClose, super.key});
+
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => _PlaybackQueuePanel(
+    queue: ref.watch(playbackQueueProvider),
+    strings: ref.watch(appStringsProvider),
+    onClose: onClose,
+    standaloneRail: true,
+  );
+}
+
 class _PlaybackQueuePanel extends ConsumerStatefulWidget {
   const _PlaybackQueuePanel({
     required this.queue,

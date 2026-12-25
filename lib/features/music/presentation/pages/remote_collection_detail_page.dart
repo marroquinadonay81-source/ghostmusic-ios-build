@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
@@ -6,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../themes/ghost_look_widgets.dart';
+import '../../../themes/ghost_studio_layout.dart';
 import '../../domain/entities/track_info.dart';
 import '../providers/music_providers.dart';
 import '../providers/track_selection_controller.dart';
@@ -130,6 +133,7 @@ class _RemoteCollectionDetailPageState
     final bottomContentPadding = underlayMiniPlayer
         ? miniPlayerHeight + MediaQuery.viewPaddingOf(context).bottom
         : 0.0;
+    final look = ref.watch(ghostMusicLookProvider);
     final scaffold = Scaffold(
       key: const ValueKey('remote-collection-detail'),
       extendBody: underlayMiniPlayer,
@@ -167,6 +171,9 @@ class _RemoteCollectionDetailPageState
                 initialPlaylistName: resolvedTitle,
                 showCloseButton: false,
               )
+            // Con la apariencia GhostMusic el nombre ya va grande abajo.
+            : look
+            ? const SizedBox.shrink()
             : Text(resolvedTitle, maxLines: 1, overflow: TextOverflow.ellipsis),
       ),
       body: Stack(
@@ -190,6 +197,19 @@ class _RemoteCollectionDetailPageState
               ),
               SliverToBoxAdapter(
                 child: _CollectionHeader(
+                  look: look,
+                  onShuffle: () {
+                    ref
+                        .read(playerControllerProvider.notifier)
+                        .setShuffleEnabled(true);
+                    _play(
+                      context,
+                      visibleTracks[math.Random().nextInt(
+                        visibleTracks.length,
+                      )],
+                      visibleTracks,
+                    );
+                  },
                   title: resolvedTitle,
                   subtitle: resolvedSubtitle,
                   artworkSource: resolvedArtworkSource,
@@ -227,7 +247,16 @@ class _RemoteCollectionDetailPageState
                   padding: const EdgeInsets.fromLTRB(6, 6, 6, 0),
                   sliver: SliverList.separated(
                     itemCount: visibleTracks.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 6),
+                    separatorBuilder: (_, _) => look
+                        ? Divider(
+                            height: 7,
+                            thickness: 0.6,
+                            indent: 76,
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.onSurface.withValues(alpha: 0.14),
+                          )
+                        : const SizedBox(height: 6),
                     itemBuilder: (context, index) {
                       final track = visibleTracks[index];
                       final identity = track.id.trim().isEmpty
@@ -244,7 +273,7 @@ class _RemoteCollectionDetailPageState
                               queue: visibleTracks,
                               queueSourceId: widget.queueSourceId,
                               onOpenPlayer: () => _openPlayer(context),
-                              surfaceOpacity: 0.52,
+                              surfaceOpacity: look ? 0 : 0.52,
                             ),
                           ),
                         ),
@@ -471,7 +500,13 @@ class _CollectionHeader extends StatelessWidget {
     this.songCountLabel,
     this.onDownloadAll,
     this.downloadingAll = false,
+    this.look = false,
+    this.onShuffle,
   });
+
+  /// Apariencia GhostMusic: portada grande y botones redondos.
+  final bool look;
+  final VoidCallback? onShuffle;
 
   /// Descargar todo el álbum.
   final VoidCallback? onDownloadAll;
@@ -509,7 +544,11 @@ class _CollectionHeader extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 720;
-        final artworkSize = wide ? 224.0 : 196.0;
+        final artworkSize = wide
+            ? 224.0
+            : look
+            ? (constraints.maxWidth * 0.68).clamp(196.0, 300.0).toDouble()
+            : 196.0;
         final artworkCacheWidth = wide ? 640 : 512;
         final artwork = ClipRRect(
           key: const ValueKey('remote-collection-artwork'),
@@ -538,7 +577,11 @@ class _CollectionHeader extends StatelessWidget {
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
               textAlign: wide ? TextAlign.start : TextAlign.center,
-              style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+              style:
+                  (look
+                          ? Theme.of(context).textTheme.titleLarge
+                          : Theme.of(context).textTheme.headlineMedium)
+                      ?.copyWith(
                 color: AppColors.contentTitleFor(context),
                 fontWeight: FontWeight.w900,
               ),
@@ -569,6 +612,24 @@ class _CollectionHeader extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 18),
+            if (look) ...[
+              GhostLookActions(
+                playLabel: playLabel,
+                onPlay: canPlay ? onPlay : null,
+                onShuffle: canPlay ? onShuffle : null,
+                trailingIcon: Icons.arrow_downward_rounded,
+                trailingTooltip: 'Descargar todo',
+                trailingBusy: downloadingAll,
+                onTrailing: onDownloadAll,
+              ),
+              if (onAddToPlaylist != null)
+                TextButton.icon(
+                  key: const ValueKey('remote-collection-add-to-playlist'),
+                  onPressed: addingToPlaylist ? null : onAddToPlaylist,
+                  icon: const Icon(Icons.playlist_add_rounded),
+                  label: Text(addToPlaylistLabel),
+                ),
+            ] else
             Wrap(
               alignment: wide ? WrapAlignment.start : WrapAlignment.center,
               spacing: 8,

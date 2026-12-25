@@ -14,10 +14,13 @@ import 'package:media_kit/media_kit.dart' as mk;
 import 'package:media_kit_video/media_kit_video.dart' as mkv;
 import 'package:video_player/video_player.dart';
 
+import '../../services/player/player_service.dart' show PlayerSnapshot;
 import '../../services/spotify_canvas/clip_debug_log.dart';
+import '../../services/spotify_canvas/spotify_canvas_resolver.dart';
 import '../../services/spotify_canvas/youtube_clip_canvas.dart';
 import '../music/presentation/providers/music_providers.dart';
 import '../music/presentation/providers/spotify_canvas_provider.dart';
+import '../radio/ghost_live.dart' show ghostIsDirectAudio;
 import '../themes/ghost_themes.dart' show ghostCanvasShowing;
 import 'ghost_sound.dart';
 import 'ghost_video_audio.dart';
@@ -25,6 +28,28 @@ import 'ghost_video_audio.dart';
 /// PC: está abierto el mini reproductor flotante. Los videos de la ventana
 /// grande se apagan para que no haya dos a la vez.
 final ValueNotifier<bool> ghostMiniWindowOpen = ValueNotifier<bool>(false);
+
+/// El último salto que pidió el usuario en la barra del video. Mientras el
+/// salto se completa, la canción o el video pueden avisar por un momento que
+/// van en otro segundo (o en el inicio); manda lo que pidió el usuario.
+class _UserSeek {
+  _UserSeek(this.target, this.song);
+
+  /// Segundo de la canción que se pidió.
+  final Duration target;
+  final String? song;
+  final DateTime at = DateTime.now();
+
+  static _UserSeek? last;
+
+  Duration get age => DateTime.now().difference(at);
+
+  /// ¿[position] es un segundo razonable después de este salto? Puede ir
+  /// atrasado (todavía carga), pero no lejos de lo que se pidió.
+  bool reached(Duration position, Duration target, double rate) =>
+      position >= target - const Duration(seconds: 3) &&
+      position <= target + age * rate + const Duration(seconds: 3);
+}
 
 /// Cómo se reproduce el video musical.
 enum GhostClipMode {
@@ -431,6 +456,84 @@ class _GhostClipVideoState extends State<GhostClipVideo>
     await _seekSound(target + _alignLead);
   }
 
+  _UserSeek? _seekSeen;
+  DateTime _seekTriedAt = DateTime.fromMillisecondsSinceEpoch(0);
+  int _seekTries = 0;
+
+  /// El salto que pidió el usuario y que todavía no se confirma, o null.
+  _UserSeek? get _pendingSeek {
+    final seek = _UserSeek.last;
+    if (seek == null) return null;
+    if (seek.age > const Duration(seconds: 10) || seek.song != _songKey()) {
+      _UserSeek.last = null;
+      return null;
+    }
+    return seek;
+  }
+
+  /// Lleva la canción y el video al segundo que pidió el usuario y revisa que
+  /// de verdad lleguen; si alguno se queda atrás o se va al inicio, lo vuelve
+  /// a mandar. Devuelve true mientras el salto sigue pendiente.
+  Future<bool> _finishUserSeek({required bool owning}) async {
+    final seek = _pendingSeek;
+    if (seek == null) return false;
+    if (!identical(seek, _seekSeen)) {
+      _seekSeen = seek;
+      _seekTries = 0;
+      _seekTriedAt = DateTime.now();
+      _ownedSongPos = null;
+      _endHandled = false;
+      _lastVideoSeek = DateTime.fromMillisecondsSinceEpoch(0);
+      if (owning) {
+        await _seekSound(_videoFor(seek.target));
+      } else {
+        _resetAlign();
+      }
+      return true;
+    }
+    // Un momento para que carguen los dos.
+    if (seek.age < const Duration(milliseconds: 900)) return true;
+    final rate = _songRate;
+    final song = _songPosition();
+    final songOk =
+        song != null && seek.reached(song, seek.target, rate);
+    var videoOk = true;
+    if (owning) {
+      final sound = await _soundPosition();
+      videoOk =
+          sound != null &&
+          seek.reached(sound, _videoFor(seek.target), rate);
+    }
+    // El usuario pudo mover la barra otra vez mientras se revisaba.
+    if (!identical(seek, _UserSeek.last)) return true;
+    if (songOk && videoOk) {
+      _UserSeek.last = null;
+      return false;
+    }
+    if (DateTime.now().difference(_seekTriedAt) >=
+        const Duration(milliseconds: 2500)) {
+      if (_seekTries >= 2) {
+        clipLog('Video: el salto a ${seek.target} no se completó');
+        _UserSeek.last = null;
+        return false;
+      }
+      _seekTries++;
+      _seekTriedAt = DateTime.now();
+      clipLog(
+        'Video: se repite el salto a ${seek.target} '
+        '(canción $song, video ${videoOk ? 'bien' : 'atrás'})',
+      );
+      if (!songOk) {
+        await _container
+            ?.read(playerControllerProvider.notifier)
+            .seek(seek.target)
+            .timeout(const Duration(seconds: 3), onTimeout: () {});
+      }
+      if (!videoOk) await _seekSound(_videoFor(seek.target));
+    }
+    return true;
+  }
+
   /// Mientras suena el video: solo se mueve si vos adelantás o regresás, y al
   /// terminar pasa a la siguiente.
   Future<void> _followWhileOwning() async {
@@ -488,7 +591,12 @@ class _GhostClipVideoState extends State<GhostClipVideo>
     // Si ya cambió la canción, no se toca su posición.
     final same = _openedSong != null && _openedSong == _songKey();
     final at = _mpv?.state.position ?? (_voice ?? _exo)?.value.position;
-    final target = same && at != null
+    // Si justo se movió la barra, vale ese segundo y no el que el video
+    // todavía no alcanza.
+    final pending = same ? _pendingSeek : null;
+    final target = pending != null
+        ? pending.target
+        : same && at != null
         ? _songFor(at)
         : null;
     unawaited(_setSoundVolume(0));
@@ -693,7 +801,14 @@ class _GhostClipVideoState extends State<GhostClipVideo>
         await voice.setPlaybackSpeed(base);
       }
       if (_owns) {
-        await _followWhileOwning();
+        if (await _finishUserSeek(owning: true)) {
+          final container = _container;
+          if (container != null) {
+            await GhostVideoAudio.keepMuted(this, container);
+          }
+        } else {
+          await _followWhileOwning();
+        }
         if (!_owns) return;
         // El sonido manda. Si va en el mismo reproductor que la imagen no hay
         // nada que corregir; si va aparte, la imagen lo sigue.
@@ -705,11 +820,19 @@ class _GhostClipVideoState extends State<GhostClipVideo>
         await _keepVideoAt(sound, base);
         return;
       }
+      if (widget.mode == GhostClipMode.video) {
+        await _finishUserSeek(owning: false);
+      }
       if (!widget.isPlaying || !_active) {
         await _setVideoRate(base);
         return;
       }
-      final target = _videoFor(song);
+      final pending = _pendingSeek;
+      final target = _videoFor(
+        pending != null && !pending.reached(song, pending.target, base)
+            ? pending.target
+            : song,
+      );
       if (_videoSound && _voiceReady) {
         await _alignAndTake(target);
         // Con el sonido en el mismo reproductor, ya se movió todo junto.
@@ -1194,6 +1317,7 @@ class GhostVideoModeView extends ConsumerWidget {
                                   playing: playing,
                                   position: position,
                                   duration: duration,
+                                  songKey: _videoSongKey(snapshot),
                                   onToggle: controller.togglePlayPause,
                                   onSeek: controller.seek,
                                   fullscreen: false,
@@ -1345,10 +1469,20 @@ class GhostYoutubeVideoFrame extends StatefulWidget {
     required this.onSeek,
     required this.fullscreen,
     required this.onFullscreen,
+    this.waitingText = '',
+    this.songKey,
     super.key,
   });
 
-  final Uri url;
+  /// Lo que se lee mientras no hay video.
+  final String waitingText;
+
+  /// Canción que suena ("título|artista").
+  final String? songKey;
+
+  /// null: todavía se busca el video (o la canción no tiene). Los controles
+  /// siguen funcionando.
+  final Uri? url;
   final bool playing;
   final Duration position;
   final Duration duration;
@@ -1393,11 +1527,39 @@ class _GhostYoutubeVideoFrameState extends State<GhostYoutubeVideoFrame> {
   void didUpdateWidget(covariant GhostYoutubeVideoFrame oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.url != widget.url) _loadSegments();
+    if (oldWidget.songKey != widget.songKey) _settling = null;
+  }
+
+  /// Segundo al que se movió la barra, mientras el reproductor llega ahí.
+  Duration? _settling;
+  Timer? _settleTimer;
+
+  bool get _settled {
+    final to = _settling;
+    if (to == null) return true;
+    return (widget.position - to).abs() < const Duration(seconds: 3);
+  }
+
+  void _seekTo(Duration target) {
+    _settling = target;
+    _settleTimer?.cancel();
+    _settleTimer = Timer(const Duration(seconds: 8), () {
+      if (mounted) setState(() => _settling = null);
+    });
+    _UserSeek.last = _UserSeek(target, widget.songKey);
+    unawaited(widget.onSeek(target));
   }
 
   void _loadSegments() {
+    final url = widget.url;
+    if (url == null) {
+      _segmentsFor = null;
+      _segments = const [];
+      _mapped = false;
+      return;
+    }
     final id = YouTubeClipCanvasResolver
-        .videoIdByUrl[widget.url.removeFragment().toString()];
+        .videoIdByUrl[url.removeFragment().toString()];
     if (id == null || id == _segmentsFor) return;
     _segmentsFor = id;
     _segments = const [];
@@ -1442,6 +1604,7 @@ class _GhostYoutubeVideoFrameState extends State<GhostYoutubeVideoFrame> {
     _hide?.cancel();
     _flashTimer?.cancel();
     _unlockTimer?.cancel();
+    _settleTimer?.cancel();
     super.dispose();
   }
 
@@ -1461,10 +1624,11 @@ class _GhostYoutubeVideoFrameState extends State<GhostYoutubeVideoFrame> {
 
   void _jump(int seconds) {
     final total = widget.duration;
-    var target = widget.position + Duration(seconds: seconds);
+    var target =
+        (_settled ? widget.position : _settling!) + Duration(seconds: seconds);
     if (target < Duration.zero) target = Duration.zero;
     if (total > Duration.zero && target > total) target = total;
-    unawaited(widget.onSeek(target));
+    _seekTo(target);
     HapticFeedback.selectionClick();
     setState(() => _flash = seconds > 0 ? '+10 s' : '−10 s');
     _flashTimer?.cancel();
@@ -1484,8 +1648,19 @@ class _GhostYoutubeVideoFrameState extends State<GhostYoutubeVideoFrame> {
   @override
   Widget build(BuildContext context) {
     final total = widget.duration.inMilliseconds;
+    // Al soltar la barra se queda donde la soltaste mientras carga, en vez de
+    // brincar para atrás.
+    final at = _settled ? widget.position : _settling!;
     final progress = _scrub ??
-        (total <= 0 ? 0.0 : (widget.position.inMilliseconds / total).clamp(0.0, 1.0));
+        (total <= 0 ? 0.0 : (at.inMilliseconds / total).clamp(0.0, 1.0));
+    final url = widget.url;
+    // En el celular el borde de abajo es del sistema (gesto de inicio): la
+    // barra va un poco más arriba para que no te robe el dedo.
+    final barBottom = !widget.fullscreen
+        ? 0.0
+        : Platform.isAndroid || Platform.isIOS
+        ? 28.0
+        : 12.0;
     final shown = Duration(milliseconds: (progress * total).round());
     return LayoutBuilder(
       builder: (context, box) {
@@ -1521,9 +1696,21 @@ class _GhostYoutubeVideoFrameState extends State<GhostYoutubeVideoFrame> {
           fit: StackFit.expand,
           children: [
             const ColoredBox(color: Colors.black),
+            if (url == null)
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 150),
+                  child: Text(
+                    widget.waitingText,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white70, fontSize: 14),
+                  ),
+                ),
+              )
+            else
             GhostClipVideo(
-              key: ValueKey('yt-${widget.url.removeFragment()}-${widget.fullscreen}'),
-              url: widget.url,
+              key: ValueKey('yt-${url.removeFragment()}-${widget.fullscreen}'),
+              url: url,
               isPlaying: widget.playing,
               mode: GhostClipMode.video,
               fit: BoxFit.contain,
@@ -1651,7 +1838,7 @@ class _GhostYoutubeVideoFrameState extends State<GhostYoutubeVideoFrame> {
                     Positioned(
                       left: 12,
                       right: 4,
-                      bottom: widget.fullscreen ? 22 : 10,
+                      bottom: widget.fullscreen ? barBottom + 12 : 10,
                       child: Row(
                         children: [
                           Text(
@@ -1711,8 +1898,8 @@ class _GhostYoutubeVideoFrameState extends State<GhostYoutubeVideoFrame> {
             Positioned(
               left: 0,
               right: 0,
-              bottom: widget.fullscreen ? 12 : 0,
-              height: 22,
+              bottom: barBottom,
+              height: widget.fullscreen ? 30 : 22,
               child: GestureDetector(
                 behavior: HitTestBehavior.translucent,
                 onHorizontalDragStart: (d) {
@@ -1728,7 +1915,7 @@ class _GhostYoutubeVideoFrameState extends State<GhostYoutubeVideoFrame> {
                 onHorizontalDragEnd: (_) {
                   final f = _scrub;
                   if (f != null && total > 0) {
-                    unawaited(widget.onSeek(Duration(milliseconds: (f * total).round())));
+                    _seekTo(Duration(milliseconds: (f * total).round()));
                   }
                   setState(() => _scrub = null);
                   _scheduleHide();
@@ -1739,7 +1926,7 @@ class _GhostYoutubeVideoFrameState extends State<GhostYoutubeVideoFrame> {
                     return;
                   }
                   final f = (d.localPosition.dx / box.maxWidth).clamp(0.0, 1.0);
-                  unawaited(widget.onSeek(Duration(milliseconds: (f * total).round())));
+                  _seekTo(Duration(milliseconds: (f * total).round()));
                   _scheduleHide();
                 },
                 child: Align(
@@ -1948,20 +2135,76 @@ Future<void> openGhostLandscapeVideo(BuildContext context, Uri url) async {
   }
 }
 
-class _LandscapeVideoPage extends ConsumerWidget {
+/// Igual que la clave que usa el video para saber qué canción suena.
+String? _videoSongKey(PlayerSnapshot? snapshot) =>
+    snapshot == null ? null : '${snapshot.title}|${snapshot.artist}';
+
+class _LandscapeVideoPage extends ConsumerStatefulWidget {
   const _LandscapeVideoPage({required this.url});
 
+  /// Video de la canción que sonaba al abrir la pantalla completa.
   final Uri url;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_LandscapeVideoPage> createState() =>
+      _LandscapeVideoPageState();
+}
+
+class _LandscapeVideoPageState extends ConsumerState<_LandscapeVideoPage> {
+  String? _song;
+  Uri? _url;
+
+  @override
+  void initState() {
+    super.initState();
+    _url = widget.url;
+    _song = _videoSongKey(ref.read(playerControllerProvider).value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final snapshot = ref.watch(playerControllerProvider).value;
     final controller = ref.read(playerControllerProvider.notifier);
     final playing = snapshot?.status.name == 'playing';
+    // Cambió la canción: se busca el video de la nueva sin salir de la
+    // pantalla completa.
+    final song = _videoSongKey(snapshot);
+    if (song != null && song != _song) {
+      _song = song;
+      _url = null;
+    }
+    var waiting = '';
+    if (_url == null && snapshot != null) {
+      if (ghostIsDirectAudio(snapshot)) {
+        waiting = 'Esto no tiene video';
+      } else {
+        final result = ref.watch(
+          spotifyCanvasUrlProvider(
+            SpotifyCanvasTrack(
+              snapshot.title ?? '',
+              snapshot.artist ?? '',
+              snapshot.duration ?? Duration.zero,
+            ),
+          ),
+        );
+        final found = result.value;
+        if (found != null && YouTubeClipCanvasResolver.isClip(found)) {
+          // Se queda con este mientras dure la canción.
+          _url = found;
+        } else {
+          final title = snapshot.title ?? '';
+          waiting = result.isLoading
+              ? '$title\nBuscando el video…'
+              : '$title\nEsta canción no tiene video';
+        }
+      }
+    }
     return Scaffold(
       backgroundColor: Colors.black,
       body: GhostYoutubeVideoFrame(
-        url: url,
+        url: _url,
+        waitingText: waiting,
+        songKey: song,
         playing: playing,
         position: snapshot?.position ?? Duration.zero,
         duration: snapshot?.duration ?? Duration.zero,

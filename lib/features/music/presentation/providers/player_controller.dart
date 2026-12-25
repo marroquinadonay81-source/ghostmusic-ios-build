@@ -1515,7 +1515,8 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
       atQueueEnd: atQueueEnd,
       remaining: remaining,
       threshold: _recommendationQueueExtensionThreshold,
-      currentLength: () => _queue.length,
+      // Lo que agregaste a mano no cuenta como parte de la radio.
+      currentLength: () => _queue.where((item) => !item.userQueued).length,
       isDisposed: () => _disposed,
       synchronize: syncRecommendationQueueSource,
       onError: (error) {
@@ -1550,7 +1551,17 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
       return false;
     }
 
-    final current = _queue[_queueIndex];
+    // Si suena algo que agregaste a mano, el lugar en la lista es el de la
+    // última canción de la lista que sonó.
+    var anchorIndex = _queueIndex;
+    while (anchorIndex > 0 && _queue[anchorIndex].userQueued) {
+      anchorIndex--;
+    }
+    final playingUserItem = anchorIndex == _queueIndex
+        ? null
+        : _queue[_queueIndex];
+    final pendingUserItems = _pendingUserQueued();
+    final current = _queue[anchorIndex];
     final previouslyPlayed = [
       for (final index in _shufflePlayedIndices)
         if (index >= 0 && index < _queue.length) _queue[index],
@@ -1560,15 +1571,23 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
         if (index >= 0 && index < _queue.length) _queue[index],
     ];
     final nextQueue = _remoteQueueEntries
-        .reconcile(candidates, previousQueue: _queue)
+        .reconcile(
+          candidates,
+          previousQueue: _queue
+              .where((item) => !item.userQueued)
+              .toList(growable: false),
+        )
         .toList();
     var nextIndex = nextQueue.indexWhere(
       (candidate) => _sameQueueItem(candidate, current),
     );
     if (nextIndex < 0 && _logicalEntryId(current) == null) {
       final occurrence = _queue
-          .take(_queueIndex + 1)
-          .where((item) => _sameQueueRepresentation(item, current))
+          .take(anchorIndex + 1)
+          .where(
+            (item) =>
+                !item.userQueued && _sameQueueRepresentation(item, current),
+          )
           .length;
       var candidateOccurrence = 0;
       for (var index = 0; index < nextQueue.length; index++) {
@@ -1589,10 +1608,15 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     if (currentRemote != null && nextQueue[nextIndex].remote != null) {
       nextQueue[nextIndex] = nextQueue[nextIndex]
           .withRemoteQueueEntryId(
-            current.remoteQueueEntryId ?? _remoteQueueEntryId(_queueIndex),
+            current.remoteQueueEntryId ?? _remoteQueueEntryId(anchorIndex),
           )
           .withRemoteTrack(currentRemote);
     }
+    if (playingUserItem != null) {
+      nextIndex++;
+      nextQueue.insert(nextIndex, playingUserItem);
+    }
+    nextQueue.insertAll(nextIndex + 1, pendingUserItems);
 
     _queue = List<_QueueItem>.unmodifiable(nextQueue);
     _queueIndex = nextIndex;
@@ -1638,6 +1662,17 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     }
     return true;
   }
+
+  /// Lo que agregaste a la cola y todavía no ha sonado, en orden.
+  List<_QueueItem> _pendingUserQueued() => [
+    for (var index = 0; index < _queue.length; index++)
+      if (_queue[index].userQueued &&
+          index != _queueIndex &&
+          (_shuffleEnabled
+              ? !_shufflePlayedIndices.contains(index)
+              : index > _queueIndex))
+        _queue[index],
+  ];
 
   static _QueueItem _recommendationQueueItem(RecommendationPlaybackItem item) {
     final local = item.localTrack;
@@ -3481,8 +3516,25 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     if (_activeLocalQueueSourceId != sourceId) {
       return false;
     }
+    if (_queueIndex >= 0 &&
+        _queueIndex < _queue.length &&
+        _queue[_queueIndex].userQueued) {
+      // Suena algo que agregaste a mano: la lista se queda como está.
+      return true;
+    }
+    final pendingUserItems = tracks.isEmpty
+        ? const <_QueueItem>[]
+        : _pendingUserQueued();
     replaceLocalQueue(tracks);
     _activeLocalQueueSourceId = sourceId;
+    if (pendingUserItems.isNotEmpty && _queueIndex >= 0) {
+      _queue = List<_QueueItem>.unmodifiable(
+        List<_QueueItem>.of(_queue)
+          ..insertAll(_queueIndex + 1, pendingUserItems),
+      );
+      _resetShuffleHistory();
+      _publishPlaybackQueue();
+    }
     final service = ref.read(playerServiceProvider);
     final currentSnapshot = state.value ?? service.currentSnapshot;
     final currentTrackId = currentSnapshot.trackId ?? currentSnapshot.sourceUrl;
@@ -3490,7 +3542,7 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
         currentTrackId != null &&
         tracks.any((track) => track.id == currentTrackId);
     if (_useNativeLocalQueue && service.supportsLocalQueueReplacement) {
-      await service.replaceLocalQueue(tracks, _queueIndex);
+      await service.replaceLocalQueue(_localQueue ?? tracks, _queueIndex);
     } else if (!currentTrackStillPresent && !currentSnapshot.isRemote) {
       if (tracks.isNotEmpty) {
         final safeIndex = _queueIndex >= 0 && _queueIndex < tracks.length
@@ -3708,7 +3760,9 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
   /// Primero la canción descargada (sirve sin internet), luego la caché.
   Future<File?> _ghostCachedOrDownloaded(TrackInfo track) async {
     final downloaded = await _ghostDownloadedCopy(track);
-    if (downloaded != null) return File(downloaded.filePath);
+    if (downloaded != null && !downloaded.filePath.startsWith('content:')) {
+      return File(downloaded.filePath);
+    }
     return ref.read(remotePlaybackCacheProvider).cachedFile(track);
   }
 
@@ -3748,6 +3802,7 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
         _ghostVideoId(track.url),
         'song:${ghostSongKey(track.title, track.artist)}',
       ];
+      LocalTrack? found;
       for (final key in keys) {
         if (key == null || key.isEmpty) continue;
         final match = _ghostLibraryIndex[key];
@@ -3758,9 +3813,26 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
           // con HiFi activo, una Opus descargada se ignoraba para buscar el
           // stream HiFi: tardaba en sonar y en segundo plano se quedaba en
           // pausa hasta abrir la app.
-          return repaired;
+          found = repaired;
+          break;
         }
       }
+      // Si en tu música local está la misma canción en mejor calidad, suena
+      // ese archivo.
+      final better = ref
+          .read(ghostLocalSongIndexProvider)
+          .betterThan(
+            found,
+            track.title,
+            track.artists.isEmpty ? [track.artist] : track.artists,
+            track.duration,
+          );
+      if (better != null &&
+          (better.filePath.startsWith('content:') ||
+              File(better.filePath).existsSync())) {
+        return better;
+      }
+      return found;
     } catch (_) {}
     return null;
   }
@@ -4374,7 +4446,7 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
         if (tracks.length >= 25) break;
       }
       if (tracks.isEmpty || _disposed) return false;
-      return enqueueTracks(remote: tracks, playNext: false);
+      return enqueueTracks(remote: tracks, playNext: false, autoplay: true);
     } on Object catch (error) {
       debugPrint('[Autoplay] no se pudo seguir: $error');
       return false;
@@ -4401,14 +4473,17 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     return false;
   }
 
-  /// "Reproducir a continuación" (playNext) o "Agregar a la cola" (al final),
-  /// como en Spotify. Solo cambia la cola que está sonando, no la playlist.
+  /// "Reproducir a continuación" (playNext) pone la canción de primera;
+  /// "Agregar a la cola" la pone después de lo que ya agregaste, pero antes de
+  /// seguir con la lista, como en Spotify. Solo cambia la cola que está
+  /// sonando, no la playlist. Con [autoplay] va al final de todo.
   /// Devuelve false cuando no había nada sonando: entonces empieza a sonar
   /// lo que se agregó.
   Future<bool> enqueueTracks({
     List<TrackInfo> remote = const <TrackInfo>[],
     List<LocalTrack> local = const <LocalTrack>[],
     required bool playNext,
+    bool autoplay = false,
   }) async {
     if (remote.isEmpty && local.isEmpty) return true;
     if (_queue.isEmpty || _queueIndex < 0 || _queueIndex >= _queue.length) {
@@ -4424,10 +4499,18 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
         _localQueue != null &&
         service.supportsLocalQueueReplacement;
     final additions = <_QueueItem>[
-      ...remote.map(_remoteQueueEntries.newRemoteItem),
-      ...local.map(_QueueItem.local),
+      for (final track in remote)
+        autoplay
+            ? _remoteQueueEntries.newRemoteItem(track)
+            : _remoteQueueEntries.newRemoteItem(track).asUserQueued(),
+      for (final track in local) _QueueItem.local(track, userQueued: !autoplay),
     ];
-    final insertAt = playNext ? _queueIndex + 1 : _queue.length;
+    var insertAt = autoplay ? _queue.length : _queueIndex + 1;
+    if (!autoplay && !playNext) {
+      while (insertAt < _queue.length && _queue[insertAt].userQueued) {
+        insertAt++;
+      }
+    }
     final playedBefore = Set<int>.of(_shufflePlayedIndices);
     final currentIndex = _queueIndex;
     final next = List<_QueueItem>.of(_queue)..insertAll(insertAt, additions);
@@ -4435,16 +4518,27 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     _queueIndex = currentIndex;
     _resetShuffleHistory();
     if (_shuffleEnabled) {
-      // Con aleatorio, lo de "a continuación" igual suena primero.
+      // Con aleatorio, lo que agregaste igual suena primero.
+      final played = <int>{
+        for (final index in playedBefore)
+          index >= insertAt ? index + additions.length : index,
+        currentIndex,
+      };
+      final added = List<int>.generate(additions.length, (i) => insertAt + i);
+      final waiting = <int>[
+        for (var index = 0; index < _queue.length; index++)
+          if (_queue[index].userQueued &&
+              !played.contains(index) &&
+              !added.contains(index))
+            index,
+      ];
       _queueNavigation.restoreShuffleState(
-        playedIndices: <int>{
-          for (final index in playedBefore)
-            index >= insertAt ? index + additions.length : index,
-          currentIndex,
-        },
-        plan: playNext
-            ? List<int>.generate(additions.length, (i) => insertAt + i)
-            : const <int>[],
+        playedIndices: played,
+        plan: autoplay
+            ? waiting
+            : playNext
+            ? <int>[...added, ...waiting]
+            : <int>[...waiting, ...added],
       );
     }
     _publishPlaybackQueue();
@@ -4687,6 +4781,7 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
           remote: onlyRemote,
           remoteQueueEntryId: item.remoteQueueEntryId,
           logicalEntryId: item.logicalEntryId,
+          userQueued: item.userQueued,
         );
         if (index >= 0) {
           final copy = List<_QueueItem>.of(_queue);
@@ -4850,6 +4945,7 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
               remote: nextRemote,
               remoteQueueEntryId: expectedItem.remoteQueueEntryId,
               logicalEntryId: expectedItem.logicalEntryId,
+              userQueued: expectedItem.userQueued,
             );
             _queue = List<_QueueItem>.unmodifiable(copy);
             successor = downloaded;

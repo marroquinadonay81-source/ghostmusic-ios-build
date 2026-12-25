@@ -75,8 +75,12 @@ class LocalMusicPanel extends ConsumerStatefulWidget {
     required this.onOpenPlayer,
     this.navigationController,
     this.bottomContentPadding = 0,
+    this.onBack,
     super.key,
   });
+
+  /// Para regresar a la Biblioteca cuando se abrió desde ahí.
+  final VoidCallback? onBack;
 
   final VoidCallback onOpenPlayer;
   final LocalMusicNavigationController? navigationController;
@@ -253,6 +257,7 @@ class _LocalMusicPanelState extends ConsumerState<LocalMusicPanel>
                 ? null
                 : () => unawaited(showGhostLocalFolderPicker(context, allFolders)),
             filtering: GhostLocalFolders.instance.isFiltering,
+            onBack: widget.onBack,
             onRefresh: () => _refresh(query),
             onOpenAll: tracks.isEmpty
                 ? null
@@ -357,7 +362,10 @@ class _LocalMusicRootView extends ConsumerWidget {
     required this.onOpenFolder,
     this.onPickFolders,
     this.filtering = false,
+    this.onBack,
   });
+
+  final VoidCallback? onBack;
 
   final double bottomContentPadding;
   final List<DeviceAudioTrack> tracks;
@@ -376,6 +384,12 @@ class _LocalMusicRootView extends ConsumerWidget {
       surfaceKey: const ValueKey('local-tab-header-surface'),
       header: Row(
         children: [
+          if (onBack != null)
+            IconButton(
+              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+              onPressed: onBack,
+              icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 22),
+            ),
           Expanded(
             child: Text(
               key: const ValueKey('local-tab-title'),

@@ -19,8 +19,20 @@ final favoriteTrackIdsProvider = Provider<Set<String>>((ref) {
       .asData
       ?.value;
   if (catalog != null) {
+    final files = ref.watch(ghostLocalSongIndexProvider);
     for (final entry in catalog.entries) {
       if (entry.isDeleted) continue;
+      // El archivo de esa canción también sale con el corazón.
+      final file = files.find(
+        entry.track.title,
+        entry.track.artists,
+        entry.track.duration,
+      );
+      if (file != null) {
+        ids.add(file.id);
+        final libraryId = ghostExternalLibraryId(file);
+        if (libraryId != null) ids.add(libraryId);
+      }
       final videoId = entry.videoId;
       if (videoId != null && videoId.isNotEmpty) ids.add(videoId);
       final localId = entry.localTrackId;
@@ -558,11 +570,20 @@ class PlaylistsController extends AsyncNotifier<List<Playlist>> {
         .where((item) => item.id == normalized)
         .firstOrNull;
     final sourceId = localTrack?.sourceId?.trim();
+    final sameSong = localTrack == null
+        ? null
+        : GhostLocalSongIndex([localTrack]);
     final matching = favorites.entries
         .where(
           (entry) =>
               !entry.isDeleted &&
               (entry.localTrackId == normalized ||
+                  sameSong?.find(
+                        entry.track.title,
+                        entry.track.artists,
+                        entry.track.duration,
+                      ) !=
+                      null ||
                   (sourceId != null &&
                       sourceId.isNotEmpty &&
                       entry.videoId == sourceId)),
@@ -785,7 +806,11 @@ class PlaylistsController extends AsyncNotifier<List<Playlist>> {
     final localTracks = await ref
         .read(libraryRepositoryProvider)
         .getLocalTracks();
-    final items = catalogPlaylistPlaybackItems(catalog, localTracks);
+    final items = catalogPlaylistPlaybackItems(
+      catalog,
+      localTracks,
+      files: ref.read(ghostLocalSongIndexProvider),
+    );
     if (items.isEmpty) {
       await player.clearQueueSource(sourceId);
       return;

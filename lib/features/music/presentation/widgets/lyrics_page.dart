@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import '../../../themes/ghost_themes.dart';
@@ -23,6 +24,7 @@ import '../../../sound/ghost_lyrics_sync.dart';
 import '../../../sound/ghost_lyrics_translate.dart';
 import '../../../sound/ghost_sing.dart';
 import '../../../sound/ghost_sound.dart' show GhostSoundSettings;
+import '../../../themes/ghost_studio_layout.dart';
 import '../providers/music_providers.dart';
 import 'lyrics_animation_transition.dart';
 import 'lyrics_line_layout.dart';
@@ -675,7 +677,9 @@ class _LyricsPageState extends ConsumerState<LyricsPage>
     if (!mobileLayout) {
       return content;
     }
-    return Stack(
+    final look = ref.watch(ghostMusicLookProvider);
+    final size = MediaQuery.sizeOf(context);
+    final layer = Stack(
       fit: StackFit.expand,
       children: [
         content,
@@ -687,6 +691,32 @@ class _LyricsPageState extends ConsumerState<LyricsPage>
               child: _buildLyricsToolbar(mobileLayout: true),
             ),
           ),
+        // Al cantar, la voz se baja con una cápsula vertical.
+        if (look && !_selectingLines && GhostSing.vocalsSupported)
+          const Align(
+            alignment: Alignment.bottomRight,
+            child: Padding(
+              padding: EdgeInsets.only(bottom: 66, right: 14),
+              child: _LyricsSingPill(),
+            ),
+          ),
+      ],
+    );
+    if (!look || size.width > size.height || _selectingLines) return layer;
+    // Apariencia GhostMusic: la barra y los controles quedan abajo.
+    return Column(
+      children: [
+        Expanded(child: layer),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(26, 6, 26, 10),
+          child: Column(
+            children: [
+              _LyricsCompanionTimeline(mobileLayout: true),
+              SizedBox(height: 10),
+              _LyricsLookTransport(),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -713,7 +743,9 @@ class _LyricsPageState extends ConsumerState<LyricsPage>
       children: [
         // Cantar (como Apple Music): baja la voz de la canción. Prendido
         // aparecen el deslizador de voz y la cámara para grabarte.
-        if (singing && GhostSing.vocalsSupported) ...[
+        if (singing &&
+            GhostSing.vocalsSupported &&
+            !(mobileLayout && ref.watch(ghostMusicLookProvider))) ...[
           const _LyricsSingVocals(),
           const SizedBox(width: 8),
         ],
@@ -1522,6 +1554,119 @@ class _SimilarLyricsList extends ConsumerWidget {
 }
 
 /// Deslizador de "Cantar": cuánta voz de la canción queda.
+/// Anterior, pausa y siguiente debajo de la letra (apariencia GhostMusic).
+class _LyricsLookTransport extends ConsumerWidget {
+  const _LyricsLookTransport();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final strings = ref.watch(appStringsProvider);
+    final status = ref.watch(
+      playerControllerProvider.select((player) => player.value?.status),
+    );
+    final playing = status == PlayerStatus.playing;
+    final player = ref.read(playerControllerProvider.notifier);
+    Widget button(
+      IconData icon,
+      String tooltip,
+      double size,
+      VoidCallback onTap,
+    ) => IconButton(
+      tooltip: tooltip,
+      color: Colors.white,
+      iconSize: size,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 72, height: 60),
+      icon: Icon(icon),
+      onPressed: onTap,
+    );
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      children: [
+        button(
+          Icons.fast_rewind_rounded,
+          strings.previous,
+          42,
+          () => unawaited(player.playPrevious()),
+        ),
+        button(
+          playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+          playing ? strings.pause : strings.play,
+          56,
+          () => unawaited(player.togglePlayPause()),
+        ),
+        button(
+          Icons.fast_forward_rounded,
+          strings.next,
+          42,
+          () => unawaited(player.playNext()),
+        ),
+      ],
+    );
+  }
+}
+
+/// Cápsula vertical del modo cantar: hacia abajo quita voz.
+class _LyricsSingPill extends StatelessWidget {
+  const _LyricsSingPill();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: GhostSoundSettings.instance,
+      builder: (context, _) {
+        final settings = GhostSoundSettings.instance;
+        if (!settings.karaoke) return const SizedBox.shrink();
+        const height = 124.0;
+        final value = (settings.karaokeVocals / 0.9).clamp(0.0, 1.0).toDouble();
+        void change(Offset position, {bool commit = false}) {
+          final next = (1 - position.dy / height).clamp(0.0, 1.0) * 0.9;
+          settings.setKaraokeVocals(next, commit: commit);
+        }
+
+        return Semantics(
+          slider: true,
+          label: 'Cuánta voz queda',
+          value: '${(value * 100).round()} %',
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapUp: (details) => change(details.localPosition, commit: true),
+            onVerticalDragUpdate: (details) => change(details.localPosition),
+            onVerticalDragEnd: (_) =>
+                settings.setKaraokeVocals(settings.karaokeVocals),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(22),
+              child: Container(
+                width: 44,
+                height: height,
+                color: Colors.white.withValues(alpha: 0.24),
+                child: Stack(
+                  alignment: Alignment.bottomCenter,
+                  children: [
+                    FractionallySizedBox(
+                      heightFactor: value,
+                      widthFactor: 1,
+                      child: const ColoredBox(color: Colors.white),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 11),
+                      child: Icon(
+                        Icons.mic_external_on_rounded,
+                        size: 22,
+                        color: value > 0.2 ? Colors.black87 : Colors.white,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 class _LyricsSingVocals extends StatelessWidget {
   const _LyricsSingVocals();
 
@@ -2068,6 +2213,73 @@ class _LyricsHeader extends ConsumerWidget {
       }),
     );
     final isPlaying = playback.status == PlayerStatus.playing;
+    if (mobileLayout && ref.watch(ghostMusicLookProvider)) {
+      // Apariencia GhostMusic: portada, nombre y artista, sin nada más (los
+      // controles están abajo).
+      return Padding(
+        key: const ValueKey('lyrics-header'),
+        padding: const EdgeInsets.fromLTRB(20, 10, 8, 10),
+        child: Row(
+          children: [
+            GestureDetector(
+              onTap: () => Navigator.of(context).maybePop(),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: SizedBox.square(
+                  dimension: 58,
+                  child: SourceImage(
+                    source: playback.thumbnailUrl,
+                    cacheWidth: 220,
+                    fallback: const ColoredBox(
+                      color: Color(0x22FFFFFF),
+                      child: Icon(
+                        Icons.music_note_rounded,
+                        color: Colors.white70,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    currentLookup?.title ?? strings.noPlayback,
+                    key: const ValueKey('lyrics-header-track-title'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 16.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(
+                    currentLookup?.artist ?? '',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 15,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              tooltip: strings.back,
+              color: Colors.white,
+              iconSize: 30,
+              onPressed: () => Navigator.of(context).maybePop(),
+              icon: const Icon(Icons.keyboard_arrow_down_rounded),
+            ),
+          ],
+        ),
+      );
+    }
 
     return Column(
       key: const ValueKey('lyrics-header'),
@@ -3210,7 +3422,7 @@ class _InstrumentalLyricsTile extends ConsumerWidget {
   }
 }
 
-class _LyricLineTile extends StatelessWidget {
+class _LyricLineTile extends ConsumerWidget {
   const _LyricLineTile({
     required this.contentKey,
     required this.originalText,
@@ -3245,9 +3457,11 @@ class _LyricLineTile extends StatelessWidget {
   final bool selected;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final accent = AppColors.downloadAccentFor(context);
     final mobileLayout = _usesMobileLyricsLayout(context);
+    // Apariencia GhostMusic: la línea que suena nítida y las demás borrosas.
+    final look = mobileLayout && ref.watch(ghostMusicLookProvider);
     final halo = _lyricsHaloFor(context, accent);
     final activeStyle =
         resolveLyricsOriginalStyle(
@@ -3319,7 +3533,7 @@ class _LyricLineTile extends StatelessWidget {
                     border: Border(
                       left: BorderSide(
                         width: 3,
-                        color: active && !selecting
+                        color: active && !selecting && !look
                             ? accent
                             : Colors.transparent,
                       ),
@@ -3332,7 +3546,13 @@ class _LyricLineTile extends StatelessWidget {
               alignment: lyricsCentered
                   ? Alignment.center
                   : Alignment.centerLeft,
-              child: styledLine,
+              child: look
+                  ? ImageFiltered(
+                      enabled: !active && !selecting,
+                      imageFilter: ImageFilter.blur(sigmaX: 1.7, sigmaY: 1.7),
+                      child: styledLine,
+                    )
+                  : styledLine,
             ),
           ),
         ),

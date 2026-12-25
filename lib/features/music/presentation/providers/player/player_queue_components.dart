@@ -88,10 +88,14 @@ class _QueueItem {
     this.remote, {
     this.remoteQueueEntryId,
     this.logicalEntryId,
+    this.userQueued = false,
   }) : local = null;
 
-  const _QueueItem.local(this.local, {this.logicalEntryId})
-    : remote = null,
+  const _QueueItem.local(
+    this.local, {
+    this.logicalEntryId,
+    this.userQueued = false,
+  }) : remote = null,
       remoteQueueEntryId = null;
 
   const _QueueItem.hybrid({
@@ -99,6 +103,7 @@ class _QueueItem {
     required this.remote,
     this.remoteQueueEntryId,
     this.logicalEntryId,
+    this.userQueued = false,
   }) : assert(local != null),
        assert(remote != null);
 
@@ -106,6 +111,37 @@ class _QueueItem {
   final LocalTrack? local;
   final String? remoteQueueEntryId;
   final String? logicalEntryId;
+
+  /// La agregó el usuario a la cola a mano: no es parte de la lista que
+  /// suena, así que no se pierde cuando esa lista se actualiza sola.
+  final bool userQueued;
+
+  _QueueItem asUserQueued() {
+    final localTrack = local;
+    final remoteTrack = remote;
+    if (localTrack != null && remoteTrack != null) {
+      return _QueueItem.hybrid(
+        local: localTrack,
+        remote: remoteTrack,
+        remoteQueueEntryId: remoteQueueEntryId,
+        logicalEntryId: logicalEntryId,
+        userQueued: true,
+      );
+    }
+    if (remoteTrack != null) {
+      return _QueueItem.remote(
+        remoteTrack,
+        remoteQueueEntryId: remoteQueueEntryId,
+        logicalEntryId: logicalEntryId,
+        userQueued: true,
+      );
+    }
+    return _QueueItem.local(
+      localTrack,
+      logicalEntryId: logicalEntryId,
+      userQueued: true,
+    );
+  }
 
   String get id {
     final stableId = logicalEntryId?.trim();
@@ -154,6 +190,7 @@ class _QueueItem {
         remote: remoteTrack,
         remoteQueueEntryId: entryId,
         logicalEntryId: logicalEntryId,
+        userQueued: userQueued,
       );
     }
     if (remoteTrack != null) {
@@ -161,6 +198,7 @@ class _QueueItem {
         remoteTrack,
         remoteQueueEntryId: entryId,
         logicalEntryId: logicalEntryId,
+        userQueued: userQueued,
       );
     }
     return this;
@@ -174,12 +212,14 @@ class _QueueItem {
         remote: track,
         remoteQueueEntryId: remoteQueueEntryId,
         logicalEntryId: logicalEntryId,
+        userQueued: userQueued,
       );
     }
     return _QueueItem.remote(
       track,
       remoteQueueEntryId: remoteQueueEntryId,
       logicalEntryId: logicalEntryId,
+      userQueued: userQueued,
     );
   }
 
@@ -192,6 +232,7 @@ class _QueueItem {
       remoteTrack,
       remoteQueueEntryId: remoteQueueEntryId,
       logicalEntryId: logicalEntryId,
+      userQueued: userQueued,
     );
   }
 }

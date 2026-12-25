@@ -3092,6 +3092,12 @@ class _AppearanceSettings extends StatelessWidget {
   onMiniPlayerBackgroundModeChanged;
 
   bool _isLook(GhostAppLook look) =>
+      // En PC GhostMusic y GhostMusic2 usan el mismo rojo: los distingue que
+      // GhostMusic2 sigue el modo claro/oscuro del sistema.
+      (!AppPlatform.isDesktop ||
+          look == GhostAppLook.spotify ||
+          (themeMode == AppThemeMode.system) ==
+              (look == GhostAppLook.appleMusic)) &&
       accent == look.accent &&
       surfaceBackgroundMode == look.surfaceBackgroundMode &&
       playerStyle ==

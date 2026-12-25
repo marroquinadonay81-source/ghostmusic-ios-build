@@ -10,6 +10,8 @@ import '../../../../core/widgets/horizontal_shelf_scroll_behavior.dart';
 import '../../../../services/youtube_music/account/youtube_music_account.dart';
 import '../../../../services/youtube_music/innertube_search_service.dart';
 import '../../../sound/ghost_artist_info.dart';
+import '../../../sound/ghost_concerts.dart';
+import '../../../themes/ghost_studio_layout.dart';
 import '../../data/datasources/remote_music_datasource.dart';
 import '../../domain/entities/track_info.dart';
 import '../providers/music_providers.dart';
@@ -126,6 +128,7 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
   @override
   Widget build(BuildContext context) {
     final strings = ref.watch(appStringsProvider);
+    final look = ref.watch(ghostMusicLookProvider);
     final profileState = ref.watch(artistProfileProvider(_request));
     final defaultMode = defaultMiniPlayerModeForPlatform(
       Theme.of(context).platform,
@@ -174,8 +177,9 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
         statusBarSurfaceKey: const ValueKey(
           'artist-profile-status-bar-surface',
         ),
+        // Con la apariencia GhostMusic el nombre va sobre la foto.
         title: Text(
-          strings.artistProfile,
+          look ? '' : strings.artistProfile,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
@@ -234,6 +238,7 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
     required double bottomContentPadding,
   }) {
     final strings = ref.watch(appStringsProvider);
+    final look = ref.watch(ghostMusicLookProvider);
     final tracks = profile.popularSongs
         .map(trackInfoFromInnerTubeSong)
         .toList(growable: false);
@@ -263,7 +268,7 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
         SliverToBoxAdapter(
           child: SizedBox(
             key: const ValueKey('artist-profile-app-bar-spacer'),
-            height: surfaceDetailAppBarBodyInset(context),
+            height: look ? 0 : surfaceDetailAppBarBodyInset(context),
           ),
         ),
         SliverToBoxAdapter(
@@ -271,6 +276,7 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
             key: const ValueKey('artist-profile-header'),
             child: Stack(
               children: [
+                if (!look)
                 Positioned.fill(
                   child: ArtworkGradientHeaderBackground(
                     artworkSource: profile.artist.thumbnailUrl,
@@ -279,6 +285,7 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
                   ),
                 ),
                 _ArtistHeader(
+                  look: look,
                   profile: profile,
                   radioLabel: strings.artistMix,
                   subscribeLabel: subscribed
@@ -400,6 +407,18 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
               ),
             ),
         ],
+        // Sus conciertos, primero los de tu país.
+        SliverToBoxAdapter(
+          child: _ArtistContent(
+            child: GhostConcertsSection(
+              key: ValueKey('artist-concerts-${widget.artistBrowseId}'),
+              artistName: widget.artistName.trim().isEmpty
+                  ? profile.artist.name
+                  : widget.artistName,
+              horizontalPadding: 10,
+            ),
+          ),
+        ),
         if (profile.albums.isNotEmpty)
           SliverToBoxAdapter(
             child: _ReleaseShelf(
@@ -721,7 +740,11 @@ class _ArtistHeader extends StatelessWidget {
     required this.onPlayAll,
     required this.onSubscription,
     this.subscriptionTooltip,
+    this.look = false,
   });
+
+  /// Apariencia GhostMusic: la foto llega hasta arriba con el nombre encima.
+  final bool look;
 
   final InnerTubeArtistProfile profile;
   final String radioLabel;
@@ -739,12 +762,174 @@ class _ArtistHeader extends StatelessWidget {
   final VoidCallback onPlayAll;
   final VoidCallback onSubscription;
 
+  Widget _buildLook(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final description = profile.description?.trim();
+    final listeners = profile.monthlyListenerCount?.trim() ?? '';
+    final photoHeight = (MediaQuery.sizeOf(context).width * 1.02).clamp(
+      320.0,
+      520.0,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+          height: photoHeight,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              SourceImage(
+                key: const ValueKey('artist-profile-artwork'),
+                source: profile.artist.thumbnailUrl,
+                cacheWidth: 1080,
+                fit: BoxFit.cover,
+                fallback: ColoredBox(
+                  color: scheme.surfaceContainerHighest,
+                  child: Icon(
+                    Icons.person_rounded,
+                    size: 110,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Color(0x55000000),
+                      Color(0x00000000),
+                      Color(0x00000000),
+                      Color(0xB8000000),
+                    ],
+                    stops: [0, 0.25, 0.55, 1],
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 20,
+                right: 16,
+                bottom: 16,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            key: const ValueKey('artist-profile-name'),
+                            profile.artist.name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 34,
+                              height: 1.1,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.8,
+                            ),
+                          ),
+                          if (listeners.isNotEmpty)
+                            Text(
+                              listeners,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Colors.white70),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    IconButton.filled(
+                      key: const ValueKey('artist-play-all'),
+                      tooltip: playLabel,
+                      onPressed: canPlayAll && !playAllBusy ? onPlayAll : null,
+                      style: IconButton.styleFrom(
+                        fixedSize: const Size.square(54),
+                      ),
+                      icon: playAllBusy
+                          ? const SizedBox.square(
+                              dimension: 21,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.4,
+                              ),
+                            )
+                          : const Icon(Icons.play_arrow_rounded, size: 32),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  FilledButton.tonalIcon(
+                    key: const ValueKey('artist-mix'),
+                    onPressed: canStartRadio && !radioBusy ? onRadio : null,
+                    icon: radioBusy
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.sensors_rounded),
+                    label: Text(radioLabel),
+                  ),
+                  if (showSubscription)
+                    Tooltip(
+                      message: subscriptionTooltip ?? '',
+                      child: FilledButton.tonalIcon(
+                        key: const ValueKey('artist-subscription'),
+                        onPressed: subscriptionBusy ? null : onSubscription,
+                        icon: Icon(
+                          subscribed
+                              ? Icons.notifications_active_rounded
+                              : Icons.add_rounded,
+                        ),
+                        label: Text(subscribeLabel),
+                      ),
+                    ),
+                ],
+              ),
+              if (description != null && description.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                _ArtistDescription(
+                  description: description,
+                  textAlign: TextAlign.start,
+                ),
+              ],
+              GhostArtistInfoSection(
+                artistName: profile.artist.name,
+                hasOwnDescription:
+                    description != null && description.isNotEmpty,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final description = profile.description?.trim();
     final subscriberCount = profile.subscriberCount?.trim();
     final monthlyListenerCount = profile.monthlyListenerCount?.trim();
+    if (look && MediaQuery.sizeOf(context).width < 700) {
+      return _buildLook(context);
+    }
     return _ArtistContent(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(0, 18, 0, 8),

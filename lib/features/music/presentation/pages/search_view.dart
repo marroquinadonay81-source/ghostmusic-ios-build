@@ -16,6 +16,7 @@ import '../../../../services/youtube_music/innertube_search_service.dart';
 import '../../../sound/ghost_flac_resolver.dart';
 import '../../../sound/ghost_sound.dart';
 import '../../../sound/ghost_sound_widgets.dart';
+import '../../../themes/ghost_studio_layout.dart';
 import '../../domain/entities/search_result.dart';
 import '../../domain/entities/track_info.dart';
 import '../providers/music_providers.dart';
@@ -310,8 +311,16 @@ class _SearchViewState extends ConsumerState<SearchView> {
     // the local cards are already enough until the tab is actually visible.
     // GhostMusic: la búsqueda queda limpia (sin tarjetas de categorías), así
     // que ya no se carga el catálogo de categorías.
-    const AsyncValue<SearchBrowseCatalog>? browseCatalog = null;
-    const AsyncValue<SearchBrowseCatalog>? cachedBrowseCatalog = null;
+    // Con la apariencia GhostMusic (iPhone, Android y Linux) sí salen, como
+    // tarjetas con foto.
+    final look = ref.watch(ghostMusicLookProvider);
+    final showCategories = look && widget.active && !searchState.hasQuery;
+    final browseCatalog = showCategories
+        ? ref.watch(searchBrowseCatalogProvider)
+        : null;
+    final cachedBrowseCatalog = showCategories
+        ? ref.watch(searchBrowseCachedCatalogProvider)
+        : null;
     // Losing the active subscription must not replace live cards with local
     // fallbacks during the outgoing fade. Keep their IDs, State and decoded
     // artwork until fresh data arrives; a locale change explicitly clears it.
@@ -469,6 +478,7 @@ class _SearchViewState extends ConsumerState<SearchView> {
                 widget.active &&
                 activeBrowseCatalog?.usesLiveYouTubeMusicCategories == true,
             onBrowseCategorySelected: _selectBrowseCategory,
+            showCategories: look,
             onRecentSelected: _submitSearch,
             onOpenPlayer: widget.onOpenPlayer,
             onAddToPlaylist: widget.onAddToPlaylist,
@@ -545,8 +555,10 @@ class _SearchResultsSliver extends StatelessWidget {
     required this.onRecentSelected,
     required this.onOpenPlayer,
     required this.onAddToPlaylist,
+    this.showCategories = false,
   });
 
+  final bool showCategories;
   final ValueChanged<String> onRecentSelected;
   final AsyncValue<SearchState> results;
   final AppStrings strings;
@@ -556,12 +568,26 @@ class _SearchResultsSliver extends StatelessWidget {
   final VoidCallback onOpenPlayer;
   final AddRemoteTracksToPlaylist? onAddToPlaylist;
 
+  Widget _landing() => showCategories
+      ? SliverMainAxisGroup(
+          slivers: [
+            _SearchRecentsSliver(onSelected: onRecentSelected, limit: 3),
+            const SliverToBoxAdapter(child: SizedBox(height: 10)),
+            _SearchBrowseCategoriesSliver(
+              categories: browseCategories,
+              loadArtwork: loadBrowseArtwork,
+              onSelected: onBrowseCategorySelected,
+            ),
+          ],
+        )
+      : _SearchRecentsSliver(onSelected: onRecentSelected);
+
   @override
   Widget build(BuildContext context) {
     return results.when(
       data: (state) {
         if (!state.hasQuery) {
-          return _SearchRecentsSliver(onSelected: onRecentSelected);
+          return _landing();
         }
         return _SearchCategoryResultsSliver(
           state: state,
@@ -570,7 +596,7 @@ class _SearchResultsSliver extends StatelessWidget {
           onAddToPlaylist: onAddToPlaylist,
         );
       },
-      loading: () => _SearchRecentsSliver(onSelected: onRecentSelected),
+      loading: _landing,
       error: (error, _) => SliverFillRemaining(
         hasScrollBody: false,
         child: _SearchEmptyState(
@@ -1289,6 +1315,7 @@ class _SearchBrowseCategoryCardState
           _artwork;
       if (_artwork == null) _scheduleCachedArtworkRestore();
     }
+    final look = ref.watch(ghostMusicLookProvider);
     final showPlaceholderIcon =
         _artwork == null && MediaQuery.textScalerOf(context).scale(20) <= 30;
     const radius = BorderRadius.all(Radius.circular(12));
@@ -1317,7 +1344,38 @@ class _SearchBrowseCategoryCardState
             child: Stack(
               clipBehavior: Clip.hardEdge,
               children: [
-                if (_artwork != null)
+                // Apariencia GhostMusic: la foto llena la tarjeta, teñida del
+                // color de la categoría.
+                if (_artwork != null && look)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          SourceImage(
+                            key: ValueKey('search-browse-photo-${category.id}'),
+                            source: _artwork,
+                            fit: BoxFit.cover,
+                            cacheWidth: 420,
+                            fallback: const SizedBox.shrink(),
+                          ),
+                          DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.bottomLeft,
+                                end: Alignment.topRight,
+                                colors: [
+                                  visual.startColor.withValues(alpha: 0.95),
+                                  visual.startColor.withValues(alpha: 0.42),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                if (_artwork != null && !look)
                   PositionedDirectional(
                     end: -10,
                     bottom: -6,
@@ -2412,8 +2470,10 @@ class _GhostRecentSearches {
 }
 
 class _SearchRecentsSliver extends StatelessWidget {
-  const _SearchRecentsSliver({required this.onSelected});
+  const _SearchRecentsSliver({required this.onSelected, this.limit});
 
+  /// Cuántas mostrar (null = todas).
+  final int? limit;
   final ValueChanged<String> onSelected;
 
   @override
@@ -2449,7 +2509,7 @@ class _SearchRecentsSliver extends StatelessWidget {
                 ],
               ),
             ),
-            for (final query in recents)
+            for (final query in recents.take(limit ?? recents.length))
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 6),
                 child: Material(
