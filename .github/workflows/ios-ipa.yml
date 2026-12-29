@@ -14,8 +14,8 @@ concurrency:
 
 jobs:
   ipa:
-    runs-on: macos-15
-    timeout-minutes: 75
+    runs-on: macos-15-intel
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
 
@@ -165,7 +165,7 @@ jobs:
   # igual queda listo y se puede repetir solo esta parte.
   testflight:
     needs: ipa
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 40
     env:
       BUNDLE_ID: com.ghostmusic.ghostMusic.52C7KS49N3
