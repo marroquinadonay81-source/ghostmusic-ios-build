@@ -15,6 +15,7 @@ import 'features/ai/ghost_dj.dart';
 import 'features/sound/ghost_mix_it.dart';
 import 'features/sound/ghost_auto_downloads.dart';
 import 'features/sound/ghost_android_auto.dart';
+import 'features/sound/ghost_siri.dart';
 import 'features/sound/ghost_tv.dart';
 import 'features/sound/ghost_lyrics_live.dart';
 import 'features/sound/ghost_usb_dac.dart';
@@ -289,6 +290,7 @@ class GhostMusicApp extends ConsumerWidget {
     ref.watch(ghostLyricsLiveProvider);
     ref.watch(ghostAutoDownloadsProvider);
     ref.watch(ghostAndroidAutoProvider);
+    ref.watch(ghostSiriProvider);
     final liteMode = ref.watch(performanceLiteProvider);
     // GhostMusic: temas visuales (Metálica, Cómic, Esmeralda).
     final ghostTheme = ref.watch(ghostVisualThemeProvider);

@@ -39,6 +39,9 @@ class GhostAuto {
 
   static bool get _supported => !kIsWeb && Platform.isAndroid;
 
+  /// Pedidos por voz: Android Auto y Siri.
+  static bool get _voice => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+
   /// Si el carro abre GhostMusic sin que la app esté abierta, la interfaz
   /// tarda un poquito en arrancar. Esperamos hasta 4 segundos.
   static Future<_GhostAutoCatalog?> _ready() async {
@@ -99,8 +102,24 @@ class GhostAuto {
     }
   }
 
+  /// Nombres que Siri reconoce de un solo: playlists, artistas y canciones
+  /// de Favoritos.
+  static Future<List<Map<String, String>>> voiceCatalog() async =>
+      await (await _ready())?.voiceCatalog() ?? const [];
+
+  static Future<void> playVoiceFavorites() async =>
+      (await _ready())?.play('gm:mix:${Playlist.favoritesId}');
+
+  /// Lo que se le pidió a Siri. Si no es algo tuyo, se busca por el nombre.
+  static Future<void> playVoice(String id, String name) async {
+    final catalog = await _ready();
+    if (catalog == null) return;
+    if (id.startsWith('gm:') && await catalog.playSaved(id)) return;
+    await playFromSearch(name);
+  }
+
   static Future<void> playFromSearch(String query) async {
-    if (!_supported) return;
+    if (!_voice) return;
     final catalog = await _ready();
     if (catalog == null) return;
     try {
@@ -114,7 +133,7 @@ class GhostAuto {
 /// Se mantiene vivo desde main.dart para que el carro tenga a quién
 /// preguntarle.
 final ghostAndroidAutoProvider = Provider<void>((ref) {
-  if (kIsWeb || !Platform.isAndroid) return;
+  if (!GhostAuto._voice) return;
   final catalog = _GhostAutoCatalog(ref);
   GhostAuto._catalog = catalog;
   ref.onDispose(() {
@@ -313,6 +332,63 @@ class _GhostAutoCatalog {
     final items = await search(query);
     if (items.isEmpty || _lastSearch.isEmpty) return;
     await _player.playRemote(_lastSearch.first, queue: _lastSearch);
+  }
+
+  /// Siri acepta unas mil frases en total, así que se le pasan pocas cosas.
+  Future<List<Map<String, String>>> voiceCatalog() async {
+    final items = <Map<String, String>>[];
+    final seen = <String>{};
+    void add(String id, String name) {
+      final clean = name.trim();
+      if (clean.isEmpty || clean.length > 60 || items.length >= 300) return;
+      if (seen.add(clean.toLowerCase())) items.add({'id': id, 'name': clean});
+    }
+
+    final playlists = await ref.read(playlistsControllerProvider.future);
+    for (final p in playlists) {
+      if (p.isFavorites || p.deletedAt != null || p.trackIds.isEmpty) continue;
+      if (items.length >= 60) break;
+      add('gm:all:${p.id}', p.name);
+    }
+    final favorites = await _playlistQueue(Playlist.favoritesId);
+    final artists = <String, int>{};
+    for (final entry in favorites) {
+      final artist = entry.localTrack?.artist ?? entry.remoteTrack?.artist;
+      for (final name in (artist ?? '').split(RegExp(r'[,;]| & '))) {
+        final clean = name.trim();
+        if (clean.isNotEmpty) artists[clean] = (artists[clean] ?? 0) + 1;
+      }
+    }
+    final ranked = artists.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    for (final artist in ranked.take(100)) {
+      add('q:${artist.key}', artist.key);
+    }
+    for (final entry in favorites) {
+      add(
+        'gm:pli:${Playlist.favoritesId}|${entry.entryId}',
+        entry.localTrack?.title ?? entry.remoteTrack?.title ?? '',
+      );
+    }
+    return items;
+  }
+
+  /// Reproduce una playlist o un favorito. Devuelve false si ya no está.
+  Future<bool> playSaved(String id) async {
+    if (id.startsWith('gm:all:')) {
+      final queue = await _playlistQueue(id.substring('gm:all:'.length));
+      if (queue.isEmpty) return false;
+    } else if (id.startsWith('gm:pli:')) {
+      final cut = id.lastIndexOf('|');
+      if (cut < 0) return false;
+      final queue = await _playlistQueue(id.substring('gm:pli:'.length, cut));
+      final entryId = id.substring(cut + 1);
+      if (!queue.any((entry) => entry.entryId == entryId)) return false;
+    } else {
+      return false;
+    }
+    await play(id);
+    return true;
   }
 
   Future<List<LocalTrack>> _history() async {

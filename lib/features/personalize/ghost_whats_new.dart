@@ -34,6 +34,21 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.7.4',
+    date: '29 dic 2026',
+    intro: 'Ahora le podés pedir música a Siri 🎙️',
+    improvements: <String>[
+      'En iPhone decile: "Oye Siri, pon mis favoritos en GhostMusic", o el '
+          'nombre de una playlist, un artista o una canción que tengás en '
+          'Favoritos.',
+      'Si querés otra cosa, decile "pon música en GhostMusic" y te pregunta '
+          'qué querés escuchar.',
+    ],
+    fixes: <String>[
+      'Dejamos lista la app de iPhone para llegar por TestFlight.',
+    ],
+  ),
+  GhostRelease(
     version: '1.7.3',
     date: '25 dic 2026',
     intro: 'El video ya no suena doble 🎬',
@@ -44,19 +59,6 @@ const List<GhostRelease> ghostReleases = <GhostRelease>[
     fixes: <String>[
       'En iPhone, con el video puesto se oía la canción dos veces, como con '
           'eco. Ahora solo suena el video.',
-    ],
-  ),
-  GhostRelease(
-    version: '1.7.2',
-    date: '25 dic 2026',
-    intro: 'Tu música en Hi-Res, reconocida otra vez 🎧',
-    improvements: <String>[
-      'Si una canción de Favoritos la tenés en tus archivos, la app la '
-          'encuentra aunque el archivo se llame distinto.',
-    ],
-    fixes: <String>[
-      'Tus canciones locales salían con la nubecita, como si no las tuvieras. '
-          'Ya les sale su chequecito y la calidad real.',
       'En iPhone, al actualizar la app ya no se le olvida dónde está tu '
           'música descargada.',
     ],

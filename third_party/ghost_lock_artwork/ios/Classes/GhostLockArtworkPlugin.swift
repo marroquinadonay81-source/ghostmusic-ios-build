@@ -40,6 +40,9 @@ public class GhostLockArtworkPlugin: NSObject, FlutterPlugin {
       binaryMessenger: registrar.messenger()
     )
     GhostSingController.channel = sing
+    GhostSiriBridge.shared.attach(
+      FlutterMethodChannel(name: "ghost_music/siri", binaryMessenger: registrar.messenger())
+    )
     sing.setMethodCallHandler { call, result in
       GhostSingController.handle(call, result: result)
     }
@@ -3417,6 +3420,58 @@ final class GhostSingController: UIViewController, AVCaptureVideoDataOutputSampl
     export.shouldOptimizeForNetworkUse = true
     export.exportAsynchronously {
       completion(export.status == .completed ? output : nil)
+    }
+  }
+}
+
+// MARK: - Siri
+//
+// El pedido lo guarda GhostSiri.swift (en la app); aquí se le entrega a la
+// parte de Flutter y se guarda la lista de nombres que Siri puede reconocer.
+
+final class GhostSiriBridge: NSObject {
+  static let shared = GhostSiriBridge()
+  private static let pendingKey = "ghost_siri_pending"
+  private static let catalogKey = "ghost_siri_catalog"
+  private var channel: FlutterMethodChannel?
+  private var observing = false
+
+  func attach(_ channel: FlutterMethodChannel) {
+    self.channel = channel
+    channel.setMethodCallHandler { [weak self] call, result in
+      self?.handle(call, result: result)
+    }
+    if observing { return }
+    observing = true
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(orderArrived),
+      name: Notification.Name("GhostSiriOrder"), object: nil
+    )
+  }
+
+  @objc private func orderArrived() {
+    DispatchQueue.main.async { [weak self] in
+      self?.channel?.invokeMethod("run", arguments: nil)
+    }
+  }
+
+  private func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    let defaults = UserDefaults.standard
+    switch call.method {
+    case "take":
+      let order = defaults.dictionary(forKey: Self.pendingKey)
+      defaults.removeObject(forKey: Self.pendingKey)
+      // Un pedido viejo (la app no llegó a abrir) ya no se reproduce.
+      let at = order?["at"] as? Double ?? 0
+      result(Date().timeIntervalSince1970 - at < 60 ? order : nil)
+    case "catalog":
+      defaults.set(call.arguments as? [[String: String]] ?? [], forKey: Self.catalogKey)
+      if let hook = NSClassFromString("GhostSiriHook") {
+        _ = (hook as AnyObject).perform(NSSelectorFromString("refresh"))
+      }
+      result(nil)
+    default:
+      result(FlutterMethodNotImplemented)
     }
   }
 }
