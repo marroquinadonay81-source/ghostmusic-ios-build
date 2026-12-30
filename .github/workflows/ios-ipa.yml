@@ -17,7 +17,13 @@ jobs:
     # Xcode 27: lo necesita el Siri nuevo.
     runs-on: xcode-27
     timeout-minutes: 120
+    outputs:
+      arranco: ${{ steps.mac.outputs.arranco }}
     steps: &compilar
+      - name: Avisar que hay Mac
+        id: mac
+        run: echo "arranco=1" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@v5
 
       - name: Usar Xcode 27
@@ -176,30 +182,38 @@ jobs:
   # en ese caso se intenta de nuevo; un error de verdad no se repite.
   ipa2:
     needs: ipa
-    if: always() && needs.ipa.result == 'cancelled'
+    if: always() && !contains(fromJSON('["success","skipped"]'), needs.ipa.result) && needs.ipa.outputs.arranco != '1'
     runs-on: xcode-27
     timeout-minutes: 120
+    outputs:
+      arranco: ${{ steps.mac.outputs.arranco }}
     steps: *compilar
 
   ipa3:
     needs: ipa2
-    if: always() && needs.ipa2.result == 'cancelled'
+    if: always() && !contains(fromJSON('["success","skipped"]'), needs.ipa2.result) && needs.ipa2.outputs.arranco != '1'
     runs-on: xcode-27
     timeout-minutes: 120
+    outputs:
+      arranco: ${{ steps.mac.outputs.arranco }}
     steps: *compilar
 
   ipa4:
     needs: ipa3
-    if: always() && needs.ipa3.result == 'cancelled'
+    if: always() && !contains(fromJSON('["success","skipped"]'), needs.ipa3.result) && needs.ipa3.outputs.arranco != '1'
     runs-on: xcode-27
     timeout-minutes: 120
+    outputs:
+      arranco: ${{ steps.mac.outputs.arranco }}
     steps: *compilar
 
   ipa5:
     needs: ipa4
-    if: always() && needs.ipa4.result == 'cancelled'
+    if: always() && !contains(fromJSON('["success","skipped"]'), needs.ipa4.result) && needs.ipa4.outputs.arranco != '1'
     runs-on: xcode-27
     timeout-minutes: 120
+    outputs:
+      arranco: ${{ steps.mac.outputs.arranco }}
     steps: *compilar
 
   # Firma y sube a TestFlight. Va aparte para que la llave de Apple nunca esté
@@ -211,9 +225,15 @@ jobs:
     # Xcode 27: lo necesita el Siri nuevo.
     runs-on: xcode-27
     timeout-minutes: 40
+    outputs:
+      arranco: ${{ steps.mac.outputs.arranco }}
     env:
       BUNDLE_ID: com.ghostmusic.ghostMusic.52C7KS49N3
     steps: &subir
+      - name: Avisar que hay Mac
+        id: mac
+        run: echo "arranco=1" >> "$GITHUB_OUTPUT"
+
       - uses: actions/download-artifact@v5
         with:
           name: xcarchive
@@ -342,36 +362,44 @@ jobs:
 
   testflight2:
     needs: testflight
-    if: always() && needs.testflight.result == 'cancelled'
+    if: always() && !contains(fromJSON('["success","skipped"]'), needs.testflight.result) && needs.testflight.outputs.arranco != '1'
     runs-on: xcode-27
     timeout-minutes: 40
+    outputs:
+      arranco: ${{ steps.mac.outputs.arranco }}
     env:
       BUNDLE_ID: com.ghostmusic.ghostMusic.52C7KS49N3
     steps: *subir
 
   testflight3:
     needs: testflight2
-    if: always() && needs.testflight2.result == 'cancelled'
+    if: always() && !contains(fromJSON('["success","skipped"]'), needs.testflight2.result) && needs.testflight2.outputs.arranco != '1'
     runs-on: xcode-27
     timeout-minutes: 40
+    outputs:
+      arranco: ${{ steps.mac.outputs.arranco }}
     env:
       BUNDLE_ID: com.ghostmusic.ghostMusic.52C7KS49N3
     steps: *subir
 
   testflight4:
     needs: testflight3
-    if: always() && needs.testflight3.result == 'cancelled'
+    if: always() && !contains(fromJSON('["success","skipped"]'), needs.testflight3.result) && needs.testflight3.outputs.arranco != '1'
     runs-on: xcode-27
     timeout-minutes: 40
+    outputs:
+      arranco: ${{ steps.mac.outputs.arranco }}
     env:
       BUNDLE_ID: com.ghostmusic.ghostMusic.52C7KS49N3
     steps: *subir
 
   testflight5:
     needs: testflight4
-    if: always() && needs.testflight4.result == 'cancelled'
+    if: always() && !contains(fromJSON('["success","skipped"]'), needs.testflight4.result) && needs.testflight4.outputs.arranco != '1'
     runs-on: xcode-27
     timeout-minutes: 40
+    outputs:
+      arranco: ${{ steps.mac.outputs.arranco }}
     env:
       BUNDLE_ID: com.ghostmusic.ghostMusic.52C7KS49N3
     steps: *subir
