@@ -195,7 +195,14 @@ struct GhostArtistEntity {
     self.name = name
   }
 
-  struct GhostArtistEntityQuery: EntityQuery {
+  struct GhostArtistEntityQuery: EntityStringQuery {
+    func entities(matching string: String) async throws -> [GhostArtistEntity] {
+      GhostSiriSearch.find(string).compactMap { found -> GhostArtistEntity? in
+        if case .artist(let value) = found { return value }
+        return nil
+      }
+    }
+
     func entities(for identifiers: [GhostArtistEntity.ID]) async throws -> [GhostArtistEntity] {
       identifiers.map { GhostArtistEntity(id: $0, name: GhostSiriSearch.name(for: $0)) }
     }
@@ -225,7 +232,11 @@ struct GhostAlbumEntity {
     self.universalProductCode = nil
   }
 
-  struct GhostAlbumEntityQuery: EntityQuery {
+  struct GhostAlbumEntityQuery: EntityStringQuery {
+    func entities(matching string: String) async throws -> [GhostAlbumEntity] {
+      []
+    }
+
     func entities(for identifiers: [GhostAlbumEntity.ID]) async throws -> [GhostAlbumEntity] {
       identifiers.map { GhostAlbumEntity(id: $0, title: GhostSiriSearch.name(for: $0)) }
     }
@@ -265,7 +276,14 @@ struct GhostSongEntity {
     self.internationalStandardRecordingCode = nil
   }
 
-  struct GhostSongEntityQuery: EntityQuery {
+  struct GhostSongEntityQuery: EntityStringQuery {
+    func entities(matching string: String) async throws -> [GhostSongEntity] {
+      GhostSiriSearch.find(string).compactMap { found -> GhostSongEntity? in
+        if case .song(let value) = found { return value }
+        return nil
+      }
+    }
+
     func entities(for identifiers: [GhostSongEntity.ID]) async throws -> [GhostSongEntity] {
       identifiers.map {
         GhostSongEntity(
@@ -306,7 +324,14 @@ struct GhostPlaylistEntity {
     self.curatedForMe = nil
   }
 
-  struct GhostPlaylistEntityQuery: EntityQuery {
+  struct GhostPlaylistEntityQuery: EntityStringQuery {
+    func entities(matching string: String) async throws -> [GhostPlaylistEntity] {
+      GhostSiriSearch.find(string).compactMap { found -> GhostPlaylistEntity? in
+        if case .playlist(let value) = found { return value }
+        return nil
+      }
+    }
+
     func entities(for identifiers: [GhostPlaylistEntity.ID]) async throws -> [GhostPlaylistEntity] {
       identifiers.map { GhostPlaylistEntity(id: $0, title: GhostSiriSearch.name(for: $0)) }
     }
@@ -324,7 +349,11 @@ struct GhostWarmupResult {
     DisplayRepresentation(title: "GhostMusic")
   }
 
-  struct GhostWarmupResultQuery: EntityQuery {
+  struct GhostWarmupResultQuery: EntityStringQuery {
+    func entities(matching string: String) async throws -> [GhostWarmupResult] {
+      []
+    }
+
     func entities(for identifiers: [GhostWarmupResult.ID]) async throws -> [GhostWarmupResult] {
       []
     }
