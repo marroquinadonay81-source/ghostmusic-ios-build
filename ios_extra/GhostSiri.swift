@@ -173,7 +173,7 @@ final class GhostSiriHook: NSObject {
 // El Siri con Apple Intelligence solo le pide música a las apps que usan el
 // esquema de audio de Apple: una búsqueda (GhostAudioQuery) y una acción de
 // reproducir (GhostPlayAudioIntent). Necesita Xcode 27; con uno anterior esta
-// parte se salta y quedan los atajos de arriba.
+// parte se salta y quedan solo los atajos de arriba.
 
 #if canImport(MediaIntents)
 import MediaIntents
