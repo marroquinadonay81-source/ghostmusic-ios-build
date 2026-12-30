@@ -167,3 +167,316 @@ final class GhostSiriHook: NSObject {
     }
   }
 }
+
+// MARK: - Siri nuevo (iOS 27)
+//
+// El Siri con Apple Intelligence solo le pide música a las apps que usan el
+// esquema de audio de Apple: una búsqueda (GhostAudioQuery) y una acción de
+// reproducir (GhostPlayAudioIntent). Necesita Xcode 27; con uno anterior esta
+// parte se salta y quedan los atajos de arriba.
+
+#if canImport(MediaIntents)
+import MediaIntents
+
+@available(iOS 27.0, *)
+@AppEntity(schema: .audio.artist)
+struct GhostArtistEntity {
+  static let defaultQuery = GhostArtistEntityQuery()
+
+  let id: String
+  var name: String
+
+  var displayRepresentation: DisplayRepresentation {
+    DisplayRepresentation(title: "\(name)")
+  }
+
+  init(id: String, name: String) {
+    self.id = id
+    self.name = name
+  }
+
+  struct GhostArtistEntityQuery: EntityQuery {
+    func entities(for identifiers: [GhostArtistEntity.ID]) async throws -> [GhostArtistEntity] {
+      identifiers.map { GhostArtistEntity(id: $0, name: GhostSiriSearch.name(for: $0)) }
+    }
+  }
+}
+
+@available(iOS 27.0, *)
+@AppEntity(schema: .audio.album)
+struct GhostAlbumEntity {
+  static let defaultQuery = GhostAlbumEntityQuery()
+
+  let id: String
+  var title: String
+  var artistName: String
+  var artists: [GhostArtistEntity]
+  var universalProductCode: String?
+
+  var displayRepresentation: DisplayRepresentation {
+    DisplayRepresentation(title: "\(title)")
+  }
+
+  init(id: String, title: String) {
+    self.id = id
+    self.title = title
+    self.artistName = ""
+    self.artists = []
+    self.universalProductCode = nil
+  }
+
+  struct GhostAlbumEntityQuery: EntityQuery {
+    func entities(for identifiers: [GhostAlbumEntity.ID]) async throws -> [GhostAlbumEntity] {
+      identifiers.map { GhostAlbumEntity(id: $0, title: GhostSiriSearch.name(for: $0)) }
+    }
+  }
+}
+
+@available(iOS 27.0, *)
+@AppEntity(schema: .audio.song)
+struct GhostSongEntity {
+  static let defaultQuery = GhostSongEntityQuery()
+
+  let id: String
+  var title: String
+  var artistName: String
+  var composerName: String?
+  var albumTitle: String?
+  var artists: [GhostArtistEntity]
+  var album: GhostAlbumEntity?
+  var composers: [GhostArtistEntity]
+  var internationalStandardRecordingCode: String?
+
+  var displayRepresentation: DisplayRepresentation {
+    artistName.isEmpty
+      ? DisplayRepresentation(title: "\(title)")
+      : DisplayRepresentation(title: "\(title)", subtitle: "\(artistName)")
+  }
+
+  init(id: String, title: String, artistName: String) {
+    self.id = id
+    self.title = title
+    self.artistName = artistName
+    self.composerName = nil
+    self.albumTitle = nil
+    self.artists = []
+    self.album = nil
+    self.composers = []
+    self.internationalStandardRecordingCode = nil
+  }
+
+  struct GhostSongEntityQuery: EntityQuery {
+    func entities(for identifiers: [GhostSongEntity.ID]) async throws -> [GhostSongEntity] {
+      identifiers.map {
+        GhostSongEntity(
+          id: $0, title: GhostSiriSearch.name(for: $0), artistName: GhostSiriSearch.artist(for: $0)
+        )
+      }
+    }
+  }
+}
+
+@available(iOS 27.0, *)
+@UnionValue
+enum GhostAudioOwner {
+  case person(IntentPerson)
+  case name(String)
+}
+
+@available(iOS 27.0, *)
+@AppEntity(schema: .audio.playlist)
+struct GhostPlaylistEntity {
+  static let defaultQuery = GhostPlaylistEntityQuery()
+
+  let id: String
+  var title: String
+  var owner: GhostAudioOwner?
+  var createdByMe: Bool?
+  var curatedForMe: Bool?
+
+  var displayRepresentation: DisplayRepresentation {
+    DisplayRepresentation(title: "\(title)")
+  }
+
+  init(id: String, title: String) {
+    self.id = id
+    self.title = title
+    self.owner = nil
+    self.createdByMe = true
+    self.curatedForMe = nil
+  }
+
+  struct GhostPlaylistEntityQuery: EntityQuery {
+    func entities(for identifiers: [GhostPlaylistEntity.ID]) async throws -> [GhostPlaylistEntity] {
+      identifiers.map { GhostPlaylistEntity(id: $0, title: GhostSiriSearch.name(for: $0)) }
+    }
+  }
+}
+
+@available(iOS 27.0, *)
+@AppEntity(schema: .audio.warmupAudioQueueResult)
+struct GhostWarmupResult {
+  static let defaultQuery = GhostWarmupResultQuery()
+
+  let id: String
+
+  var displayRepresentation: DisplayRepresentation {
+    DisplayRepresentation(title: "GhostMusic")
+  }
+
+  struct GhostWarmupResultQuery: EntityQuery {
+    func entities(for identifiers: [GhostWarmupResult.ID]) async throws -> [GhostWarmupResult] {
+      []
+    }
+  }
+}
+
+@available(iOS 27.0, *)
+@AppEnum(schema: .audio.playbackAttributes)
+enum GhostPlaybackAttributes: String {
+  case shuffle
+  case `repeat`
+
+  static let caseDisplayRepresentations: [Self: DisplayRepresentation] = [
+    .shuffle: "Aleatorio",
+    .`repeat`: "Repetir",
+  ]
+}
+
+@available(iOS 27.0, *)
+@AppEnum(schema: .audio.queueInsertionLocation)
+enum GhostQueueLocation: String {
+  case next
+  case tail
+
+  static let caseDisplayRepresentations: [Self: DisplayRepresentation] = [
+    .next: "Poner después",
+    .tail: "Poner al final",
+  ]
+}
+
+@available(iOS 27.0, *)
+@UnionValue
+enum GhostAudioItem {
+  case song(GhostSongEntity)
+  case artist(GhostArtistEntity)
+  case playlist(GhostPlaylistEntity)
+}
+
+@available(iOS 27.0, *)
+enum GhostSiriSearch {
+  static let favorites = "fav"
+  static let resume = "resume"
+
+  static func item(_ id: String) -> [String: String]? {
+    GhostSiriStore.catalog().first { $0["id"] == id }
+  }
+
+  static func name(for id: String) -> String {
+    if id == favorites { return "Favoritos" }
+    if id == resume { return "Tu música" }
+    if let name = item(id)?["name"] { return name }
+    return id.hasPrefix("q:") ? String(id.dropFirst(2)) : id
+  }
+
+  static func artist(for id: String) -> String { item(id)?["artist"] ?? "" }
+
+  static func entity(_ item: [String: String]) -> GhostAudioItem? {
+    guard let id = item["id"], let name = item["name"] else { return nil }
+    switch item["kind"] {
+    case "playlist": return .playlist(GhostPlaylistEntity(id: id, title: name))
+    case "artist": return .artist(GhostArtistEntity(id: id, name: name))
+    default:
+      return .song(GhostSongEntity(id: id, title: name, artistName: item["artist"] ?? ""))
+    }
+  }
+
+  /// Palabras que Siri a veces deja en el pedido y no son el nombre de nada.
+  private static let filler: Set<String> = [
+    "mi", "mis", "tu", "tus", "la", "las", "el", "los", "una", "un", "de", "en", "por", "favor",
+    "pon", "ponme", "reproduce", "playlist", "playlists", "lista", "listas", "reproduccion",
+    "musica", "cancion", "canciones", "algo", "ghostmusic", "ghost", "music", "my", "play", "some",
+  ]
+
+  static func find(_ text: String) -> [GhostAudioItem] {
+    let wanted = GhostSiriStore.fold(text)
+    let known = GhostSiriStore.catalog()
+    let names = known.map { GhostSiriStore.fold($0["name"] ?? "") }
+
+    if let index = names.firstIndex(of: wanted), let found = entity(known[index]) {
+      return [found]
+    }
+    let words = wanted.split { !$0.isLetter && !$0.isNumber }.map(String.init)
+    let useful = words.filter { !filler.contains($0) }
+    if useful.contains(where: { $0.hasPrefix("favorit") }) && useful.count == 1 {
+      return [.playlist(GhostPlaylistEntity(id: favorites, title: "Favoritos"))]
+    }
+    if useful.isEmpty {
+      return words.contains(where: { $0.hasPrefix("playlist") || $0.hasPrefix("lista") })
+        ? [.playlist(GhostPlaylistEntity(id: favorites, title: "Favoritos"))]
+        : anything()
+    }
+    let short = useful.joined(separator: " ")
+    if let index = names.firstIndex(of: short), let found = entity(known[index]) {
+      return [found]
+    }
+    // "Judas de Lady Gaga": el título al inicio y el artista en el pedido.
+    for (index, item) in known.enumerated() where item["kind"] == "song" {
+      let artist = GhostSiriStore.fold(item["artist"] ?? "")
+      if !names[index].isEmpty, !artist.isEmpty,
+        wanted.hasPrefix(names[index] + " "), wanted.contains(artist),
+        let found = entity(item)
+      {
+        return [found]
+      }
+    }
+    // No es algo tuyo: la app lo busca al abrir.
+    return [.song(GhostSongEntity(id: "q:" + text, title: text, artistName: ""))]
+  }
+
+  static func anything() -> [GhostAudioItem] {
+    [.playlist(GhostPlaylistEntity(id: resume, title: "Tu música"))]
+  }
+}
+
+@available(iOS 27.0, *)
+struct GhostAudioQuery: IntentValueQuery {
+  func values(for input: AudioSearch) async throws -> [GhostAudioItem] {
+    switch input.criteria {
+    case .searchQuery(let text):
+      return GhostSiriSearch.find(text)
+    default:
+      return GhostSiriSearch.anything()
+    }
+  }
+}
+
+@available(iOS 27.0, *)
+@AppIntent(schema: .audio.playAudio)
+struct GhostPlayAudioIntent: AudioStartingIntent {
+  static var openAppWhenRun: Bool = true
+
+  var audioEntity: GhostAudioItem
+  var playbackAttributes: Set<GhostPlaybackAttributes>
+  var warmupAudioQueueResult: GhostWarmupResult?
+  var queueLocation: GhostQueueLocation?
+
+  @MainActor
+  func perform() async throws -> some IntentResult {
+    switch audioEntity {
+    case .song(let song):
+      let name = song.artistName.isEmpty ? song.title : song.title + " " + song.artistName
+      GhostSiriStore.send("play", id: song.id, name: name)
+    case .artist(let artist):
+      GhostSiriStore.send("play", id: artist.id, name: artist.name)
+    case .playlist(let playlist):
+      switch playlist.id {
+      case GhostSiriSearch.favorites: GhostSiriStore.send("favorites")
+      case GhostSiriSearch.resume: GhostSiriStore.send("resume")
+      default: GhostSiriStore.send("play", id: playlist.id, name: playlist.title)
+      }
+    }
+    return .result()
+  }
+}
+#endif

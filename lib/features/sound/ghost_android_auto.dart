@@ -338,17 +338,18 @@ class _GhostAutoCatalog {
   Future<List<Map<String, String>>> voiceCatalog() async {
     final items = <Map<String, String>>[];
     final seen = <String>{};
-    void add(String id, String name) {
+    void add(String id, String name, String kind, [String artist = '']) {
       final clean = name.trim();
       if (clean.isEmpty || clean.length > 60 || items.length >= 300) return;
-      if (seen.add(clean.toLowerCase())) items.add({'id': id, 'name': clean});
+      if (!seen.add(clean.toLowerCase())) return;
+      items.add({'id': id, 'name': clean, 'kind': kind, 'artist': artist});
     }
 
     final playlists = await ref.read(playlistsControllerProvider.future);
     for (final p in playlists) {
       if (p.isFavorites || p.deletedAt != null || p.trackIds.isEmpty) continue;
       if (items.length >= 60) break;
-      add('gm:all:${p.id}', p.name);
+      add('gm:all:${p.id}', p.name, 'playlist');
     }
     final favorites = await _playlistQueue(Playlist.favoritesId);
     final artists = <String, int>{};
@@ -362,12 +363,14 @@ class _GhostAutoCatalog {
     final ranked = artists.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
     for (final artist in ranked.take(100)) {
-      add('q:${artist.key}', artist.key);
+      add('q:${artist.key}', artist.key, 'artist');
     }
     for (final entry in favorites) {
       add(
         'gm:pli:${Playlist.favoritesId}|${entry.entryId}',
         entry.localTrack?.title ?? entry.remoteTrack?.title ?? '',
+        'song',
+        entry.localTrack?.artist ?? entry.remoteTrack?.artist ?? '',
       );
     }
     return items;

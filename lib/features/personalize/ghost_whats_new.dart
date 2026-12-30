@@ -34,6 +34,18 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.7.5',
+    date: '29 dic 2026',
+    intro: 'Siri ya le entiende a GhostMusic 🎙️',
+    improvements: <String>[
+      'Con el Siri nuevo de iOS 27 podés pedir "pon Lady Gaga en GhostMusic", '
+          '"pon mis favoritos en GhostMusic" o la canción que se te ocurra.',
+    ],
+    fixes: <String>[
+      'Siri decía que GhostMusic no aceptaba pedidos de música.',
+    ],
+  ),
+  GhostRelease(
     version: '1.7.4',
     date: '29 dic 2026',
     intro: 'Ahora le podés pedir música a Siri 🎙️',
