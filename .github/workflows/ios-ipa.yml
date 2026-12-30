@@ -17,7 +17,7 @@ jobs:
     # Xcode 27: lo necesita el Siri nuevo.
     runs-on: xcode-27
     timeout-minutes: 120
-    steps:
+    steps: &compilar
       - uses: actions/checkout@v5
 
       - name: Usar Xcode 27
@@ -172,17 +172,48 @@ jobs:
           path: Runner.xcarchive.tgz
           retention-days: 1
 
+  # GitHub a veces no tiene Mac libre y cancela el trabajo sin empezarlo. Solo
+  # en ese caso se intenta de nuevo; un error de verdad no se repite.
+  ipa2:
+    needs: ipa
+    if: always() && needs.ipa.result == 'cancelled'
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps: *compilar
+
+  ipa3:
+    needs: ipa2
+    if: always() && needs.ipa2.result == 'cancelled'
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps: *compilar
+
+  ipa4:
+    needs: ipa3
+    if: always() && needs.ipa3.result == 'cancelled'
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps: *compilar
+
+  ipa5:
+    needs: ipa4
+    if: always() && needs.ipa4.result == 'cancelled'
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps: *compilar
+
   # Firma y sube a TestFlight. Va aparte para que la llave de Apple nunca esté
   # en la misma máquina que las librerías de otros. Si falla, el IPA de arriba
   # igual queda listo y se puede repetir solo esta parte.
   testflight:
-    needs: ipa
+    needs: [ipa, ipa2, ipa3, ipa4, ipa5]
+    if: always() && contains(needs.*.result, 'success')
     # Xcode 27: lo necesita el Siri nuevo.
     runs-on: xcode-27
     timeout-minutes: 40
     env:
       BUNDLE_ID: com.ghostmusic.ghostMusic.52C7KS49N3
-    steps:
+    steps: &subir
       - uses: actions/download-artifact@v5
         with:
           name: xcarchive
@@ -308,3 +339,39 @@ jobs:
             grep -i -E "error|invalid|missing|not |ITMS" export.log | sort -u | head -60
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  testflight2:
+    needs: testflight
+    if: always() && needs.testflight.result == 'cancelled'
+    runs-on: xcode-27
+    timeout-minutes: 40
+    env:
+      BUNDLE_ID: com.ghostmusic.ghostMusic.52C7KS49N3
+    steps: *subir
+
+  testflight3:
+    needs: testflight2
+    if: always() && needs.testflight2.result == 'cancelled'
+    runs-on: xcode-27
+    timeout-minutes: 40
+    env:
+      BUNDLE_ID: com.ghostmusic.ghostMusic.52C7KS49N3
+    steps: *subir
+
+  testflight4:
+    needs: testflight3
+    if: always() && needs.testflight3.result == 'cancelled'
+    runs-on: xcode-27
+    timeout-minutes: 40
+    env:
+      BUNDLE_ID: com.ghostmusic.ghostMusic.52C7KS49N3
+    steps: *subir
+
+  testflight5:
+    needs: testflight4
+    if: always() && needs.testflight4.result == 'cancelled'
+    runs-on: xcode-27
+    timeout-minutes: 40
+    env:
+      BUNDLE_ID: com.ghostmusic.ghostMusic.52C7KS49N3
+    steps: *subir
