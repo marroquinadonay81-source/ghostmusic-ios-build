@@ -16,6 +16,8 @@ import UserNotifications
 public class GhostLockArtworkPlugin: NSObject, FlutterPlugin {
   static var extraInfo: [String: Any] = [:]
   static var extraKeys: Set<String> = []
+  /// Para que Siri sepa qué es "esta canción".
+  static var entityInfo: [String: Any] = [:]
   static var animatedInfo: [String: Any] = [:]
   static var staticInfo: [String: Any] = [:]
   private static var swizzled = false
@@ -40,6 +42,7 @@ public class GhostLockArtworkPlugin: NSObject, FlutterPlugin {
       binaryMessenger: registrar.messenger()
     )
     GhostSingController.channel = sing
+    GhostWidgetBridge.shared.attach(registrar.messenger())
     GhostSiriBridge.shared.attach(
       FlutterMethodChannel(name: "ghost_music/siri", binaryMessenger: registrar.messenger())
     )
@@ -310,6 +313,7 @@ public class GhostLockArtworkPlugin: NSObject, FlutterPlugin {
     var current = center.nowPlayingInfo ?? [:]
     for key in extraKeys { current.removeValue(forKey: key) }
     extraInfo = staticInfo.merging(animatedInfo) { _, new in new }
+      .merging(entityInfo) { _, new in new }
     extraKeys = Set(extraInfo.keys)
     // Si audio_service todavía no publicó nada, las llaves se agregan solas
     // en su próxima actualización (ver ghost_setNowPlayingInfo).
@@ -3444,12 +3448,13 @@ final class GhostSiriBridge: NSObject {
     if observing { return }
     observing = true
     NotificationCenter.default.addObserver(
-      self, selector: #selector(orderArrived),
+      self, selector: #selector(orderArrived(_:)),
       name: Notification.Name("GhostSiriOrder"), object: nil
     )
   }
 
-  @objc private func orderArrived() {
+  @objc private func orderArrived(_ note: Notification) {
+    if channel != nil { (note.userInfo?["box"] as? NSMutableDictionary)?["handled"] = true }
     DispatchQueue.main.async { [weak self] in
       self?.channel?.invokeMethod("run", arguments: nil)
     }
@@ -3468,6 +3473,13 @@ final class GhostSiriBridge: NSObject {
       defaults.set(call.arguments as? [[String: String]] ?? [], forKey: Self.catalogKey)
       if let hook = NSClassFromString("GhostSiriHook") {
         _ = (hook as AnyObject).perform(NSSelectorFromString("refresh"))
+        if GhostLockArtworkPlugin.entityInfo.isEmpty,
+          let info = (hook as AnyObject).perform(NSSelectorFromString("nowPlayingInfo"))?
+            .takeUnretainedValue() as? [String: Any], !info.isEmpty
+        {
+          GhostLockArtworkPlugin.entityInfo = info
+          GhostLockArtworkPlugin.applyMerged()
+        }
       }
       result(nil)
     default:

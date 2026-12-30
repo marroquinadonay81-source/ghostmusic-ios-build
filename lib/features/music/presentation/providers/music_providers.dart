@@ -44,6 +44,7 @@ import '../../../../services/lyrics/lyrics_translation_service.dart';
 import '../../../../services/lyrics/ghost_translation_engines.dart';
 import '../../../sound/ghost_device_library.dart';
 import '../../../sound/ghost_local_index.dart';
+import '../../../sound/ghost_android_auto.dart';
 import '../../../sound/ghost_same_song.dart';
 import '../../../sound/ghost_video_audio.dart';
 import '../../../sound/ghost_online_artwork.dart';
@@ -197,7 +198,28 @@ final homeScreenWidgetSyncProvider = Provider<void>((ref) {
         if (index != null) await player.playQueueIndex(index);
         return;
       }
+      if (action.startsWith('open:')) {
+        // iPhone: una playlist o canción de los widgets ("open:id|nombre").
+        final rest = action.substring('open:'.length);
+        final cut = rest.lastIndexOf('|');
+        await GhostAuto.playVoice(
+          cut < 0 ? rest : rest.substring(0, cut),
+          cut < 0 ? '' : rest.substring(cut + 1),
+        );
+        return;
+      }
+      final playing =
+          ref.read(playerControllerProvider).value?.status ==
+          PlayerStatus.playing;
       switch (action) {
+        case 'favorites':
+          await GhostAuto.playVoiceFavorites();
+        case 'resume':
+          await GhostAuto.resume();
+        case 'play':
+          if (!playing) await GhostAuto.resume();
+        case 'pause':
+          if (playing) await player.pause();
         case 'toggle':
           await player.togglePlayPause();
         case 'next':

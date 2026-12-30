@@ -4703,6 +4703,36 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     return local != null && local.isExternal ? local : null;
   }
 
+  /// Siri: "agregala a mi playlist". Guarda la canción que suena en
+  /// [playlistId] (si ya está, no la repite).
+  Future<bool> addCurrentToPlaylist(String playlistId) async {
+    final snapshot =
+        state.value ?? ref.read(playerServiceProvider).currentSnapshot;
+    final playlists = ref.read(playlistsControllerProvider.notifier);
+    if (snapshot.isExternal) {
+      final localFile = ghostCurrentExternalTrack;
+      if (localFile == null) return false;
+      final id = await ghostEnsureLocalFileInLibrary(
+        ref.read(libraryRepositoryProvider),
+        localFile,
+        ref.read(appStringsProvider).unknownArtist,
+      );
+      ref.invalidate(libraryTracksProvider);
+      await playlists.addTrackToPlaylist(playlistId, id);
+      return true;
+    }
+    if (_queueIndex < 0 || _queueIndex >= _queue.length) return false;
+    final current = _queue[_queueIndex];
+    final local = current.local;
+    if (local != null && !_activePlaybackIsRemote) {
+      await playlists.addTrackToPlaylist(playlistId, local.id);
+      return true;
+    }
+    final remote = current.remote;
+    if (remote == null) return false;
+    return await playlists.addRemoteTrackToPlaylist(playlistId, remote) != null;
+  }
+
   Future<bool> toggleCurrentFavorite() async {
     final snapshot =
         state.value ?? ref.read(playerServiceProvider).currentSnapshot;

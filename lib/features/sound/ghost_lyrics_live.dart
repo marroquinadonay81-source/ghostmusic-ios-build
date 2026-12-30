@@ -23,6 +23,7 @@ class GhostLyricsLive with WidgetsBindingObserver {
 
   static final GhostLyricsLive instance = GhostLyricsLive._();
   static const _channel = MethodChannel('ghost_music/lyrics_live');
+  static const _activity = MethodChannel('ghost_music/live_activity');
   static const _key = 'ghost_lyrics_live_v1';
 
   /// Android: ventanita y notificación propias. iPhone (1.6.68): la línea
@@ -36,6 +37,9 @@ class GhostLyricsLive with WidgetsBindingObserver {
   bool floating = false;
   bool notification = false;
   bool liveSupported = false;
+
+  /// iPhone (iOS 18 o más nuevo): la letra va en su propia tarjeta en vivo.
+  bool _iosActivity = false;
   bool _wantsFloatingAfterPermission = false;
 
   bool _loaded = false;
@@ -68,6 +72,12 @@ class GhostLyricsLive with WidgetsBindingObserver {
         final d = jsonDecode(raw) as Map<String, dynamic>;
         floating = d['floating'] == true;
         notification = d['notification'] == true;
+      }
+      if (iosMode) {
+        _iosActivity =
+            await _activity.invokeMethod<bool>('supported') ?? false;
+        // Con la tarjeta propia sale prendida de una vez.
+        if (raw == null && _iosActivity) notification = true;
       }
       liveSupported = await _channel.invokeMethod<bool>('liveSupported') ?? false;
       if (floating && !(await canOverlay())) floating = false;
@@ -145,13 +155,48 @@ class GhostLyricsLive with WidgetsBindingObserver {
     _push();
   }
 
+  String _title = '';
+  String _artist = '';
+  Duration _duration = Duration.zero;
+  String? _trackId;
+  Set<String> _favorites = const {};
+  Duration _sentPosition = Duration.zero;
+  DateTime _sentAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  void onFavorites(Set<String> favorites) {
+    final before = _favorites.contains(_trackId);
+    _favorites = favorites;
+    if (_iosActivity && before != favorites.contains(_trackId)) {
+      _push(force: true);
+    }
+  }
+
+  /// La barra de la tarjeta avanza sola: solo se manda de nuevo si saltaste.
+  bool _jumped(Duration position) {
+    if (!_iosActivity) return false;
+    final expected = _playing
+        ? _sentPosition + DateTime.now().difference(_sentAt)
+        : _sentPosition;
+    return (position - expected).abs() > const Duration(milliseconds: 2500);
+  }
+
   void onSnapshot(PlayerSnapshot? snapshot) {
     if (snapshot == null) return;
+    _title = snapshot.title?.trim() ?? '';
+    _artist = snapshot.artist?.trim() ?? '';
+    _trackId = snapshot.trackId;
+    final duration = snapshot.duration ?? Duration.zero;
+    final newDuration = duration != _duration;
+    _duration = duration;
     final song = [snapshot.title, snapshot.artist]
         .where((s) => (s ?? '').trim().isNotEmpty)
         .join(' · ');
     final playing = snapshot.status == PlayerStatus.playing;
-    final changed = song != _song || playing != _playing;
+    final changed =
+        song != _song ||
+        playing != _playing ||
+        (_iosActivity && newDuration) ||
+        _jumped(snapshot.position);
     _song = song;
     _playing = playing;
     _position = snapshot.position;
@@ -216,6 +261,31 @@ class GhostLyricsLive with WidgetsBindingObserver {
       unawaited(_hideOverlay());
     }
 
+    if (_iosActivity) {
+      if (notification && _title.isNotEmpty) {
+        _notified = true;
+        _sentPosition = _position;
+        _sentAt = DateTime.now();
+        unawaited(
+          _activity
+              .invokeMethod<void>('update', {
+                'title': _title,
+                'artist': _artist,
+                'line': line == '♪' ? '' : line.replaceFirst('♪ ', ''),
+                'next': next,
+                'playing': _playing,
+                'favorite': _favorites.contains(_trackId),
+                'positionMs': _position.inMilliseconds,
+                'durationMs': _duration.inMilliseconds,
+              })
+              .catchError((Object _) {}),
+        );
+      } else if (_notified) {
+        unawaited(_cancel());
+      }
+      return;
+    }
+
     // Notificación.
     if (notification && hasLyrics && _song.isNotEmpty && iosMode) {
       _notified = true;
@@ -246,6 +316,12 @@ class GhostLyricsLive with WidgetsBindingObserver {
 
   Future<void> _cancel() async {
     _notified = false;
+    if (_iosActivity) {
+      try {
+        await _activity.invokeMethod<void>('end');
+      } catch (_) {}
+      return;
+    }
     if (iosMode) {
       ghostPublishLyricLine(null);
       return;
@@ -284,6 +360,11 @@ final ghostLyricsLiveProvider = Provider<GhostLyricsLive>((ref) {
   ref.listen<Duration>(
     lyricsOffsetControllerProvider,
     (previous, next) => live.onOffset(next),
+    fireImmediately: true,
+  );
+  ref.listen<Set<String>>(
+    favoriteTrackIdsProvider,
+    (previous, next) => live.onFavorites(next),
     fireImmediately: true,
   );
   ref.listen<AsyncValue<PlayerSnapshot>>(

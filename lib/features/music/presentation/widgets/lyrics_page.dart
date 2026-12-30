@@ -3752,8 +3752,8 @@ class _LyricsSettingsMenu extends ConsumerWidget {
                           subtitle: Text(
                             GhostLyricsLive.iosMode
                                 ? strings.choose(
-                                    'La línea que suena sale en la pantalla de bloqueo y la isla dinámica (en lugar del artista)',
-                                    'The current line shows on the lock screen and Dynamic Island (instead of the artist)',
+                                    'Una tarjeta con la letra en vivo en la pantalla de bloqueo y en la isla dinámica',
+                                    'A live lyrics card on the lock screen and in the Dynamic Island',
                                   )
                                 : live.liveSupported
                                 ? strings.choose(

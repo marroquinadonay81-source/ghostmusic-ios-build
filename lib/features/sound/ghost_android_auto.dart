@@ -107,6 +107,35 @@ class GhostAuto {
   static Future<List<Map<String, String>>> voiceCatalog() async =>
       await (await _ready())?.voiceCatalog() ?? const [];
 
+  /// Lo que enseñan los widgets del iPhone: Favoritos, playlists y lo último
+  /// que sonó. En 'art' van las portadas posibles.
+  static Future<List<GhostWidgetTile>> widgetLibrary() async =>
+      await (await _ready())?.widgetLibrary() ?? const [];
+
+  /// Sigue con lo que estaba puesto o, si no hay nada, con lo último.
+  static Future<void> resume() async => (await _ready())?.resume();
+
+  /// Siri: "ponela después" o "agregala a la cola".
+  static Future<void> queueVoice(
+    String id,
+    String name, {
+    required bool next,
+  }) async => (await _ready())?.queueVoice(id, name, next: next);
+
+  /// Siri: "me gusta esta canción" (o ya no me gusta).
+  static Future<void> likeVoice(
+    String id,
+    String name, {
+    required bool like,
+  }) async => (await _ready())?.likeVoice(id, name, like: like);
+
+  /// Siri: "agregá esta canción a mi playlist".
+  static Future<void> addVoiceToPlaylist(
+    String id,
+    String name,
+    String playlist,
+  ) async => (await _ready())?.addVoiceToPlaylist(id, name, playlist);
+
   static Future<void> playVoiceFavorites() async =>
       (await _ready())?.play('gm:mix:${Playlist.favoritesId}');
 
@@ -129,6 +158,17 @@ class GhostAuto {
     }
   }
 }
+
+/// Un cuadrito de los widgets del iPhone.
+typedef GhostWidgetTile = ({
+  String id,
+  String name,
+  String subtitle,
+  String kind,
+  String title,
+  String artist,
+  List<String?> art,
+});
 
 /// Se mantiene vivo desde main.dart para que el carro tenga a quién
 /// preguntarle.
@@ -387,11 +427,164 @@ class _GhostAutoCatalog {
       final queue = await _playlistQueue(id.substring('gm:pli:'.length, cut));
       final entryId = id.substring(cut + 1);
       if (!queue.any((entry) => entry.entryId == entryId)) return false;
+    } else if (id.startsWith('gm:h:')) {
+      final trackId = id.substring('gm:h:'.length);
+      final history = await _history();
+      if (!history.any((track) => track.id == trackId)) return false;
     } else {
       return false;
     }
     await play(id);
     return true;
+  }
+
+  Future<List<GhostWidgetTile>> widgetLibrary() async {
+    final tiles = <GhostWidgetTile>[];
+    Future<void> addList(String id, String listId, String name) async {
+      final queue = await _playlistQueue(listId);
+      if (queue.isEmpty) return;
+      // La portada de la primera canción que tenga.
+      final cover = queue.firstWhere(
+        (entry) => _tileArt(entry.localTrack, entry.remoteTrack).isNotEmpty,
+        orElse: () => queue.first,
+      );
+      tiles.add((
+        id: id,
+        name: name,
+        subtitle: queue.length == 1 ? '1 canción' : '${queue.length} canciones',
+        kind: listId == Playlist.favoritesId ? 'favorites' : 'playlist',
+        title: cover.localTrack?.title ?? cover.remoteTrack?.title ?? '',
+        artist: cover.localTrack?.artist ?? cover.remoteTrack?.artist ?? '',
+        art: _tileArt(cover.localTrack, cover.remoteTrack),
+      ));
+    }
+
+    await addList('fav', Playlist.favoritesId, 'Favoritos');
+    final playlists = await ref.read(playlistsControllerProvider.future);
+    for (final p in playlists) {
+      if (p.isFavorites || p.deletedAt != null || p.trackIds.isEmpty) continue;
+      if (tiles.length >= 12) break;
+      await addList('gm:all:${p.id}', p.id, p.name);
+    }
+    final recent = await _history();
+    for (final track in recent.take(12)) {
+      if (tiles.length >= 20) break;
+      tiles.add((
+        id: 'gm:h:${track.id}',
+        name: track.title,
+        subtitle: track.artist,
+        kind: 'song',
+        title: track.title,
+        artist: track.artist,
+        art: _tileArt(track, null),
+      ));
+    }
+    return tiles;
+  }
+
+  List<String?> _tileArt(LocalTrack? local, TrackInfo? remote) => [
+    for (final source in [
+      local?.thumbnailPath,
+      local?.catalogThumbnailUrl,
+      local?.thumbnailUrl,
+      remote?.thumbnailUrl,
+    ])
+      if (source != null && source.trim().isNotEmpty) source,
+  ];
+
+  Future<void> resume() async {
+    final snapshot = ref.read(playerControllerProvider).value;
+    if (snapshot?.status.name == 'playing') return;
+    if ((snapshot?.title ?? '').isNotEmpty) {
+      await _player.togglePlayPause();
+    } else {
+      await playFromSearch('');
+    }
+  }
+
+  /// La canción que se nombró: la tuya de Favoritos o la primera que salga al
+  /// buscarla.
+  Future<({LocalTrack? local, TrackInfo? remote, String? entryId})?> _voiceTrack(
+    String id,
+    String name,
+  ) async {
+    final favorite = 'gm:pli:${Playlist.favoritesId}|';
+    if (id.startsWith(favorite)) {
+      final entryId = id.substring(favorite.length);
+      final queue = await _playlistQueue(Playlist.favoritesId);
+      final entry = queue.where((e) => e.entryId == entryId).firstOrNull;
+      if (entry != null) {
+        return (
+          local: entry.localTrack,
+          remote: entry.remoteTrack,
+          entryId: entryId,
+        );
+      }
+    }
+    if (name.trim().isEmpty) return null;
+    final results = await ref.read(searchTracksProvider).call(name.trim());
+    if (results.isEmpty) return null;
+    return (local: null, remote: results.first, entryId: null);
+  }
+
+  Future<void> queueVoice(String id, String name, {required bool next}) async {
+    final track = await _voiceTrack(id, name);
+    if (track == null) return;
+    final local = track.local;
+    final remote = track.remote;
+    await _player.enqueueTracks(
+      local: [if (local != null) local],
+      remote: [if (local == null && remote != null) remote],
+      playNext: next,
+    );
+  }
+
+  Future<void> likeVoice(String id, String name, {required bool like}) async {
+    final liked = ref.read(favoriteTrackIdsProvider);
+    if (id == 'now') {
+      final current = ref.read(playerControllerProvider).value?.trackId;
+      if (current == null || liked.contains(current) == like) return;
+      await _player.toggleCurrentFavorite();
+      return;
+    }
+    final track = await _voiceTrack(id, name);
+    if (track == null) return;
+    final playlists = ref.read(playlistsControllerProvider.notifier);
+    final entryId = track.entryId;
+    if (entryId != null) {
+      // Ya es de Favoritos: solo hay algo que hacer si se quita.
+      if (!like) {
+        await playlists.removeCatalogEntry(Playlist.favoritesId, entryId);
+      }
+      return;
+    }
+    final remote = track.remote;
+    if (remote == null || liked.contains(remote.id) == like) return;
+    await playlists.toggleFavoriteRemote(remote);
+  }
+
+  Future<void> addVoiceToPlaylist(
+    String id,
+    String name,
+    String playlist,
+  ) async {
+    if (playlist == 'fav') return likeVoice(id, name, like: true);
+    if (!playlist.startsWith('gm:all:')) return;
+    final playlistId = playlist.substring('gm:all:'.length);
+    if (id == 'now') {
+      await _player.addCurrentToPlaylist(playlistId);
+      return;
+    }
+    final track = await _voiceTrack(id, name);
+    if (track == null) return;
+    final playlists = ref.read(playlistsControllerProvider.notifier);
+    final local = track.local;
+    final remote = track.remote;
+    if (local != null) {
+      await playlists.addTrackToPlaylist(playlistId, local.id);
+    } else if (remote != null) {
+      await playlists.addRemoteTrackToPlaylist(playlistId, remote);
+    }
   }
 
   Future<List<LocalTrack>> _history() async {

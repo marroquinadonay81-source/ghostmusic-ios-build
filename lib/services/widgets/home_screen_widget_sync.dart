@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/utils/cached_artwork_image_provider.dart';
 import '../../core/utils/image_source.dart';
+import '../../features/sound/ghost_artwork_file.dart';
 
 /// A small, event-driven snapshot for the native home-screen widgets.
 /// Position is deliberately omitted: publishing every playback tick would
@@ -127,7 +128,8 @@ class HomeScreenWidgetSync {
     final firstVisibleIndex = (focusedIndex - 2).clamp(0, focusedIndex).toInt();
     final ordered = indexedQueue
         .skip(firstVisibleIndex)
-        .take(100)
+        // Los widgets del iPhone enseñan pocas; así no baja portadas de más.
+        .take(Platform.isIOS ? 8 : 100)
         .toList(growable: false);
     return jsonEncode(
       ordered
@@ -209,11 +211,10 @@ class HomeScreenWidgetSync {
       ownsArtworkRequest = true;
       final deviceAudioUri = deviceAudioUriFromArtworkSource(artworkUrl);
       if (deviceAudioUri != null) {
-        final bytes = await const MethodChannel('ghost_music/local_audio')
-            .invokeMethod<Uint8List>('loadArtwork', <String, Object>{
-              'audioUri': deviceAudioUri,
-              'targetWidth': 320,
-            });
+        final bytes = await ghostDeviceArtworkBytes(
+          deviceAudioUri,
+          targetWidth: 320,
+        );
         if (generation == _generation && bytes != null && bytes.isNotEmpty) {
           await _channel.invokeMethod<void>(
             'updateArtworkBytes',
@@ -368,11 +369,10 @@ class HomeScreenWidgetSync {
       final uri = Uri.tryParse(source);
       final deviceAudioUri = deviceAudioUriFromArtworkSource(source);
       if (deviceAudioUri != null) {
-        final bytes = await const MethodChannel('ghost_music/local_audio')
-            .invokeMethod<Uint8List>('loadArtwork', <String, Object>{
-              'audioUri': deviceAudioUri,
-              'targetWidth': 128,
-            });
+        final bytes = await ghostDeviceArtworkBytes(
+          deviceAudioUri,
+          targetWidth: 128,
+        );
         if (bytes != null && bytes.isNotEmpty) {
           final directory = Directory.systemTemp;
           await directory.create(recursive: true);

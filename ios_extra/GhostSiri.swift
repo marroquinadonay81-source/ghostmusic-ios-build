@@ -20,14 +20,30 @@ enum GhostSiriStore {
       .trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
+  /// Devuelve true si la app ya estaba lista para hacerlo.
   @MainActor
-  static func send(_ action: String, id: String = "", name: String = "") {
+  @discardableResult
+  static func send(
+    _ action: String, id: String = "", name: String = "", playlist: String = ""
+  ) -> Bool {
     let order: [String: Any] = [
-      "action": action, "id": id, "name": name,
+      "action": action, "id": id, "name": name, "playlist": playlist,
       "at": Date().timeIntervalSince1970,
     ]
     UserDefaults.standard.set(order, forKey: pendingKey)
-    NotificationCenter.default.post(name: Notification.Name("GhostSiriOrder"), object: nil)
+    let box = NSMutableDictionary()
+    NotificationCenter.default.post(
+      name: Notification.Name("GhostSiriOrder"), object: nil, userInfo: ["box": box])
+    return box["handled"] as? Bool == true
+  }
+
+  /// Lo que suena ahora, según lo que la app les pasa a los widgets.
+  static func now(_ key: String) -> String {
+    let shared = UserDefaults(suiteName: "group.com.ghostmusic.ghostMusic.52C7KS49N3")
+    guard let data = shared?.data(forKey: "state"),
+      let state = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    else { return "" }
+    return state[key] as? String ?? ""
   }
 }
 
@@ -166,6 +182,20 @@ final class GhostSiriHook: NSObject {
       GhostShortcuts.updateAppShortcutParameters()
     }
   }
+
+  /// Para que Siri entienda "esta canción" como la que está sonando.
+  @objc static func nowPlayingInfo() -> NSDictionary {
+    #if canImport(MediaIntents)
+      if #available(iOS 27.0, *) {
+        return [
+          MPNowPlayingInfoPropertyAppEntityIdentifiers: [
+            EntityIdentifier(for: GhostSongEntity.self, identifier: GhostSiriSearch.current)
+          ]
+        ]
+      }
+    #endif
+    return [:]
+  }
 }
 
 // MARK: - Siri nuevo (iOS 27)
@@ -177,6 +207,7 @@ final class GhostSiriHook: NSObject {
 
 #if canImport(MediaIntents)
 import MediaIntents
+import MediaPlayer
 
 @available(iOS 27.0, *)
 @AppEntity(schema: .audio.artist)
@@ -264,6 +295,9 @@ struct GhostSongEntity {
       : DisplayRepresentation(title: "\(title)", subtitle: "\(artistName)")
   }
 
+  /// Como se busca: título y artista.
+  var spoken: String { artistName.isEmpty ? title : title + " " + artistName }
+
   init(id: String, title: String, artistName: String) {
     self.id = id
     self.title = title
@@ -326,10 +360,7 @@ struct GhostPlaylistEntity {
 
   struct GhostPlaylistEntityQuery: EntityStringQuery {
     func entities(matching string: String) async throws -> [GhostPlaylistEntity] {
-      GhostSiriSearch.find(string).compactMap { found -> GhostPlaylistEntity? in
-        if case .playlist(let value) = found { return value }
-        return nil
-      }
+      GhostSiriSearch.playlists(string)
     }
 
     func entities(for identifiers: [GhostPlaylistEntity.ID]) async throws -> [GhostPlaylistEntity] {
@@ -396,6 +427,8 @@ enum GhostAudioItem {
 enum GhostSiriSearch {
   static let favorites = "fav"
   static let resume = "resume"
+  /// La canción que está sonando.
+  static let current = "now"
 
   static func item(_ id: String) -> [String: String]? {
     GhostSiriStore.catalog().first { $0["id"] == id }
@@ -404,11 +437,39 @@ enum GhostSiriSearch {
   static func name(for id: String) -> String {
     if id == favorites { return "Favoritos" }
     if id == resume { return "Tu música" }
+    if id == current {
+      let title = GhostSiriStore.now("title")
+      return title.isEmpty ? "Esta canción" : title
+    }
     if let name = item(id)?["name"] { return name }
     return id.hasPrefix("q:") ? String(id.dropFirst(2)) : id
   }
 
-  static func artist(for id: String) -> String { item(id)?["artist"] ?? "" }
+  static func artist(for id: String) -> String {
+    id == current ? GhostSiriStore.now("artist") : item(id)?["artist"] ?? ""
+  }
+
+  static func currentSong() -> GhostSongEntity {
+    GhostSongEntity(id: current, title: name(for: current), artistName: artist(for: current))
+  }
+
+  /// Playlists cuyo nombre se parece a lo que se dijo.
+  static func playlists(_ text: String) -> [GhostPlaylistEntity] {
+    let words = GhostSiriStore.fold(text).split { !$0.isLetter && !$0.isNumber }.map(String.init)
+      .filter { !filler.contains($0) }
+    if words.contains(where: { $0.hasPrefix("favorit") }) {
+      return [GhostPlaylistEntity(id: favorites, title: "Favoritos")]
+    }
+    let lists = GhostSiriStore.catalog().filter { $0["kind"] == "playlist" }
+    let found = lists.filter { item in
+      let name = GhostSiriStore.fold(item["name"] ?? "")
+      return words.isEmpty || words.allSatisfy { name.contains($0) }
+    }
+    return found.compactMap { item in
+      guard let id = item["id"], let name = item["name"] else { return nil }
+      return GhostPlaylistEntity(id: id, title: name)
+    }
+  }
 
   static func entity(_ item: [String: String]) -> GhostAudioItem? {
     guard let id = item["id"], let name = item["name"] else { return nil }
@@ -440,7 +501,8 @@ enum GhostSiriSearch {
     if useful.contains(where: { $0.hasPrefix("favorit") }) && useful.count == 1 {
       return [.playlist(GhostPlaylistEntity(id: favorites, title: "Favoritos"))]
     }
-    if useful.isEmpty {
+    if useful.isEmpty || useful == ["esta"] || useful == ["suena"] || useful == ["esta", "sonando"] {
+      if words.contains("esta") { return [.song(currentSong())] }
       return words.contains(where: { $0.hasPrefix("playlist") || $0.hasPrefix("lista") })
         ? [.playlist(GhostPlaylistEntity(id: favorites, title: "Favoritos"))]
         : anything()
@@ -494,8 +556,17 @@ struct GhostPlayAudioIntent: AudioStartingIntent {
   func perform() async throws -> some IntentResult {
     switch audioEntity {
     case .song(let song):
-      let name = song.artistName.isEmpty ? song.title : song.title + " " + song.artistName
-      GhostSiriStore.send("play", id: song.id, name: name)
+      // "Ponela después" o "agregala a la cola": no corta lo que suena.
+      switch queueLocation {
+      case .next: GhostSiriStore.send("next", id: song.id, name: song.spoken)
+      case .tail: GhostSiriStore.send("tail", id: song.id, name: song.spoken)
+      default:
+        if song.id == GhostSiriSearch.current {
+          GhostSiriStore.send("resume")
+        } else {
+          GhostSiriStore.send("play", id: song.id, name: song.spoken)
+        }
+      }
     case .artist(let artist):
       GhostSiriStore.send("play", id: artist.id, name: artist.name)
     case .playlist(let playlist):
@@ -504,6 +575,63 @@ struct GhostPlayAudioIntent: AudioStartingIntent {
       case GhostSiriSearch.resume: GhostSiriStore.send("resume")
       default: GhostSiriStore.send("play", id: playlist.id, name: playlist.title)
       }
+    }
+    return .result()
+  }
+}
+
+@available(iOS 27.0, *)
+@AppEnum(schema: .audio.affinityState)
+enum GhostAffinity: String {
+  case like
+  case dislike
+  case unset
+
+  static let caseDisplayRepresentations: [Self: DisplayRepresentation] = [
+    .like: "Me gusta",
+    .dislike: "No me gusta",
+    .unset: "Quitar",
+  ]
+}
+
+/// "Me gusta esta canción": la guarda en Favoritos.
+@available(iOS 27.0, *)
+@AppIntent(schema: .audio.updateAudioAffinity)
+struct GhostAffinityIntent {
+  static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
+
+  var affinityState: GhostAffinity
+  var target: GhostAudioItem
+
+  @MainActor
+  func perform() async throws -> some IntentResult {
+    guard case .song(let song) = target else { return .result() }
+    let action = affinityState == .like ? "like" : "unlike"
+    if GhostSiriStore.send(action, id: song.id, name: song.spoken) {
+      try? await Task.sleep(nanoseconds: 1_200_000_000)
+    } else {
+      try await continueInForeground(alwaysConfirm: false)
+    }
+    return .result()
+  }
+}
+
+/// "Agregá esta canción a mi playlist…"
+@available(iOS 27.0, *)
+@AppIntent(schema: .audio.addToPlaylist)
+struct GhostAddToPlaylistIntent {
+  static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
+
+  var audioEntity: GhostAudioItem
+  var playlist: GhostPlaylistEntity
+
+  @MainActor
+  func perform() async throws -> some IntentResult {
+    guard case .song(let song) = audioEntity else { return .result() }
+    if GhostSiriStore.send("add", id: song.id, name: song.spoken, playlist: playlist.id) {
+      try? await Task.sleep(nanoseconds: 1_200_000_000)
+    } else {
+      try await continueInForeground(alwaysConfirm: false)
     }
     return .result()
   }

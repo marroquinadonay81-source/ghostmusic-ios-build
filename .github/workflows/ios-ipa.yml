@@ -70,12 +70,22 @@ jobs:
           pb "Add :INAlternativeAppNames:0:INAlternativeAppName string Ghost Music"
           # Las frases de Siri están en español.
           sed -i '' -e 's/developmentRegion = en;/developmentRegion = es;/' -e 's/knownRegions = (/knownRegions = ( es,/' ios/Runner.xcodeproj/project.pbxproj
-          cat ios_extra/GhostSiri.swift >> ios/Runner/AppDelegate.swift
+          cat ios_extra/GhostSiri.swift ios_extra/GhostShared.swift >> ios/Runner/AppDelegate.swift
+          # Letra en vivo (isla dinámica y pantalla de bloqueo).
+          pb "Add :NSSupportsLiveActivities bool true"
+          pb "Add :NSSupportsLiveActivitiesFrequentUpdates bool true"
           # 60 cuadros por segundo (no 120): menos calor y mucha menos batería.
           pb "Delete :CADisableMinimumFrameDurationOnPhone"
           pb "Add :CADisableMinimumFrameDurationOnPhone bool false"
           sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' ios/Runner.xcodeproj/project.pbxproj
           cat "$P"
+
+      - name: Agregar los widgets
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          ruby -e "require 'xcodeproj'" 2>/dev/null || sudo gem install xcodeproj
+          ruby ios_extra/ghost_widgets.rb
 
       - name: Icono del fantasmita
         run: |
@@ -115,6 +125,7 @@ jobs:
           set -o pipefail
           flutter build ipa --release --no-codesign --build-number=${{ github.run_number }} --dart-define=GHOST_AI_KEY=${{ secrets.GHOST_AI_KEY }} -v 2>&1 | tee build.log | grep -E "^\[ +\+?[0-9]+ ms\] (Running|Xcode|Build|Failed)|error:|Error:|warning: .*ghost" || true
           test -d build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app
+          test -d build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app/PlugIns/GhostWidgets.appex
           test -d build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app/Metadata.appintents || echo "::warning::Los atajos de Siri no quedaron dentro de la app"
 
       - name: Errores de compilación (si falló)
@@ -187,6 +198,8 @@ jobs:
           APP=Runner.xcarchive/Products/Applications/Runner.app
           PB=/usr/libexec/PlistBuddy
           $PB -c "Set :CFBundleIdentifier $BUNDLE_ID" "$APP/Info.plist"
+          EXT="$APP/PlugIns/GhostWidgets.appex"
+          $PB -c "Set :CFBundleIdentifier $BUNDLE_ID.widgets" "$EXT/Info.plist"
           V=$($PB -c "Print :CFBundleShortVersionString" "$APP/Info.plist")
           B=$($PB -c "Print :CFBundleVersion" "$APP/Info.plist")
           A=Runner.xcarchive/Info.plist
@@ -228,6 +241,23 @@ jobs:
           </plist>
           EOF
           plutil -lint "$APP/PrivacyInfo.xcprivacy" "$APP/Info.plist" "$A"
+          cp "$APP/PrivacyInfo.xcprivacy" "$EXT/PrivacyInfo.xcprivacy"
+          # Firma provisional: solo para dejar escrito que la app y los widgets
+          # comparten carpeta. La firma de verdad la pone Apple al exportar.
+          cat > permisos.plist <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>com.apple.security.application-groups</key>
+            <array><string>group.$BUNDLE_ID</string></array>
+          </dict>
+          </plist>
+          EOF
+          find "$APP/Frameworks" -maxdepth 1 \( -name '*.framework' -o -name '*.dylib' \) -print0 \
+            | xargs -0 -n1 codesign --force --sign -
+          codesign --force --sign - --entitlements permisos.plist "$EXT"
+          codesign --force --sign - --entitlements permisos.plist "$APP"
           echo "GhostMusic $V ($B)"
 
       - name: Firmar y subir a TestFlight
@@ -266,6 +296,7 @@ jobs:
             -authenticationKeyPath "$KEY" \
             -authenticationKeyID "$KEY_ID" \
             -authenticationKeyIssuerID "$ISSUER_ID" 2>&1 | tee export.log
+          grep -q "EXPORT SUCCEEDED" export.log
           echo "Subida a TestFlight. Apple tarda unos minutos en procesarla." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Por qué no subió (si falló)
