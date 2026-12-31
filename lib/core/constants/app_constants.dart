@@ -2,7 +2,7 @@ class AppConstants {
   const AppConstants._();
 
   static const appName = 'GhostMusic';
-  static const appVersion = '1.7.8';
+  static const appVersion = '1.7.9';
   static const databaseName = 'ghost_music.db';
   /// Nombre del archivo de la biblioteca en versiones anteriores (para no
   /// perder las canciones al actualizar).

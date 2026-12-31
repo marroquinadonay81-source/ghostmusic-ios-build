@@ -775,30 +775,56 @@ struct GhostPixelTheme {
       glow: 0xFFC6DE),
   ]
 
-  static let key = "pixel_theme"
-
-  static var index: Int {
-    let saved = GhostData.defaults?.integer(forKey: key) ?? 0
+  static func index(_ pet: GhostPixelPet) -> Int {
+    let saved = GhostData.defaults?.integer(forKey: pet.themeKey) ?? 0
     return all.indices.contains(saved) ? saved : 0
+  }
+}
+
+/// Quién sale en el widget. Cada uno guarda su propio color de fondo.
+enum GhostPixelPet: String {
+  case ghost
+  case cat
+
+  var kind: String { self == .cat ? "GhostPixelCat" : "GhostPixel" }
+  var themeKey: String { self == .cat ? "pixel_cat_theme" : "pixel_theme" }
+
+  /// El gatito se duerme cuando no hay música.
+  func image(playing: Bool) -> UIImage {
+    switch self {
+    case .ghost: return GhostPixels.ghost
+    case .cat: return playing ? GhostPixels.cat : GhostPixels.catAsleep
+    }
   }
 }
 
 /// Cambia el fondo sin abrir la app. Con -1 pasa al color que sigue.
 struct GhostPixelThemeIntent: AppIntent {
-  static var title: LocalizedStringResource = "Cambiar el fondo del fantasmita"
+  static var title: LocalizedStringResource = "Cambiar el fondo del widget"
   static var isDiscoverable: Bool = false
 
   @Parameter(title: "Color")
   var index: Int
 
-  init() { index = -1 }
-  init(_ index: Int) { self.index = index }
+  @Parameter(title: "Personaje")
+  var pet: String
+
+  init() {
+    index = -1
+    pet = GhostPixelPet.ghost.rawValue
+  }
+
+  init(_ pet: GhostPixelPet, index: Int = -1) {
+    self.index = index
+    self.pet = pet.rawValue
+  }
 
   func perform() async throws -> some IntentResult {
     let count = GhostPixelTheme.all.count
-    let next = index < 0 ? (GhostPixelTheme.index + 1) % count : min(index, count - 1)
-    GhostData.defaults?.set(next, forKey: GhostPixelTheme.key)
-    WidgetCenter.shared.reloadTimelines(ofKind: "GhostPixel")
+    let who = GhostPixelPet(rawValue: pet) ?? .ghost
+    let next = index < 0 ? (GhostPixelTheme.index(who) + 1) % count : min(index, count - 1)
+    GhostData.defaults?.set(next, forKey: who.themeKey)
+    WidgetCenter.shared.reloadTimelines(ofKind: who.kind)
     return .result()
   }
 }
@@ -836,6 +862,55 @@ enum GhostPixels {
     "...k...",
   ]
 
+  static let catRows = [
+    "..kk........kk....",
+    ".kbbk......kbbk...",
+    ".kbrbkddddkbrbk...",
+    ".kbrbdppppdbrbk...",
+    ".kbbbbbbbbbbbbk...",
+    "kbbbhbbbbbbhbbbk..",
+    "dbbbbbbbbbbbbbbd..",
+    "pbbyykbbbbkyybbp..",
+    "pbbyykbbbbkyybbp..",
+    "dbbbbbbrrbbbbbbd..",
+    ".kbbbbkbbkbbbbk...",
+    "..kkbbbbbbbbkk.kk.",
+    "...kbbbbbbbbk.kbbk",
+    "..kbbbbhhbbbbk.kbk",
+    "..kbbbhhhhbbbk.kbk",
+    "..kbbbhhhhbbbkkbbk",
+    "..kbbkbbbbkbbbbbk.",
+    "...kkkkkkkkkkkkk..",
+  ]
+
+  static let catAsleepRows = [
+    "..kk........kk....",
+    ".kbbk......kbbk...",
+    ".kbrbkddddkbrbk...",
+    ".kbrbdppppdbrbk...",
+    ".kbbbbbbbbbbbbk...",
+    "kbbbhbbbbbbhbbbk..",
+    "dbbbbbbbbbbbbbbd..",
+    "pbbbbbbbbbbbbbbp..",
+    "pbbkkkbbbbkkkbbp..",
+    "dbbbbbbrrbbbbbbd..",
+    ".kbbbbkbbkbbbbk...",
+    "..kkbbbbbbbbkk.kk.",
+    "...kbbbbbbbbk.kbbk",
+    "..kbbbbhhbbbbk.kbk",
+    "..kbbbhhhhbbbk.kbk",
+    "..kbbbhhhhbbbkkbbk",
+    "..kbbkbbbbkbbbbbk.",
+    "...kkkkkkkkkkkkk..",
+  ]
+
+  private static let catColors: [Character: Int] = [
+    "k": 0x17131F, "b": 0x3F3854, "h": 0x5D5478, "y": 0xF7DC7E, "r": 0xF0A3B7, "d": 0x6A4FC0,
+    "p": 0xA78BFA,
+  ]
+
+  static let cat = draw(catRows, catColors)
+  static let catAsleep = draw(catAsleepRows, catColors)
   static let ghost = draw(
     ghostRows,
     [
@@ -877,7 +952,7 @@ struct GhostPixelImage: View {
   }
 }
 
-/// La sombrita de cuadros bajo el fantasmita.
+/// La sombrita de cuadros bajo el personaje.
 struct GhostPixelShadow: View {
   let color: Color
 
@@ -898,27 +973,33 @@ struct GhostPixelShadow: View {
   }
 }
 
-/// El fantasmita se toca para pasar de color; los cuadritos van directo a uno.
+/// El personaje se toca para pasar de color; los cuadritos van directo a uno.
 struct GhostPixelBuddy: View {
+  let pet: GhostPixelPet
+  let playing: Bool
   let theme: GhostPixelTheme
   let selected: Int
   let swatch: CGFloat
+  /// En el cuadrito no caben los colores: ahí se cambia tocando al personaje.
+  var chips = true
 
   var body: some View {
     VStack(spacing: 6) {
-      Button(intent: GhostPixelThemeIntent()) {
+      Button(intent: GhostPixelThemeIntent(pet)) {
         VStack(spacing: 2) {
-          GhostPixelImage(image: GhostPixels.ghost)
+          GhostPixelImage(image: pet.image(playing: playing))
             .shadow(color: .white.opacity(theme.halo ? 0.55 : 0), radius: 1.2)
           GhostPixelShadow(color: Color(ghost: theme.dark).opacity(0.45))
         }
         .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
-      HStack(spacing: swatch * 0.5) {
-        ForEach(GhostPixelTheme.all.indices, id: \.self) { index in
-          Button(intent: GhostPixelThemeIntent(index)) { chip(index) }
-            .buttonStyle(.plain)
+      if chips {
+        HStack(spacing: swatch * 0.5) {
+          ForEach(GhostPixelTheme.all.indices, id: \.self) { index in
+            Button(intent: GhostPixelThemeIntent(pet, index: index)) { chip(index) }
+              .buttonStyle(.plain)
+          }
         }
       }
     }
@@ -940,6 +1021,7 @@ struct GhostPixelBuddy: View {
 struct GhostPixelScreen<Content: View>: View {
   @Environment(\.widgetRenderingMode) private var mode
   let theme: GhostPixelTheme
+  var compact = false
   @ViewBuilder let content: Content
 
   private var flat: Bool { mode != .fullColor }
@@ -947,8 +1029,8 @@ struct GhostPixelScreen<Content: View>: View {
   var body: some View {
     content
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-      .padding(.horizontal, 12)
-      .padding(.vertical, 9)
+      .padding(.horizontal, compact ? 9 : 12)
+      .padding(.vertical, compact ? 6 : 9)
       .background {
         ZStack {
           Color(ghost: 0x110E19).opacity(flat ? 0.12 : 1)
@@ -1140,18 +1222,22 @@ struct GhostPixelEntry: TimelineEntry {
   let tiles: [GhostTile]
   let theme: Int
   let levels: [Int]
+  let pet: GhostPixelPet
 }
 
 extension GhostPixelEntry {
   func with(date: Date, levels: [Int]) -> GhostPixelEntry {
-    GhostPixelEntry(date: date, now: now, tiles: tiles, theme: theme, levels: levels)
+    GhostPixelEntry(
+      date: date, now: now, tiles: tiles, theme: theme, levels: levels, pet: pet)
   }
 }
 
 struct GhostPixelProvider: TimelineProvider {
+  let pet: GhostPixelPet
+
   func placeholder(in context: Context) -> GhostPixelEntry {
     GhostPixelEntry(date: Date(), now: .sample, tiles: GhostTile.samples, theme: 0,
-      levels: GhostPixelSound.made(seed: "ghost", frame: 0))
+      levels: GhostPixelSound.made(seed: "ghost", frame: 0), pet: pet)
   }
 
   func getSnapshot(in context: Context, completion: @escaping (GhostPixelEntry) -> Void) {
@@ -1195,7 +1281,7 @@ struct GhostPixelProvider: TimelineProvider {
         ? GhostPixelSound.made(seed: now.title, frame: 0) : GhostPixelSound.quiet)
     return GhostPixelEntry(
       date: date, now: now, tiles: preview && tiles.isEmpty ? GhostTile.samples : tiles,
-      theme: GhostPixelTheme.index, levels: levels)
+      theme: GhostPixelTheme.index(pet), levels: levels, pet: pet)
   }
 }
 
@@ -1212,9 +1298,13 @@ struct GhostPixelView: View {
 
   var body: some View {
     GeometryReader { box in
-      if family == .systemLarge { large(box.size) } else { medium(box.size) }
+      switch family {
+      case .systemSmall: small(box.size)
+      case .systemLarge: large(box.size)
+      default: medium(box.size)
+      }
     }
-    .padding(14)
+    .padding(family == .systemSmall ? 12 : 14)
     .containerBackground(for: .widget) {
       LinearGradient(
         colors: [Color(ghost: theme.top), Color(ghost: theme.bottom)],
@@ -1246,9 +1336,42 @@ struct GhostPixelView: View {
     .buttonStyle(.plain)
   }
 
+  private func buddy(_ swatch: CGFloat, chips: Bool = true) -> some View {
+    GhostPixelBuddy(
+      pet: entry.pet, playing: now.playing, theme: theme, selected: entry.theme, swatch: swatch,
+      chips: chips)
+  }
+
+  /// El cuadrito: el personaje, el corazón, play y la pantallita.
+  private func small(_ size: CGSize) -> some View {
+    VStack(spacing: 7) {
+      HStack(spacing: 6) {
+        buddy(0, chips: false)
+          .frame(maxWidth: .infinity)
+        VStack(spacing: 7) {
+          heart(24)
+          GhostPixelKey(
+            action: mainAction, symbol: now.playing ? "pause.fill" : "play.fill", size: 38,
+            theme: theme, main: true)
+        }
+      }
+      .frame(height: size.height * 0.56)
+      GhostPixelScreen(theme: theme, compact: true) {
+        VStack(alignment: .leading, spacing: 3) {
+          Text(title)
+            .font(.system(size: 12, weight: .bold, design: .monospaced))
+            .foregroundStyle(.white)
+            .lineLimit(1)
+          bars
+        }
+      }
+    }
+    .frame(width: size.width, height: size.height)
+  }
+
   private func medium(_ size: CGSize) -> some View {
     HStack(spacing: 12) {
-      GhostPixelBuddy(theme: theme, selected: entry.theme, swatch: 8)
+      buddy(8)
         .frame(width: size.width * 0.3)
       VStack(spacing: 9) {
         GhostPixelScreen(theme: theme) {
@@ -1270,7 +1393,7 @@ struct GhostPixelView: View {
   private func large(_ size: CGSize) -> some View {
     VStack(spacing: 12) {
       HStack(spacing: 12) {
-        GhostPixelBuddy(theme: theme, selected: entry.theme, swatch: 9)
+        buddy(9)
           .frame(width: size.width * 0.38)
         GhostPixelScreen(theme: theme) {
           VStack(alignment: .leading, spacing: 6) {
@@ -1359,12 +1482,24 @@ struct GhostPixelView: View {
 
 struct GhostPixelWidget: Widget {
   var body: some WidgetConfiguration {
-    StaticConfiguration(kind: "GhostPixel", provider: GhostPixelProvider()) {
+    StaticConfiguration(kind: "GhostPixel", provider: GhostPixelProvider(pet: .ghost)) {
       GhostPixelView(entry: $0)
     }
     .configurationDisplayName("Fantasmita")
     .description("Tu música en una consolita. Tocá al fantasmita y cambia el color del fondo.")
-    .supportedFamilies([.systemMedium, .systemLarge])
+    .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+    .contentMarginsDisabled()
+  }
+}
+
+struct GhostPixelCatWidget: Widget {
+  var body: some WidgetConfiguration {
+    StaticConfiguration(kind: "GhostPixelCat", provider: GhostPixelProvider(pet: .cat)) {
+      GhostPixelView(entry: $0)
+    }
+    .configurationDisplayName("Gatito")
+    .description("Se duerme cuando pausás la música. Tocalo y cambia el color del fondo.")
+    .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     .contentMarginsDisabled()
   }
 }
@@ -1573,7 +1708,15 @@ struct GhostWidgetsBundle: WidgetBundle {
     GhostLibraryWidget()
     GhostPickWidget()
     GhostPixelWidget()
+    GhostPixelCatWidget()
     GhostLyricsWidget()
+    GhostControlsBundle().body
+  }
+}
+
+/// Aparte porque en una sola lista caben diez.
+struct GhostControlsBundle: WidgetBundle {
+  var body: some Widget {
     GhostPlayControl()
     GhostFavoritesControl()
     GhostNextControl()

@@ -17,7 +17,8 @@ final class GhostWidgetBridge: NSObject {
   static let shared = GhostWidgetBridge()
   static let group = "group.com.ghostmusic.ghostMusic.52C7KS49N3"
   static let pendingKey = "ghost_widget_pending"
-  static let pixel = "GhostPixel"
+  /// El fantasmita y el gatito: los que llevan barras.
+  static let pixels = ["GhostPixel", "GhostPixelCat"]
 
   private var channel: FlutterMethodChannel?
   private var ready = false
@@ -194,7 +195,7 @@ final class GhostWidgetBridge: NSObject {
       return
     }
     WidgetCenter.shared.getCurrentConfigurations { [weak self] answer in
-      let placed = (try? answer.get())?.contains { $0.kind == Self.pixel } ?? false
+      let placed = (try? answer.get())?.contains { Self.pixels.contains($0.kind) } ?? false
       guard let self = self, placed else {
         DispatchQueue.main.async { result(false) }
         return
@@ -218,7 +219,7 @@ final class GhostWidgetBridge: NSObject {
       self.pixelScheduled = true
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
         self.pixelScheduled = false
-        WidgetCenter.shared.reloadTimelines(ofKind: Self.pixel)
+        for kind in Self.pixels { WidgetCenter.shared.reloadTimelines(ofKind: kind) }
       }
     }
   }
