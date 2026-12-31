@@ -319,6 +319,58 @@ final homeScreenWidgetSyncProvider = Provider<void>((ref) {
   );
   ref.listen(favoriteTrackIdsProvider, (_, _) => publish());
   ref.listen(playbackQueueProvider, (_, _) => publish());
+  if (Platform.isIOS) {
+    // Las barras del widget del fantasmita se mueven con la canción.
+    String? waveTrack;
+    Timer? waveTimer;
+    Future<void> sendWave(String trackId, int attempt) async {
+      String? path;
+      try {
+        path = await ref
+            .read(playerControllerProvider.notifier)
+            .ghostCurrentFilePath();
+      } on Object catch (error) {
+        debugPrint('Widget del fantasmita: $error');
+      }
+      if (waveTrack != trackId) return;
+      if (path != null && await File(path).exists()) {
+        await widgetSync.sendWave(trackId, path);
+      } else if (attempt < 8) {
+        // Suena por internet: se espera a que termine de guardarse.
+        waveTimer = Timer(
+          const Duration(seconds: 15),
+          () => unawaited(sendWave(trackId, attempt + 1)),
+        );
+      }
+    }
+
+    ref.listen(playerControllerProvider, (_, next) {
+      final snapshot = next.value;
+      if (snapshot == null) return;
+      final trackId = snapshot.trackId ?? snapshot.title ?? '';
+      if (trackId.isEmpty) return;
+      final playing = snapshot.status == PlayerStatus.playing;
+      widgetSync.syncClock(
+        trackId: trackId,
+        position: snapshot.position,
+        duration: snapshot.duration,
+        playing: playing,
+      );
+      if (playing && trackId != waveTrack) {
+        waveTrack = trackId;
+        waveTimer?.cancel();
+        // Un momento para no competir con el arranque de la canción.
+        waveTimer = Timer(
+          const Duration(seconds: 2),
+          () => unawaited(sendWave(trackId, 0)),
+        );
+      }
+    });
+    ref.onDispose(() {
+      waveTrack = null;
+      waveTimer?.cancel();
+    });
+  }
   ref.onDispose(widgetSync.dispose);
 });
 

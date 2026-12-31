@@ -108,6 +108,67 @@ class HomeScreenWidgetSync {
     );
   }
 
+  String? _clockTrack;
+  bool _clockPlaying = false;
+  Duration? _clockDuration;
+  DateTime _clockStart = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _clockSentAt = DateTime.fromMillisecondsSinceEpoch(0);
+  Duration _tickPosition = Duration.zero;
+  DateTime _tickAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// iPhone: por dónde va la canción, para las barras del fantasmita. Solo
+  /// avisa si cambia algo: el resto del tiempo el widget cuenta por su lado.
+  void syncClock({
+    required String trackId,
+    required Duration position,
+    required Duration? duration,
+    required bool playing,
+  }) {
+    final now = DateTime.now();
+    final start = now.subtract(position);
+    const limit = Duration(milliseconds: 2500);
+    final jumped =
+        (position - _tickPosition - now.difference(_tickAt)).abs() > limit;
+    _tickPosition = position;
+    _tickAt = now;
+    final changed =
+        trackId != _clockTrack ||
+        playing != _clockPlaying ||
+        ((duration ?? Duration.zero) - (_clockDuration ?? Duration.zero))
+                .abs() >
+            limit;
+    if (!changed) {
+      if (!playing) return;
+      // Con la velocidad cambiada se va corriendo: se corrige cada rato.
+      if (start.difference(_clockStart).abs() < limit) return;
+      if (!jumped && now.difference(_clockSentAt).inSeconds < 25) return;
+    }
+    _clockTrack = trackId;
+    _clockPlaying = playing;
+    _clockDuration = duration;
+    _clockStart = start;
+    _clockSentAt = now;
+    unawaited(
+      _invoke('clock', {
+        'trackId': trackId,
+        'positionMs': position.inMilliseconds,
+        'durationMs': duration?.inMilliseconds,
+      }),
+    );
+  }
+
+  /// Le pasa el archivo de la canción para que mida sus frecuencias.
+  Future<void> sendWave(String trackId, String path) =>
+      _invoke('wave', {'trackId': trackId, 'path': path});
+
+  Future<void> _invoke(String method, Map<String, Object?> data) async {
+    try {
+      await _channel.invokeMethod<Object?>(method, data);
+    } on Object catch (error) {
+      debugPrint('Home widget $method failed: $error');
+    }
+  }
+
   String _encodeQueue(List<Map<String, String>> queue, int currentIndex) {
     if (queue.isEmpty) return '[]';
     final focusedIndex = currentIndex >= 0 && currentIndex < queue.length

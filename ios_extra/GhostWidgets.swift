@@ -35,6 +35,7 @@ struct GhostRow: Hashable {
 }
 
 struct GhostNow {
+  var track = ""
   var title = ""
   var artist = ""
   var art = ""
@@ -54,6 +55,7 @@ struct GhostNow {
   static func load() -> GhostNow {
     var now = GhostNow()
     guard let raw = GhostData.json("state") as? [String: Any] else { return now }
+    now.track = raw["trackId"] as? String ?? ""
     now.title = raw["title"] as? String ?? ""
     now.artist = raw["artist"] as? String ?? ""
     now.art = raw["art"] as? String ?? ""
@@ -966,7 +968,12 @@ struct GhostPixelScreen<Content: View>: View {
         RoundedRectangle(cornerRadius: 11, style: .continuous)
           .strokeBorder(Color(ghost: theme.bezel), lineWidth: 2.5)
       }
-      .shadow(color: .white.opacity(flat ? 0 : 0.55), radius: 0, y: 1.5)
+      .background {
+        // El filo claro de abajo. No es una sombra: se les pegaba a las letras.
+        RoundedRectangle(cornerRadius: 11, style: .continuous)
+          .fill(.white.opacity(flat ? 0 : 0.55))
+          .offset(y: 1.5)
+      }
   }
 }
 
@@ -992,29 +999,102 @@ struct GhostPixelTitle: View {
   }
 }
 
-/// Barritas del ecualizador: cada canción tiene las suyas.
-struct GhostPixelBars: View {
+/// Las frecuencias de la canción, medidas por la app una vez cada 2 segundos.
+struct GhostPixelSound {
+  static let step: TimeInterval = 2
+  static let bands = 32
+
+  let start: Date
+  let end: Date
+  /// Un número del 1 al 7 por banda, todos seguidos. Vacío si no hay archivo.
+  let wave: [UInt8]
   let seed: String
-  let playing: Bool
+
+  /// Solo si la app avisó por dónde va la canción que está puesta.
+  static func load(_ now: GhostNow) -> GhostPixelSound? {
+    guard now.playing, let clock = GhostData.json("clock") as? [String: Any],
+      let track = clock["track"] as? String, track == now.track,
+      let start = (clock["start"] as? NSNumber)?.doubleValue
+    else { return nil }
+    let length = (clock["duration"] as? NSNumber)?.doubleValue ?? 0
+    var wave: [UInt8] = []
+    if GhostData.defaults?.string(forKey: "wave_track") == track,
+      let data = GhostData.defaults?.data(forKey: "wave")
+    {
+      wave = [UInt8](data)
+    }
+    return GhostPixelSound(
+      start: Date(timeIntervalSince1970: start),
+      end: Date(timeIntervalSince1970: start + (length > 1 ? length : 300)), wave: wave,
+      seed: track)
+  }
+
+  func levels(at date: Date) -> [Int] {
+    let frame = max(0, Int(date.timeIntervalSince(start) / Self.step + 0.5))
+    let from = frame * Self.bands
+    if from + Self.bands <= wave.count {
+      return wave[from..<(from + Self.bands)].map { Int($0) }
+    }
+    return Self.made(seed: seed, frame: frame)
+  }
+
+  /// Sin archivo que medir: un movimiento inventado, distinto por canción.
+  static func made(seed: String, frame: Int) -> [Int] {
+    var value: UInt64 = 0xcbf2_9ce4_8422_2325 &+ UInt64(frame) &* 0x9E37_79B9_7F4A_7C15
+    for byte in seed.utf8 { value = (value ^ UInt64(byte)) &* 0x100_0000_01b3 }
+    return (0..<bands).map { _ in
+      value = value &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+      let roll = Int((value >> 33) % 12)
+      return roll > 10 ? 7 : roll > 8 ? 5 : roll > 6 ? 4 : roll > 4 ? 3 : roll > 2 ? 2 : 1
+    }
+  }
+
+  static let quiet = [Int](repeating: 1, count: bands)
+}
+
+/// Barritas del ecualizador. Al pasar de una medida a la otra suben y bajan
+/// con calma; una rejilla encima las deja en cuadritos.
+struct GhostPixelBars: View {
+  let levels: [Int]
   let glow: Color
 
   var body: some View {
+    GeometryReader { box in
+      let cell = max(1, box.size.height / 7)
+      let columns = max(1, Int(box.size.width / cell))
+      HStack(alignment: .bottom, spacing: 0) {
+        ForEach(0..<columns, id: \.self) { column in
+          bar(level(column, of: columns), cell: cell)
+        }
+      }
+      .frame(width: box.size.width, height: box.size.height, alignment: .bottomLeading)
+      .mask { grid(cell) }
+      .animation(.easeInOut(duration: 1.7), value: levels)
+    }
+  }
+
+  private func level(_ column: Int, of columns: Int) -> CGFloat {
+    guard !levels.isEmpty else { return 1 }
+    let band = min(levels.count - 1, column * levels.count / columns)
+    return CGFloat(max(1, min(7, levels[band])))
+  }
+
+  private func bar(_ level: CGFloat, cell: CGFloat) -> some View {
+    VStack(spacing: 0) {
+      Rectangle().fill(.white).frame(height: cell)
+      Rectangle().fill(glow).frame(height: cell * (level - 1))
+    }
+    .frame(width: cell, height: cell * level, alignment: .top)
+  }
+
+  private func grid(_ cell: CGFloat) -> some View {
     Canvas { context, size in
-      let levels = 7
-      let cell = size.height / CGFloat(levels)
-      let columns = max(1, Int(size.width / cell))
-      var value: UInt64 = 0xcbf2_9ce4_8422_2325
-      for byte in seed.utf8 { value = (value ^ UInt64(byte)) &* 0x100_0000_01b3 }
-      for column in 0..<columns {
-        value = value &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
-        let roll = Int((value >> 33) % 12)
-        let tall = roll > 9 ? 7 : roll > 7 ? 5 : roll > 5 ? 3 : roll > 3 ? 2 : 1
-        let height = playing ? tall : 1
-        for level in 0..<height {
+      for column in 0..<Int(size.width / cell) {
+        for row in 1...7 {
           let rect = CGRect(
-            x: CGFloat(column) * cell, y: size.height - CGFloat(level + 1) * cell,
+            x: CGFloat(column) * cell, y: size.height - CGFloat(row) * cell,
             width: cell * 0.84, height: cell * 0.84)
-          context.fill(Path(rect), with: .color(level == height - 1 ? .white : glow))
+          context.fill(Path(rect), with: .color(.black))
         }
       }
     }
@@ -1038,6 +1118,7 @@ struct GhostPixelKey: View {
         .foregroundStyle(main && !flat ? Color(ghost: 0x231C30) : .white)
         .frame(width: size, height: size)
         .background {
+          Circle().fill(.black.opacity(flat ? 0 : 0.35)).offset(y: 2)
           Circle().fill(
             LinearGradient(
               colors: main
@@ -1047,7 +1128,6 @@ struct GhostPixelKey: View {
           )
           .opacity(flat ? 0.2 : 1)
         }
-        .shadow(color: .black.opacity(flat ? 0 : 0.35), radius: 0, y: 2)
         .contentShape(Circle())
     }
     .buttonStyle(.plain)
@@ -1059,11 +1139,19 @@ struct GhostPixelEntry: TimelineEntry {
   let now: GhostNow
   let tiles: [GhostTile]
   let theme: Int
+  let levels: [Int]
+}
+
+extension GhostPixelEntry {
+  func with(date: Date, levels: [Int]) -> GhostPixelEntry {
+    GhostPixelEntry(date: date, now: now, tiles: tiles, theme: theme, levels: levels)
+  }
 }
 
 struct GhostPixelProvider: TimelineProvider {
   func placeholder(in context: Context) -> GhostPixelEntry {
-    GhostPixelEntry(date: Date(), now: .sample, tiles: GhostTile.samples, theme: 0)
+    GhostPixelEntry(date: Date(), now: .sample, tiles: GhostTile.samples, theme: 0,
+      levels: GhostPixelSound.made(seed: "ghost", frame: 0))
   }
 
   func getSnapshot(in context: Context, completion: @escaping (GhostPixelEntry) -> Void) {
@@ -1073,15 +1161,41 @@ struct GhostPixelProvider: TimelineProvider {
   func getTimeline(
     in context: Context, completion: @escaping (Timeline<GhostPixelEntry>) -> Void
   ) {
-    completion(Timeline(entries: [entry(preview: false)], policy: .never))
+    let first = entry(preview: false)
+    guard let sound = GhostPixelSound.load(first.now), first.date < sound.end else {
+      completion(Timeline(entries: [first], policy: .never))
+      return
+    }
+    // Una medida cada 2 segundos, dos minutos por tanda. Si la app se cierra
+    // de golpe, al acabarse la canción las barras se quedan quietas.
+    var entries = [first]
+    let step = GhostPixelSound.step
+    var tick = Int(first.date.timeIntervalSince(sound.start) / step) + 1
+    while entries.count < 60 {
+      let date = sound.start.addingTimeInterval(Double(tick) * step)
+      if date >= sound.end {
+        entries.append(first.with(date: sound.end, levels: GhostPixelSound.quiet))
+        completion(Timeline(entries: entries, policy: .never))
+        return
+      }
+      if date > first.date { entries.append(first.with(date: date, levels: sound.levels(at: date))) }
+      tick += 1
+    }
+    completion(Timeline(entries: entries, policy: .atEnd))
   }
 
   private func entry(preview: Bool) -> GhostPixelEntry {
-    let now = GhostNow.load()
+    let saved = GhostNow.load()
+    let now = preview && saved.isEmpty ? GhostNow.sample : saved
     let tiles = GhostTile.load()
+    let date = Date()
+    let levels =
+      GhostPixelSound.load(now)?.levels(at: date)
+      ?? (now.playing
+        ? GhostPixelSound.made(seed: now.title, frame: 0) : GhostPixelSound.quiet)
     return GhostPixelEntry(
-      date: Date(), now: preview && now.isEmpty ? .sample : now,
-      tiles: preview && tiles.isEmpty ? GhostTile.samples : tiles, theme: GhostPixelTheme.index)
+      date: date, now: now, tiles: preview && tiles.isEmpty ? GhostTile.samples : tiles,
+      theme: GhostPixelTheme.index, levels: levels)
   }
 }
 
@@ -1109,7 +1223,7 @@ struct GhostPixelView: View {
   }
 
   private var bars: some View {
-    GhostPixelBars(seed: now.title + now.artist, playing: now.playing, glow: glow)
+    GhostPixelBars(levels: entry.levels, glow: glow)
   }
 
   private func keys(_ size: CGFloat, spacing: CGFloat) -> some View {
