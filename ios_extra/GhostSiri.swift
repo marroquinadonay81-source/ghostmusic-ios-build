@@ -171,6 +171,16 @@ struct GhostShortcuts: AppShortcutsProvider {
       shortTitle: "Seguir escuchando",
       systemImageName: "play.fill"
     )
+    AppShortcut(
+      intent: GhostListenIntent(),
+      phrases: [
+        "Qué está sonando en \(.applicationName)",
+        "Qué canción es esta en \(.applicationName)",
+        "Reconoce esta canción con \(.applicationName)",
+      ],
+      shortTitle: "¿Qué está sonando?",
+      systemImageName: "waveform.badge.magnifyingglass"
+    )
   }
 }
 

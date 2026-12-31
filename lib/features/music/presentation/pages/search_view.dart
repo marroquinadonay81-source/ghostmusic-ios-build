@@ -14,6 +14,7 @@ import '../../../../core/widgets/marquee_text.dart';
 import '../../../../services/sharing/ghost_track_link.dart';
 import '../../../../services/youtube_music/innertube_search_service.dart';
 import '../../../sound/ghost_flac_resolver.dart';
+import '../../../sound/ghost_identify.dart';
 import '../../../sound/ghost_sound.dart';
 import '../../../sound/ghost_sound_widgets.dart';
 import '../../../themes/ghost_studio_layout.dart';
@@ -426,6 +427,14 @@ class _SearchViewState extends ConsumerState<SearchView> {
                       onSubmitted: _submitSearch,
                       onCleared: _clearSearch,
                     ),
+                  ),
+                if (ghostIdentifySupported &&
+                    !searchState.hasQuery &&
+                    !showSuggestions &&
+                    !selection.active)
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(6, 10, 6, 0),
+                    child: GhostIdentifyButton(),
                   ),
                 if (searchState.hasQuery &&
                     !showSuggestions &&

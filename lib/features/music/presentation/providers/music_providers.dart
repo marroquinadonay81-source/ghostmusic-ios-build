@@ -49,6 +49,7 @@ import '../../../sound/ghost_same_song.dart';
 import '../../../sound/ghost_video_audio.dart';
 import '../../../sound/ghost_online_artwork.dart';
 import '../../../sound/ghost_playlist_covers.dart';
+import '../../../sound/ghost_identify.dart';
 import '../../../../services/media_session/desktop_media_session.dart';
 import '../../../../services/media_session/desktop_media_session_binding.dart';
 import '../../../../services/media_session/desktop_media_session_factory.dart';
@@ -190,6 +191,11 @@ final homeScreenWidgetSyncProvider = Provider<void>((ref) {
   if (!AppPlatform.isMobile) return;
   final widgetSync = HomeScreenWidgetSync(
     onAction: (action) async {
+      if (action == 'identify') {
+        // iPhone: "¿Qué está sonando?" del Centro de Control o de Siri.
+        await openGhostIdentify();
+        return;
+      }
       await ref.read(playerControllerProvider.future);
       final player = ref.read(playerControllerProvider.notifier);
       final queueSelection = RegExp(r'^queue:(\d+)$').firstMatch(action);

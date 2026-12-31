@@ -60,7 +60,7 @@ jobs:
           pb "Add :NSAppTransportSecurity dict"
           pb "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true"
           pb "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true"
-          pb "Add :NSMicrophoneUsageDescription string GhostMusic usa el micrófono para Ghost AI por voz."
+          pb "Add :NSMicrophoneUsageDescription string GhostMusic usa el micrófono para reconocer canciones, grabar tu voz y para Ghost AI."
           pb "Add :NSSpeechRecognitionUsageDescription string GhostMusic reconoce tu voz para Ghost AI."
           pb "Add :NSPhotoLibraryUsageDescription string GhostMusic usa tus fotos para portadas y fondos."
           pb "Add :NSPhotoLibraryAddUsageDescription string GhostMusic guarda las tarjetas para compartir."

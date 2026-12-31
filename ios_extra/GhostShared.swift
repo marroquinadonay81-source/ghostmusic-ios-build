@@ -74,3 +74,20 @@ struct GhostPlayingIntent: SetValueIntent, AudioPlaybackIntent {
     return .result()
   }
 }
+
+/// "¿Qué está sonando?": abre la app y se pone a escuchar. Para usar el
+/// micrófono, iOS pide que la app esté en pantalla.
+@available(iOS 17.0, *)
+struct GhostListenIntent: AppIntent {
+  static var title: LocalizedStringResource = "¿Qué está sonando?"
+  static var description = IntentDescription("Reconoce la canción que se oye a tu alrededor.")
+  static var openAppWhenRun: Bool = true
+
+  @MainActor
+  func perform() async throws -> some IntentResult {
+    #if !GHOST_WIDGET
+      _ = GhostRemote.send("identify")
+    #endif
+    return .result()
+  }
+}

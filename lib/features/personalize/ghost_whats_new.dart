@@ -34,6 +34,22 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.7.7',
+    date: '30 dic 2026',
+    intro: '¿Cómo se llama esa canción? Ahora GhostMusic te dice 👻 (iPhone)',
+    improvements: <String>[
+      '¿Qué está sonando? Tocalo en Buscar, dejá que escuche unos segundos y '
+          'te dice qué canción es. Le das play ahí mismo o la mandás a '
+          'Favoritos, y te queda guardada la lista de las que encontró.',
+      'También hay un botón para el Centro de Control y se lo podés pedir a '
+          'Siri: "qué está sonando en GhostMusic".',
+      'Widget nuevo del fantasmita pixelado, mediano y grande. Tocá al '
+          'fantasmita y cambia el fondo: blanco, verde, negro, rojo, azul o '
+          'rosado.',
+    ],
+    fixes: <String>[],
+  ),
+  GhostRelease(
     version: '1.7.6',
     date: '29 dic 2026',
     intro: 'GhostMusic se salió de la app 👻 (iPhone)',
