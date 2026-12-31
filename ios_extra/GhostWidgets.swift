@@ -60,7 +60,11 @@ struct GhostNow {
     now.artist = raw["artist"] as? String ?? ""
     now.art = raw["art"] as? String ?? ""
     now.color = raw["color"] as? Int ?? now.color
-    now.playing = raw["playing"] as? Bool ?? false
+    // La app deja dicho cada 40 segundos que sigue viva. Si ya no, la música
+    // también se cortó.
+    let alive = GhostData.defaults?.double(forKey: "alive") ?? 0
+    now.playing =
+      (raw["playing"] as? Bool ?? false) && Date().timeIntervalSince1970 - alive < 60
     now.favorite = raw["favorite"] as? Bool ?? false
     now.queue = (raw["queue"] as? [[String: Any]] ?? []).map {
       GhostRow(
@@ -775,26 +779,127 @@ struct GhostPixelTheme {
       glow: 0xFFC6DE),
   ]
 
-  static func index(_ pet: GhostPixelPet) -> Int {
-    let saved = GhostData.defaults?.integer(forKey: pet.themeKey) ?? 0
+  static func index(_ slot: GhostPixelSlot) -> Int {
+    let saved = GhostData.defaults?.integer(forKey: slot.themeKey) ?? 0
     return all.indices.contains(saved) ? saved : 0
   }
 }
 
-/// Quién sale en el widget. Cada uno guarda su propio color de fondo.
-enum GhostPixelPet: String {
+/// Los personajes.
+enum GhostPixelPet {
   case ghost
   case cat
+  case skull
 
-  var kind: String { self == .cat ? "GhostPixelCat" : "GhostPixel" }
-  var themeKey: String { self == .cat ? "pixel_cat_theme" : "pixel_theme" }
-
-  /// El gatito se duerme cuando no hay música.
-  func image(playing: Bool) -> UIImage {
-    switch self {
-    case .ghost: return GhostPixels.ghost
-    case .cat: return playing ? GhostPixels.cat : GhostPixels.catAsleep
+  /// El gatito y la calavera se duermen cuando no hay música.
+  func image(_ mood: GhostPixelMood) -> UIImage {
+    switch (self, mood) {
+    case (.ghost, .dance(let left)): return left ? GhostPixels.ghostDance : GhostPixels.ghostSing
+    case (.ghost, _): return GhostPixels.ghost
+    case (.cat, .still): return GhostPixels.catAsleep
+    case (.cat, .sway(let left)): return left ? GhostPixels.cat : GhostPixels.catWag
+    case (.cat, .dance(let left)): return left ? GhostPixels.catHappy : GhostPixels.catHappyWag
+    case (.skull, .still): return GhostPixels.skullAsleep
+    case (.skull, .sway(let left)): return left ? GhostPixels.skullLeft : GhostPixels.skullRight
+    case (.skull, .dance(let left)): return left ? GhostPixels.skullDance : GhostPixels.skullSing
     }
+  }
+
+  /// En blanco y transparente, para la pantalla de bloqueo.
+  func lock(_ mood: GhostPixelMood) -> UIImage {
+    switch (self, mood) {
+    case (.ghost, .dance(let left)): return left ? GhostLock.ghostDance : GhostLock.ghostSing
+    case (.ghost, _): return GhostLock.ghost
+    case (.cat, .still): return GhostLock.catAsleep
+    case (.cat, .sway(let left)): return left ? GhostLock.cat : GhostLock.catWag
+    case (.cat, .dance(let left)): return left ? GhostLock.catHappy : GhostLock.catHappyWag
+    case (.skull, .still): return GhostLock.skullAsleep
+    case (.skull, .sway(let left)): return left ? GhostLock.skullLeft : GhostLock.skullRight
+    case (.skull, .dance(let left)): return left ? GhostLock.skullDance : GhostLock.skullSing
+    }
+  }
+
+  /// El mismo dibujo en los cuatro verdes de la consolita.
+  func green(_ mood: GhostPixelMood) -> UIImage {
+    switch (self, mood) {
+    case (.ghost, .dance(let left)): return left ? GhostGreen.ghostDance : GhostGreen.ghostSing
+    case (.ghost, _): return GhostGreen.ghost
+    case (.cat, .still): return GhostGreen.catAsleep
+    case (.cat, .sway(let left)): return left ? GhostGreen.cat : GhostGreen.catWag
+    case (.cat, .dance(let left)): return left ? GhostGreen.catHappy : GhostGreen.catHappyWag
+    case (.skull, .still): return GhostGreen.skullAsleep
+    case (.skull, .sway(let left)): return left ? GhostGreen.skullLeft : GhostGreen.skullRight
+    case (.skull, .dance(let left)): return left ? GhostGreen.skullDance : GhostGreen.skullSing
+    }
+  }
+}
+
+/// Cada widget pixelado. Cada uno guarda su propio color de fondo.
+enum GhostPixelSlot: String {
+  case ghost = "GhostPixel"
+  case cat = "GhostPixelCat"
+  case skull = "GhostPixelSkull"
+  case ghostConsole = "GhostConsole"
+  case catConsole = "GhostConsoleCat"
+  case skullConsole = "GhostConsoleSkull"
+
+  var kind: String { rawValue }
+
+  var pet: GhostPixelPet {
+    switch self {
+    case .ghost, .ghostConsole: return .ghost
+    case .cat, .catConsole: return .cat
+    case .skull, .skullConsole: return .skull
+    }
+  }
+
+  var isConsole: Bool {
+    switch self {
+    case .ghost, .cat, .skull: return false
+    default: return true
+    }
+  }
+
+  var themeKey: String {
+    switch self {
+    case .ghost: return "pixel_theme"
+    case .cat: return "pixel_cat_theme"
+    default: return "pixel_theme_" + rawValue
+    }
+  }
+}
+
+/// Cómo está el personaje según lo que suena en ese momento.
+enum GhostPixelMood: Equatable {
+  /// En pausa.
+  case still
+  /// Parte tranquila: se mece de un lado al otro.
+  case sway(left: Bool)
+  /// Parte movida: salta y canta.
+  case dance(left: Bool)
+
+  init(playing: Bool, levels: [Int], beat: Int) {
+    guard playing else {
+      self = .still
+      return
+    }
+    let left = beat % 2 == 0
+    let energy = Double(levels.reduce(0, +)) / Double(max(1, levels.count))
+    self = energy >= 3.2 ? .dance(left: left) : .sway(left: left)
+  }
+
+  var tilt: Double {
+    switch self {
+    case .still: return 0
+    case .sway(let left): return left ? -2.5 : 2.5
+    case .dance(let left): return left ? -7 : 7
+    }
+  }
+
+  /// Cuánto se despega del piso.
+  var hop: CGFloat {
+    if case .dance(let left) = self { return left ? 4 : 1 }
+    return 0
   }
 }
 
@@ -806,22 +911,22 @@ struct GhostPixelThemeIntent: AppIntent {
   @Parameter(title: "Color")
   var index: Int
 
-  @Parameter(title: "Personaje")
-  var pet: String
+  @Parameter(title: "Widget")
+  var slot: String
 
   init() {
     index = -1
-    pet = GhostPixelPet.ghost.rawValue
+    slot = GhostPixelSlot.ghost.rawValue
   }
 
-  init(_ pet: GhostPixelPet, index: Int = -1) {
+  init(_ slot: GhostPixelSlot, index: Int = -1) {
     self.index = index
-    self.pet = pet.rawValue
+    self.slot = slot.rawValue
   }
 
   func perform() async throws -> some IntentResult {
     let count = GhostPixelTheme.all.count
-    let who = GhostPixelPet(rawValue: pet) ?? .ghost
+    let who = GhostPixelSlot(rawValue: slot) ?? .ghost
     let next = index < 0 ? (GhostPixelTheme.index(who) + 1) % count : min(index, count - 1)
     GhostData.defaults?.set(next, forKey: who.themeKey)
     WidgetCenter.shared.reloadTimelines(ofKind: who.kind)
@@ -850,6 +955,154 @@ enum GhostPixels {
     "...kwwwwwwwwwwssk.",
     "....kwwwswwwsskk..",
     ".....kkkkkkkkk....",
+  ]
+
+  /// Bailando: canta, levanta el brazo y le salen notas.
+  static let ghostDanceRows = [
+    ".....ddddddd...nnn",
+    "...ddppppppddd.n.n",
+    "..ddkkkkkkkkkddn.n",
+    "..dkwwwwwwwwwkd...",
+    ".dkwwwwwwwwwwskd..",
+    "ddkwwwwwwwwwwskdd.",
+    "dpkwwwkwwwwkwskdd.",
+    "dpkwwkkwwwkkwskdd.",
+    "kdkwwkkwwwkkwskdd.",
+    "kwkwrrwkkkwrrskd..",
+    "kwwwwwwkrkwwwsk...",
+    ".kwwwwwwkwwwkwsk..",
+    "..kwwwwwwwwwkssk..",
+    "..kkwwwwwwwwwkkkk.",
+    "...kwwwwwwwwwssswk",
+    "...kwwwwwwwwwwssk.",
+    "....kwwwswwwsskk..",
+    ".....kkkkkkkkk....",
+  ]
+
+  static let ghostSingRows = [
+    "nnn..ddddddd......",
+    "n.nddppppppddd....",
+    "n.ddkkkkkkkkkdd...",
+    "..dkwwwwwwwwwkd...",
+    ".dkwwwwwwwwwwskd..",
+    "ddkwwwwwwwwwwskdd.",
+    "dpkwwwkwwwwkwskdd.",
+    "dpkwwkkwwwkkwskdd.",
+    "ddkwwkkwwwkkwskdd.",
+    ".dkwrrwkkkwrrskd..",
+    "..kwwwwkrkwwwsk...",
+    ".kwwkwwwkwwwkwsk..",
+    ".kwwkwwwwwwwkssk..",
+    "..kkwwwwwwwwwkkkk.",
+    "...kwwwwwwwwwssswk",
+    "...kwwwwwwwwwwssk.",
+    "....kwwwswwwsskk..",
+    ".....kkkkkkkkk....",
+  ]
+
+  static let skullLeftRows = [
+    "....ddddddddd.....",
+    "..ddpppppppppdd...",
+    ".ddkkkkkkkkkkkdd..",
+    ".dkwwwwwwwwwwwkd..",
+    ".kwwwwwwwwwwwwsk..",
+    "dkwwwwwwwwwwwwskd.",
+    "pkwkkkkwwwkkkkskp.",
+    "pkwkgkkwwwkgkkskp.",
+    "pkwkgkkwkwkgkkskp.",
+    "dkwkkkkwkwkkkkskd.",
+    ".kwwwwwwwwwwwssk..",
+    "..kkkwwwwwwwkkk...",
+    "....kwkwkwkwk.....",
+    "....kwwwwwwwk.....",
+    "...kkkkkkkkkkk....",
+    "..kwwkwwwwwkwwk...",
+    "..kwkwkkkkkwkwk...",
+    "...k.kkkkkkk.k....",
+  ]
+
+  static let skullRightRows = [
+    "....ddddddddd.....",
+    "..ddpppppppppdd...",
+    ".ddkkkkkkkkkkkdd..",
+    ".dkwwwwwwwwwwwkd..",
+    ".kwwwwwwwwwwwwsk..",
+    "dkwwwwwwwwwwwwskd.",
+    "pkwkkkkwwwkkkkskp.",
+    "pkwkkgkwwwkkgkskp.",
+    "pkwkkgkwkwkkgkskp.",
+    "dkwkkkkwkwkkkkskd.",
+    ".kwwwwwwwwwwwssk..",
+    "..kkkwwwwwwwkkk...",
+    "....kwkwkwkwk.....",
+    "....kwwwwwwwk.....",
+    "...kkkkkkkkkkk....",
+    "..kwwkwwwwwkwwk...",
+    "..kwkwkkkkkwkwk...",
+    "...k.kkkkkkk.k....",
+  ]
+
+  static let skullDanceRows = [
+    "....ddddddddd..nnn",
+    "..ddpppppppppddn.n",
+    ".ddkkkkkkkkkkkddn.",
+    ".dkwwwwwwwwwwwkd..",
+    ".kwwwwwwwwwwwwsk..",
+    "dkwwwwwwwwwwwwskd.",
+    "pkwkkkkwwwkkkkskp.",
+    "pkwkggkwwwkggkskp.",
+    "pkwkggkwkwkggkskp.",
+    "dkwkkkkwkwkkkkskd.",
+    ".kwwwwwwwwwwwssk..",
+    "..kkkwwwwwwwkkk...",
+    "....kwkwkwkwk.....",
+    "....kkrrrrrkk.....",
+    "....kwkwkwkwk.....",
+    "..kkkkkkkkkkkkk...",
+    "..kwkwwwwwwwkwk...",
+    "...kkkkkkkkkkk....",
+  ]
+
+  static let skullSingRows = [
+    "nn..ddddddddd.....",
+    "n.ddpppppppppdd...",
+    ".ddkkkkkkkkkkkdd..",
+    ".dkwwwwwwwwwwwkd..",
+    ".kwwwwwwwwwwwwsk..",
+    "dkwwwwwwwwwwwwskd.",
+    "pkwkkkkwwwkkkkskp.",
+    "pkwkggkwwwkggkskp.",
+    "pkwkggkwkwkggkskp.",
+    "dkwkkkkwkwkkkkskd.",
+    ".kwwwwwwwwwwwssk..",
+    "..kkkwwwwwwwkkk...",
+    "....kwkwkwkwk.....",
+    "....kkrrrrrkk.....",
+    "....kwkwkwkwk.....",
+    "..kkkkkkkkkkkkk...",
+    "..kwkwwwwwwwkwk...",
+    "...kkkkkkkkkkk....",
+  ]
+
+  static let skullAsleepRows = [
+    "....ddddddddd.....",
+    "..ddpppppppppdd...",
+    ".ddkkkkkkkkkkkdd..",
+    ".dkwwwwwwwwwwwkd..",
+    ".kwwwwwwwwwwwwsk..",
+    "dkwwwwwwwwwwwwskd.",
+    "pkwwwwwwwwwwwwskp.",
+    "pkwwwwwwwwwwwwskp.",
+    "pkwkkkkwkwkkkkskp.",
+    "dkwwwwwwkwwwwwskd.",
+    ".kwwwwwwwwwwwssk..",
+    "..kkkwwwwwwwkkk...",
+    "....kwkwkwkwk.....",
+    "....kwwwwwwwk.....",
+    "...kkkkkkkkkkk....",
+    "..kwwkwwwwwkwwk...",
+    "..kwkwkkkkkwkwk...",
+    "...k.kkkkkkk.k....",
   ]
 
   static let heartRows = [
@@ -883,6 +1136,70 @@ enum GhostPixels {
     "...kkkkkkkkkkkkk..",
   ]
 
+  /// Mueve la cola; en lo movido, además, cierra los ojos de contento.
+  static let catWagRows = [
+    "..kk........kk....",
+    ".kbbk......kbbk...",
+    ".kbrbkddddkbrbk...",
+    ".kbrbdppppdbrbk...",
+    ".kbbbbbbbbbbbbk...",
+    "kbbbhbbbbbbhbbbk..",
+    "dbbbbbbbbbbbbbbd..",
+    "pbbyykbbbbkyybbp..",
+    "pbbyykbbbbkyybbp..",
+    "dbbbbbbrrbbbbbbd..",
+    ".kbbbbkbbkbbbbk...",
+    "..kkbbbbbbbbkk....",
+    "...kbbbbbbbbk.kkk.",
+    "..kbbbbhhbbbbkbbbk",
+    "..kbbbhhhhbbbkkkbk",
+    "..kbbbhhhhbbbkkbbk",
+    "..kbbkbbbbkbbbbbk.",
+    "...kkkkkkkkkkkkk..",
+  ]
+
+  static let catHappyRows = [
+    "..kk........kk.nnn",
+    ".kbbk......kbbkn.n",
+    ".kbrbkddddkbrbkn.n",
+    ".kbrbdppppdbrbk...",
+    ".kbbbbbbbbbbbbk...",
+    "kbbbhbbbbbbhbbbk..",
+    "dbbbbbbbbbbbbbbd..",
+    "pbbkbbbbbbbbkbbp..",
+    "pbkbkbbbbbbkbkbp..",
+    "dbbbbbbrrbbbbbbd..",
+    ".kbbbbkbbkbbbbk...",
+    "..kkbbbbbbbbkk.kk.",
+    "...kbbbbbbbbk.kbbk",
+    "..kbbbbhhbbbbk.kbk",
+    "..kbbbhhhhbbbk.kbk",
+    "..kbbbhhhhbbbkkbbk",
+    "..kbbkbbbbkbbbbbk.",
+    "...kkkkkkkkkkkkk..",
+  ]
+
+  static let catHappyWagRows = [
+    "..kk........kk....",
+    ".kbbk......kbbk...",
+    ".kbrbkddddkbrbk...",
+    ".kbrbdppppdbrbk...",
+    ".kbbbbbbbbbbbbk...",
+    "kbbbhbbbbbbhbbbk..",
+    "dbbbbbbbbbbbbbbd..",
+    "pbbkbbbbbbbbkbbp..",
+    "pbkbkbbbbbbkbkbp..",
+    "dbbbbbbrrbbbbbbd..",
+    ".kbbbbkbbkbbbbk...",
+    "..kkbbbbbbbbkk....",
+    "...kbbbbbbbbk.kkk.",
+    "..kbbbbhhbbbbkbbbk",
+    "..kbbbhhhhbbbkkkbk",
+    "..kbbbhhhhbbbkkbbk",
+    "..kbbkbbbbkbbbbbk.",
+    "...kkkkkkkkkkkkk..",
+  ]
+
   static let catAsleepRows = [
     "..kk........kk....",
     ".kbbk......kbbk...",
@@ -906,22 +1223,38 @@ enum GhostPixels {
 
   private static let catColors: [Character: Int] = [
     "k": 0x17131F, "b": 0x3F3854, "h": 0x5D5478, "y": 0xF7DC7E, "r": 0xF0A3B7, "d": 0x6A4FC0,
-    "p": 0xA78BFA,
+    "p": 0xA78BFA, "n": 0x7C5CE0,
+  ]
+
+  private static let ghostColors: [Character: Int] = [
+    "k": 0x231C30, "d": 0x3A2E56, "p": 0x8374BE, "w": 0xFFFFFF, "s": 0xCECBE6, "r": 0xF0A3B7,
+    "n": 0x7C5CE0,
   ]
 
   static let cat = draw(catRows, catColors)
   static let catAsleep = draw(catAsleepRows, catColors)
-  static let ghost = draw(
-    ghostRows,
-    [
-      "k": 0x231C30, "d": 0x3A2E56, "p": 0x8374BE, "w": 0xFFFFFF, "s": 0xCECBE6, "r": 0xF0A3B7,
-    ])
+  private static let skullColors: [Character: Int] = [
+    "k": 0x231C30, "d": 0x9E2238, "p": 0xFF6B7A, "w": 0xF7F2E6, "s": 0xD5CBB6, "g": 0xFF4D6D,
+    "r": 0xB3263A, "n": 0xE23B4E,
+  ]
+
+  static let skullLeft = draw(skullLeftRows, skullColors)
+  static let skullRight = draw(skullRightRows, skullColors)
+  static let skullDance = draw(skullDanceRows, skullColors)
+  static let skullSing = draw(skullSingRows, skullColors)
+  static let skullAsleep = draw(skullAsleepRows, skullColors)
+  static let catWag = draw(catWagRows, catColors)
+  static let catHappy = draw(catHappyRows, catColors)
+  static let catHappyWag = draw(catHappyWagRows, catColors)
+  static let ghost = draw(ghostRows, ghostColors)
+  static let ghostDance = draw(ghostDanceRows, ghostColors)
+  static let ghostSing = draw(ghostSingRows, ghostColors)
   static let heart = draw(
     heartRows, ["k": 0x231C30, "l": 0xF1EDFB, "w": 0xFFFFFF, "s": 0xCFC7E2])
   static let heartOn = draw(
     heartRows, ["k": 0x231C30, "l": 0xFF5C8A, "w": 0xFFD3E0, "s": 0xD93A6B])
 
-  private static func draw(_ rows: [String], _ colors: [Character: Int]) -> UIImage {
+  static func draw(_ rows: [String], _ colors: [Character: Int]) -> UIImage {
     let cell = 10
     let columns = rows.map { $0.count }.max() ?? 1
     let format = UIGraphicsImageRendererFormat()
@@ -938,6 +1271,61 @@ enum GhostPixels {
       }
     }
   }
+}
+
+/// Los personajes en los verdes de una pantallita vieja.
+enum GhostGreen {
+  static let light = 0xBFE3A9
+  static let mist = 0x93C48C
+  static let leaf = 0x4C8A5B
+  static let night = 0x1C3A2B
+
+  private static let catTones: [Character: Int] = [
+    "k": night, "b": leaf, "h": mist, "y": light, "r": mist, "d": night, "p": mist, "n": night,
+  ]
+  private static let pale: [Character: Int] = [
+    "k": night, "d": leaf, "p": mist, "w": 0xE2F5D2, "s": mist, "r": mist, "g": light, "n": night,
+  ]
+
+  static let ghost = GhostPixels.draw(GhostPixels.ghostRows, pale)
+  static let ghostDance = GhostPixels.draw(GhostPixels.ghostDanceRows, pale)
+  static let ghostSing = GhostPixels.draw(GhostPixels.ghostSingRows, pale)
+  static let cat = GhostPixels.draw(GhostPixels.catRows, catTones)
+  static let catWag = GhostPixels.draw(GhostPixels.catWagRows, catTones)
+  static let catHappy = GhostPixels.draw(GhostPixels.catHappyRows, catTones)
+  static let catHappyWag = GhostPixels.draw(GhostPixels.catHappyWagRows, catTones)
+  static let catAsleep = GhostPixels.draw(GhostPixels.catAsleepRows, catTones)
+  static let skullLeft = GhostPixels.draw(GhostPixels.skullLeftRows, pale)
+  static let skullRight = GhostPixels.draw(GhostPixels.skullRightRows, pale)
+  static let skullDance = GhostPixels.draw(GhostPixels.skullDanceRows, pale)
+  static let skullSing = GhostPixels.draw(GhostPixels.skullSingRows, pale)
+  static let skullAsleep = GhostPixels.draw(GhostPixels.skullAsleepRows, pale)
+}
+
+/// La pantalla de bloqueo no usa colores: solo cuenta qué tan claro es cada
+/// cuadrito. Lo negro queda transparente y se ve el fondo de pantalla.
+enum GhostLock {
+  private static let pale: [Character: Int] = [
+    "d": 0x8A8A8A, "p": 0xB4B4B4, "w": 0xFFFFFF, "s": 0xC8C8C8, "r": 0x9A9A9A, "g": 0xFFFFFF,
+    "n": 0xE0E0E0,
+  ]
+  private static let catTones: [Character: Int] = [
+    "b": 0xF2F2F2, "h": 0xC4C4C4, "r": 0x8A8A8A, "d": 0x8A8A8A, "p": 0xB4B4B4, "n": 0xE0E0E0,
+  ]
+
+  static let ghost = GhostPixels.draw(GhostPixels.ghostRows, pale)
+  static let ghostDance = GhostPixels.draw(GhostPixels.ghostDanceRows, pale)
+  static let ghostSing = GhostPixels.draw(GhostPixels.ghostSingRows, pale)
+  static let cat = GhostPixels.draw(GhostPixels.catRows, catTones)
+  static let catWag = GhostPixels.draw(GhostPixels.catWagRows, catTones)
+  static let catHappy = GhostPixels.draw(GhostPixels.catHappyRows, catTones)
+  static let catHappyWag = GhostPixels.draw(GhostPixels.catHappyWagRows, catTones)
+  static let catAsleep = GhostPixels.draw(GhostPixels.catAsleepRows, catTones)
+  static let skullLeft = GhostPixels.draw(GhostPixels.skullLeftRows, pale)
+  static let skullRight = GhostPixels.draw(GhostPixels.skullRightRows, pale)
+  static let skullDance = GhostPixels.draw(GhostPixels.skullDanceRows, pale)
+  static let skullSing = GhostPixels.draw(GhostPixels.skullSingRows, pale)
+  static let skullAsleep = GhostPixels.draw(GhostPixels.skullAsleepRows, pale)
 }
 
 struct GhostPixelImage: View {
@@ -975,8 +1363,8 @@ struct GhostPixelShadow: View {
 
 /// El personaje se toca para pasar de color; los cuadritos van directo a uno.
 struct GhostPixelBuddy: View {
-  let pet: GhostPixelPet
-  let playing: Bool
+  let slot: GhostPixelSlot
+  let mood: GhostPixelMood
   let theme: GhostPixelTheme
   let selected: Int
   let swatch: CGFloat
@@ -985,10 +1373,13 @@ struct GhostPixelBuddy: View {
 
   var body: some View {
     VStack(spacing: 6) {
-      Button(intent: GhostPixelThemeIntent(pet)) {
+      Button(intent: GhostPixelThemeIntent(slot)) {
         VStack(spacing: 2) {
-          GhostPixelImage(image: pet.image(playing: playing))
+          GhostPixelImage(image: slot.pet.image(mood))
             .shadow(color: .white.opacity(theme.halo ? 0.55 : 0), radius: 1.2)
+            .rotationEffect(.degrees(mood.tilt), anchor: .bottom)
+            .offset(y: -mood.hop)
+            .animation(.easeInOut(duration: 1.4), value: mood)
           GhostPixelShadow(color: Color(ghost: theme.dark).opacity(0.45))
         }
         .contentShape(Rectangle())
@@ -997,7 +1388,7 @@ struct GhostPixelBuddy: View {
       if chips {
         HStack(spacing: swatch * 0.5) {
           ForEach(GhostPixelTheme.all.indices, id: \.self) { index in
-            Button(intent: GhostPixelThemeIntent(pet, index: index)) { chip(index) }
+            Button(intent: GhostPixelThemeIntent(slot, index: index)) { chip(index) }
               .buttonStyle(.plain)
           }
         }
@@ -1222,22 +1613,33 @@ struct GhostPixelEntry: TimelineEntry {
   let tiles: [GhostTile]
   let theme: Int
   let levels: [Int]
-  let pet: GhostPixelPet
+  let slot: GhostPixelSlot
+  /// Número de medida: decide para qué lado se mueve el personaje.
+  var beat = 0
 }
 
 extension GhostPixelEntry {
-  func with(date: Date, levels: [Int]) -> GhostPixelEntry {
+  func with(date: Date, levels: [Int], beat: Int) -> GhostPixelEntry {
     GhostPixelEntry(
-      date: date, now: now, tiles: tiles, theme: theme, levels: levels, pet: pet)
+      date: date, now: now, tiles: tiles, theme: theme, levels: levels, slot: slot, beat: beat)
+  }
+
+  /// Como si estuviera en pausa.
+  func stopped(at date: Date) -> GhostPixelEntry {
+    var quiet = now
+    quiet.playing = false
+    return GhostPixelEntry(
+      date: date, now: quiet, tiles: tiles, theme: theme, levels: GhostPixelSound.quiet,
+      slot: slot)
   }
 }
 
 struct GhostPixelProvider: TimelineProvider {
-  let pet: GhostPixelPet
+  let slot: GhostPixelSlot
 
   func placeholder(in context: Context) -> GhostPixelEntry {
     GhostPixelEntry(date: Date(), now: .sample, tiles: GhostTile.samples, theme: 0,
-      levels: GhostPixelSound.made(seed: "ghost", frame: 0), pet: pet)
+      levels: GhostPixelSound.made(seed: "ghost", frame: 0), slot: slot)
   }
 
   func getSnapshot(in context: Context, completion: @escaping (GhostPixelEntry) -> Void) {
@@ -1248,25 +1650,44 @@ struct GhostPixelProvider: TimelineProvider {
     in context: Context, completion: @escaping (Timeline<GhostPixelEntry>) -> Void
   ) {
     let first = entry(preview: false)
-    guard let sound = GhostPixelSound.load(first.now), first.date < sound.end else {
-      completion(Timeline(entries: [first], policy: .never))
-      return
-    }
-    // Una medida cada 2 segundos, dos minutos por tanda. Si la app se cierra
-    // de golpe, al acabarse la canción las barras se quedan quietas.
-    var entries = [first]
-    let step = GhostPixelSound.step
-    var tick = Int(first.date.timeIntervalSince(sound.start) / step) + 1
-    while entries.count < 60 {
-      let date = sound.start.addingTimeInterval(Double(tick) * step)
-      if date >= sound.end {
-        entries.append(first.with(date: sound.end, levels: GhostPixelSound.quiet))
-        completion(Timeline(entries: entries, policy: .never))
+    let limit = first.date.addingTimeInterval(70)
+    guard first.now.playing else {
+      guard slot.isConsole else {
+        completion(Timeline(entries: [first], policy: .never))
         return
       }
-      if date > first.date { entries.append(first.with(date: date, levels: sound.levels(at: date))) }
+      // La consolita da la hora: una vista por minuto, dos horas por tanda.
+      var entries = [first]
+      let minute = 60.0
+      var next = (first.date.timeIntervalSince1970 / minute).rounded(.down) * minute + minute
+      for _ in 0..<120 {
+        entries.append(first.stopped(at: Date(timeIntervalSince1970: next)))
+        next += minute
+      }
+      completion(Timeline(entries: entries, policy: .atEnd))
+      return
+    }
+    guard let sound = GhostPixelSound.load(first.now), first.date < sound.end else {
+      completion(Timeline(entries: [first, first.stopped(at: limit)], policy: .atEnd))
+      return
+    }
+    // Una medida cada 2 segundos, para poco más de un minuto. La app renueva
+    // la tanda cada 40 segundos; si se cerró de golpe, la última la detiene.
+    let step = GhostPixelSound.step
+    var tick = Int(first.date.timeIntervalSince(sound.start) / step) + 1
+    var entries = [first.with(date: first.date, levels: first.levels, beat: tick - 1)]
+    while true {
+      let date = sound.start.addingTimeInterval(Double(tick) * step)
+      if date >= sound.end || date >= limit { break }
+      if date > first.date {
+        entries.append(first.with(date: date, levels: sound.levels(at: date), beat: tick))
+      }
       tick += 1
     }
+    if sound.end < limit {
+      entries.append(first.with(date: sound.end, levels: GhostPixelSound.quiet, beat: tick))
+    }
+    entries.append(first.stopped(at: limit))
     completion(Timeline(entries: entries, policy: .atEnd))
   }
 
@@ -1281,7 +1702,7 @@ struct GhostPixelProvider: TimelineProvider {
         ? GhostPixelSound.made(seed: now.title, frame: 0) : GhostPixelSound.quiet)
     return GhostPixelEntry(
       date: date, now: now, tiles: preview && tiles.isEmpty ? GhostTile.samples : tiles,
-      theme: GhostPixelTheme.index(pet), levels: levels, pet: pet)
+      theme: GhostPixelTheme.index(slot), levels: levels, slot: slot)
   }
 }
 
@@ -1297,14 +1718,20 @@ struct GhostPixelView: View {
   private var mainAction: String { now.isEmpty ? "favorites" : "toggle" }
 
   var body: some View {
-    GeometryReader { box in
-      switch family {
-      case .systemSmall: small(box.size)
-      case .systemLarge: large(box.size)
-      default: medium(box.size)
+    Group {
+      if family == .accessoryRectangular || family == .accessoryCircular {
+        GhostPixelLock(entry: entry)
+      } else {
+        GeometryReader { box in
+          switch family {
+          case .systemSmall: small(box.size)
+          case .systemLarge: large(box.size)
+          default: medium(box.size)
+          }
+        }
+        .padding(family == .systemSmall ? 12 : 14)
       }
     }
-    .padding(family == .systemSmall ? 12 : 14)
     .containerBackground(for: .widget) {
       LinearGradient(
         colors: [Color(ghost: theme.top), Color(ghost: theme.bottom)],
@@ -1338,7 +1765,9 @@ struct GhostPixelView: View {
 
   private func buddy(_ swatch: CGFloat, chips: Bool = true) -> some View {
     GhostPixelBuddy(
-      pet: entry.pet, playing: now.playing, theme: theme, selected: entry.theme, swatch: swatch,
+      slot: entry.slot,
+      mood: GhostPixelMood(playing: now.playing, levels: entry.levels, beat: entry.beat),
+      theme: theme, selected: entry.theme, swatch: swatch,
       chips: chips)
   }
 
@@ -1480,31 +1909,397 @@ struct GhostPixelView: View {
   }
 }
 
+/// Para la pantalla de bloqueo: chiquito, con el nombre de la canción. Tocar
+/// al personaje pone o pausa la música.
+struct GhostPixelLock: View {
+  @Environment(\.widgetFamily) private var family
+  let entry: GhostPixelEntry
+
+  private var now: GhostNow { entry.now }
+  private var mood: GhostPixelMood {
+    GhostPixelMood(playing: now.playing, levels: entry.levels, beat: entry.beat)
+  }
+
+  var body: some View {
+    if family == .accessoryCircular {
+      ZStack {
+        AccessoryWidgetBackground()
+        buddy.padding(9)
+      }
+    } else {
+      HStack(spacing: 8) {
+        buddy.frame(width: 50, height: 50)
+        VStack(alignment: .leading, spacing: 2) {
+          Text(now.isEmpty ? "GhostMusic" : now.title)
+            .font(.system(size: 15, weight: .bold, design: .monospaced))
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+          Text(now.isEmpty ? "Tocá play" : now.artist)
+            .font(.system(size: 12, weight: .medium, design: .monospaced))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .opacity(0.75)
+          GhostPixelBars(levels: entry.levels, glow: .white.opacity(0.6))
+            .frame(height: 14)
+            .padding(.top, 2)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+    }
+  }
+
+  private var buddy: some View {
+    Button(intent: GhostActionIntent(now.isEmpty ? "favorites" : "toggle")) {
+      GhostPixelImage(image: entry.slot.pet.lock(mood))
+        .rotationEffect(.degrees(mood.tilt), anchor: .bottom)
+        .offset(y: -mood.hop / 2)
+        .animation(.easeInOut(duration: 1.4), value: mood)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+  }
+}
+
 struct GhostPixelWidget: Widget {
   var body: some WidgetConfiguration {
-    StaticConfiguration(kind: "GhostPixel", provider: GhostPixelProvider(pet: .ghost)) {
+    StaticConfiguration(kind: "GhostPixel", provider: GhostPixelProvider(slot: .ghost)) {
       GhostPixelView(entry: $0)
     }
     .configurationDisplayName("Fantasmita")
     .description("Tu música en una consolita. Tocá al fantasmita y cambia el color del fondo.")
-    .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+    .supportedFamilies([
+      .systemSmall, .systemMedium, .systemLarge, .accessoryRectangular, .accessoryCircular,
+    ])
     .contentMarginsDisabled()
   }
 }
 
 struct GhostPixelCatWidget: Widget {
   var body: some WidgetConfiguration {
-    StaticConfiguration(kind: "GhostPixelCat", provider: GhostPixelProvider(pet: .cat)) {
+    StaticConfiguration(kind: "GhostPixelCat", provider: GhostPixelProvider(slot: .cat)) {
       GhostPixelView(entry: $0)
     }
     .configurationDisplayName("Gatito")
     .description("Se duerme cuando pausás la música. Tocalo y cambia el color del fondo.")
-    .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+    .supportedFamilies([
+      .systemSmall, .systemMedium, .systemLarge, .accessoryRectangular, .accessoryCircular,
+    ])
     .contentMarginsDisabled()
   }
 }
 
-// MARK: - 5. Letra en vivo
+struct GhostPixelSkullWidget: Widget {
+  var body: some WidgetConfiguration {
+    StaticConfiguration(kind: "GhostPixelSkull", provider: GhostPixelProvider(slot: .skull)) {
+      GhostPixelView(entry: $0)
+    }
+    .configurationDisplayName("Calaverita")
+    .description("Mueve los ojos y la mandíbula con tu música. Tocala y cambia el fondo.")
+    .supportedFamilies([
+      .systemSmall, .systemMedium, .systemLarge, .accessoryRectangular, .accessoryCircular,
+    ])
+    .contentMarginsDisabled()
+  }
+}
+
+// MARK: - 5. La consolita
+
+/// La hora en cuadritos, para la pantallita.
+struct GhostPixelClock: View {
+  let date: Date
+  let color: Color
+
+  private static let digits: [Character: [String]] = [
+    "0": ["###", "#.#", "#.#", "#.#", "###"],
+    "1": [".#.", "##.", ".#.", ".#.", "###"],
+    "2": ["###", "..#", "###", "#..", "###"],
+    "3": ["###", "..#", "###", "..#", "###"],
+    "4": ["#.#", "#.#", "###", "..#", "..#"],
+    "5": ["###", "#..", "###", "..#", "###"],
+    "6": ["###", "#..", "###", "#.#", "###"],
+    "7": ["###", "..#", "..#", "..#", "..#"],
+    "8": ["###", "#.#", "###", "#.#", "###"],
+    "9": ["###", "#.#", "###", "..#", "###"],
+    ":": [".", "#", ".", "#", "."],
+  ]
+
+  /// Con 12 o 24 horas, según tenga el teléfono.
+  private var text: String {
+    let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+    var hour = parts.hour ?? 0
+    let format = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current) ?? ""
+    if format.contains("a") { hour = hour % 12 == 0 ? 12 : hour % 12 }
+    return "\(hour):" + String(format: "%02d", parts.minute ?? 0)
+  }
+
+  var body: some View {
+    let glyphs = text.compactMap { Self.digits[$0] }
+    let columns = glyphs.reduce(0) { $0 + $1[0].count + 1 } - 1
+    Canvas { context, size in
+      let cell = min(size.width / CGFloat(max(1, columns)), size.height / 5)
+      var x = (size.width - cell * CGFloat(columns)) / 2
+      for glyph in glyphs {
+        for (row, line) in glyph.enumerated() {
+          for (column, mark) in line.enumerated() where mark == "#" {
+            let rect = CGRect(
+              x: x + CGFloat(column) * cell, y: CGFloat(row) * cell, width: cell + 0.3,
+              height: cell + 0.3)
+            context.fill(Path(rect), with: .color(color))
+          }
+        }
+        x += cell * CGFloat(glyph[0].count + 1)
+      }
+    }
+    .accessibilityLabel(Text(date, style: .time))
+  }
+}
+
+/// El pastito del piso, en cuadritos.
+struct GhostPixelGround: View {
+  let color: Color
+
+  var body: some View {
+    Canvas { context, size in
+      let cell: CGFloat = 2.5
+      for column in 0..<Int(size.width / cell) {
+        let tall = [2, 1, 1, 2, 1, 2, 2, 1][column % 8]
+        let rect = CGRect(
+          x: CGFloat(column) * cell, y: size.height - CGFloat(tall) * cell, width: cell,
+          height: CGFloat(tall) * cell)
+        context.fill(Path(rect), with: .color(color))
+      }
+    }
+    .frame(height: 5)
+  }
+}
+
+/// La cruz: izquierda es la anterior y derecha la que sigue.
+struct GhostConsoleCross: View {
+  let size: CGFloat
+  let flat: Bool
+  /// En la consolita negra va más clara, si no se pierde.
+  let light: Bool
+
+  private var arm: CGFloat { size * 0.34 }
+  private var ink: Color { Color(ghost: light ? 0x625A7C : 0x231C30).opacity(flat ? 0.45 : 1) }
+
+  var body: some View {
+    ZStack {
+      RoundedRectangle(cornerRadius: 3).fill(ink).frame(width: arm, height: size)
+      RoundedRectangle(cornerRadius: 3).fill(ink).frame(width: size, height: arm)
+      HStack(spacing: 0) {
+        side("previous", "arrowtriangle.left.fill")
+        side("next", "arrowtriangle.right.fill")
+      }
+    }
+    .frame(width: size, height: size)
+  }
+
+  private func side(_ action: String, _ symbol: String) -> some View {
+    Button(intent: GhostActionIntent(action)) {
+      Image(systemName: symbol)
+        .font(.system(size: size * 0.13))
+        .foregroundStyle(.white.opacity(0.6))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.leading, action == "next" ? size * 0.18 : 0)
+        .padding(.trailing, action == "previous" ? size * 0.18 : 0)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+  }
+}
+
+struct GhostConsoleView: View {
+  @Environment(\.widgetFamily) private var family
+  @Environment(\.widgetRenderingMode) private var mode
+  let entry: GhostPixelEntry
+
+  private var now: GhostNow { entry.now }
+  private var theme: GhostPixelTheme { GhostPixelTheme.all[entry.theme] }
+  private var flat: Bool { mode != .fullColor }
+  private var night: Color { Color(ghost: GhostGreen.night) }
+  /// En la consolita roja los botones rojos no se verían.
+  private var buttonColor: Color {
+    Color(ghost: theme.swatch == 0xE84855 ? 0x3A2E56 : 0xE23B4E)
+  }
+  private var mood: GhostPixelMood {
+    GhostPixelMood(playing: now.playing, levels: entry.levels, beat: entry.beat)
+  }
+
+  var body: some View {
+    GeometryReader { box in
+      if family == .systemLarge { tall(box.size) } else { wide(box.size) }
+    }
+    .padding(14)
+    .containerBackground(for: .widget) {
+      LinearGradient(
+        colors: [Color(ghost: theme.top), Color(ghost: theme.bottom)],
+        startPoint: .top, endPoint: .bottom)
+    }
+  }
+
+  /// Acostada: cruz, pantallita y botones.
+  private func wide(_ size: CGSize) -> some View {
+    HStack(spacing: 14) {
+      VStack(spacing: 14) {
+        GhostConsoleCross(size: 62, flat: flat, light: theme.halo)
+        VStack(spacing: 7) {
+          pill("Color") { GhostPixelThemeIntent(entry.slot) }
+          pill("Favorito", on: now.favorite) { GhostActionIntent("favorite") }
+        }
+      }
+      .frame(width: 66)
+      screen(time: 20)
+      VStack(alignment: .trailing, spacing: 8) {
+        grille
+        Spacer(minLength: 0)
+        round("A", size: 40, action: main, label: now.playing ? "Pausa" : "Reproducir")
+        round("B", size: 40, action: "next", label: "Siguiente")
+          .padding(.trailing, 24)
+      }
+      .frame(width: 66)
+    }
+    .frame(width: size.width, height: size.height)
+  }
+
+  /// Parada: pantallota arriba y los controles abajo.
+  private func tall(_ size: CGSize) -> some View {
+    VStack(spacing: 14) {
+      screen(time: 38)
+        .frame(height: size.height * 0.62)
+      HStack(alignment: .center) {
+        GhostConsoleCross(size: 84, flat: flat, light: theme.halo)
+        Spacer(minLength: 0)
+        VStack(spacing: 9) {
+          pill("Color") { GhostPixelThemeIntent(entry.slot) }
+          pill("Favorito", on: now.favorite) { GhostActionIntent("favorite") }
+        }
+        .frame(width: 58)
+        Spacer(minLength: 0)
+        ZStack {
+          round("B", size: 48, action: "next", label: "Siguiente").offset(x: -27, y: 17)
+          round("A", size: 48, action: main, label: now.playing ? "Pausa" : "Reproducir")
+            .offset(x: 27, y: -17)
+        }
+        .frame(width: 104, height: 84)
+      }
+      .frame(maxHeight: .infinity)
+    }
+    .frame(width: size.width, height: size.height)
+  }
+
+  private var main: String { now.isEmpty ? "favorites" : "toggle" }
+
+  private func screen(time: CGFloat) -> some View {
+    VStack(spacing: 4) {
+      GhostPixelClock(date: entry.date, color: night)
+        .frame(height: time)
+      GhostPixelImage(image: entry.slot.pet.green(mood))
+        .rotationEffect(.degrees(mood.tilt), anchor: .bottom)
+        .offset(y: -mood.hop)
+        .animation(.easeInOut(duration: 1.4), value: mood)
+        .frame(maxHeight: .infinity)
+      GhostPixelGround(color: night)
+      Text(now.isEmpty ? "GhostMusic" : now.title)
+        .font(.system(size: family == .systemLarge ? 14 : 10, weight: .bold, design: .monospaced))
+        .foregroundStyle(night)
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+    }
+    .padding(8)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background {
+      LinearGradient(
+        colors: [Color(ghost: 0xCBEAB4), Color(ghost: 0xA9D49B)],
+        startPoint: .top, endPoint: .bottom)
+    }
+    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+    .padding(6)
+    .background {
+      RoundedRectangle(cornerRadius: 12, style: .continuous)
+        .fill(Color(ghost: 0x2A2436).opacity(flat ? 0.4 : 1))
+    }
+  }
+
+  private func round(_ letter: String, size: CGFloat, action: String, label: String) -> some View {
+    Button(intent: GhostActionIntent(action)) {
+      Text(letter)
+        .font(.system(size: size * 0.4, weight: .heavy, design: .rounded))
+        .foregroundStyle(.white)
+        .frame(width: size, height: size)
+        .background {
+          Circle().fill(.black.opacity(flat ? 0 : 0.35)).offset(y: 2.5)
+          Circle().fill(buttonColor.opacity(flat ? 0.3 : 1))
+        }
+        .contentShape(Circle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(label)
+  }
+
+  /// Los botoncitos largos: uno cambia el color y el otro es el corazón.
+  private func pill<Action: AppIntent>(
+    _ label: String, on: Bool = false, _ action: () -> Action
+  ) -> some View {
+    Button(intent: action()) {
+      Capsule()
+        .fill(on ? Color(ghost: 0xFF5C8A) : Color(ghost: theme.dark))
+        .frame(height: 11)
+        .overlay { Capsule().strokeBorder(.white.opacity(0.35), lineWidth: 1) }
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(label)
+  }
+
+  private var grille: some View {
+    VStack(spacing: 3.5) {
+      ForEach(0..<3, id: \.self) { _ in
+        Capsule().fill(Color(ghost: theme.bezel)).frame(width: 34, height: 3)
+      }
+    }
+  }
+}
+
+struct GhostConsoleWidget: Widget {
+  var body: some WidgetConfiguration {
+    StaticConfiguration(kind: "GhostConsole", provider: GhostPixelProvider(slot: .ghostConsole)) {
+      GhostConsoleView(entry: $0)
+    }
+    .configurationDisplayName("Consolita del fantasmita")
+    .description("La hora y tu canción. A es play, B la siguiente y la cruz va para los lados.")
+    .supportedFamilies([.systemMedium, .systemLarge])
+    .contentMarginsDisabled()
+  }
+}
+
+struct GhostConsoleCatWidget: Widget {
+  var body: some WidgetConfiguration {
+    StaticConfiguration(kind: "GhostConsoleCat", provider: GhostPixelProvider(slot: .catConsole)) {
+      GhostConsoleView(entry: $0)
+    }
+    .configurationDisplayName("Consolita del gatito")
+    .description("La hora y tu canción. A es play, B la siguiente y la cruz va para los lados.")
+    .supportedFamilies([.systemMedium, .systemLarge])
+    .contentMarginsDisabled()
+  }
+}
+
+struct GhostConsoleSkullWidget: Widget {
+  var body: some WidgetConfiguration {
+    StaticConfiguration(
+      kind: "GhostConsoleSkull", provider: GhostPixelProvider(slot: .skullConsole)
+    ) {
+      GhostConsoleView(entry: $0)
+    }
+    .configurationDisplayName("Consolita de la calavera")
+    .description("La hora y tu canción. A es play, B la siguiente y la cruz va para los lados.")
+    .supportedFamilies([.systemMedium, .systemLarge])
+    .contentMarginsDisabled()
+  }
+}
+
+// MARK: - 6. Letra en vivo
 
 /// Tiene que llamarse y ser igual que la de GhostWidgetBridge.swift.
 struct GhostLyricsAttributes: ActivityAttributes {
@@ -1630,7 +2425,7 @@ struct GhostLyricsWidget: Widget {
   }
 }
 
-// MARK: - 6. Centro de Control, pantalla de bloqueo y botón de Acción
+// MARK: - 7. Centro de Control, pantalla de bloqueo y botón de Acción
 
 struct GhostPlayingValue: ControlValueProvider {
   var previewValue: Bool { false }
@@ -1707,10 +2502,21 @@ struct GhostWidgetsBundle: WidgetBundle {
     GhostNowWidget()
     GhostLibraryWidget()
     GhostPickWidget()
-    GhostPixelWidget()
-    GhostPixelCatWidget()
+    GhostPixelBundle().body
     GhostLyricsWidget()
     GhostControlsBundle().body
+  }
+}
+
+/// Los pixelados.
+struct GhostPixelBundle: WidgetBundle {
+  var body: some Widget {
+    GhostPixelWidget()
+    GhostPixelCatWidget()
+    GhostPixelSkullWidget()
+    GhostConsoleWidget()
+    GhostConsoleCatWidget()
+    GhostConsoleSkullWidget()
   }
 }
 

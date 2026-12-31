@@ -14,6 +14,7 @@ import '../../../sound/ghost_ios_back.dart';
 import '../../../sound/ghost_lyrics_translate_kit.dart';
 import '../../../sound/ghost_swipe_skip.dart';
 import '../../../themes/ghost_aether.dart';
+import '../../../themes/ghost_bar_pet.dart';
 import '../../../sound/ghost_speed.dart';
 import '../../../sound/ghost_mini_window.dart';
 import '../../../sound/ghost_video_audio.dart';
@@ -489,6 +490,12 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
     );
     final strings = ref.watch(appStringsProvider);
     final ghostTheme = ref.watch(ghostVisualThemeProvider);
+    // El personaje que baila en la barra de este reproductor.
+    final barPet = ref.watch(
+      ghostBarPetsProvider.select(
+        (pets) => pets[widget.style] ?? GhostBarPet.none,
+      ),
+    );
     // GhostMusic: con el estilo Spotify el reproductor del celular cambia.
     final spotifyLook = ref.watch(
       settingsControllerProvider.select((settings) {
@@ -701,7 +708,21 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
         : null;
     final squareCanvasUrl = appleFullscreenUrl == null ? canvasUrl : null;
     final clipBehind = clipUrl != null && !ghostVideoMode;
-    final videoBehind = clipBehind || appleFullscreenUrl != null;
+    // Con las portadas animadas prendidas, la canción que no tiene llena la
+    // pantalla con su propia carátula, reflejada como en un espejo. (Vinilo,
+    // Nube y Constelación no: ahí la carátula es parte del dibujo.)
+    final fillWithCover =
+        useAppleArtwork &&
+        panelPortraitPhone &&
+        widget.drawBackground &&
+        !ghostTheme.isActive &&
+        !widget.style.hasStyleLayer &&
+        widget.style != PlayerStyle.aether &&
+        widget.style != PlayerStyle.nube &&
+        widget.style.baseLayout != PlayerStyle.classicVinyl &&
+        artworkSource?.trim().isNotEmpty == true;
+    final artworkBehind = appleFullscreenUrl != null || fillWithCover;
+    final videoBehind = clipBehind || artworkBehind;
     final layoutDrawsOwnBackground =
         panelSize.width <= panelSize.height &&
         (widget.style == PlayerStyle.aether ||
@@ -842,6 +863,9 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
                               // pantalla esconde los controles y deja el video.
                               enabled: videoBehind &&
                                   !widget.style.isFlowLayout,
+                              // Solo con video se van solos. Con portada (animada
+                              // o no) se quedan hasta que tocás la pantalla.
+                              autoHide: clipBehind,
                               isPlaying:
                                   snapshot.status == PlayerStatus.playing,
                               // Lo mínimo encima del video, como Spotify.
@@ -891,6 +915,7 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
                             drawBackground:
                                 widget.drawBackground && !ghostTheme.isActive,
                             backgroundVideo: videoBehind,
+                            autoHideControls: !useAppleArtwork,
                             trackTransitionsEnabled:
                                 widget.trackTransitionsEnabled,
                             hasTrack: hasTrack,
@@ -1686,10 +1711,11 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
                 mode: GhostClipMode.canvas,
               ),
             ),
-          if (appleFullscreenUrl != null)
+          if (artworkBehind)
             Positioned.fill(
               child: _AppleArtworkFullscreenBackground(
                 url: appleFullscreenUrl,
+                fillWithCover: fillWithCover,
                 artworkSource: artworkSource,
                 artworkFallbackSource: artworkFallbackSource,
                 identity: visualIdentity,
@@ -1733,7 +1759,7 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
               child: GestureDetector(
                 behavior: HitTestBehavior.translucent,
                 onLongPress: () => unawaited(openGhostPlayerSwitcher(context)),
-                child: panel,
+                child: GhostBarPetScope(pet: barPet, child: panel),
               ),
             ),
           ),
@@ -1954,12 +1980,14 @@ double _expandedArtworkHeroHeight(BoxConstraints constraints) {
   return math.min(width + blurredTail, constraints.maxHeight + upwardBleed);
 }
 
-/// Portada animada de Apple Music a pantalla completa detrás del
-/// reproductor. Mientras el video carga se ve el fondo borroso de la
-/// carátula; cuando ya se ve, la portada cuadrada se esconde.
+/// Portada a pantalla completa detrás del reproductor. Con [url] es la
+/// animada de Apple Music. Con [fillWithCover] se ve la carátula normal en
+/// espejo: mientras carga la animada, o siempre si la canción no tiene. En
+/// los dos casos la portada cuadrada se esconde.
 class _AppleArtworkFullscreenBackground extends StatefulWidget {
   const _AppleArtworkFullscreenBackground({
     required this.url,
+    required this.fillWithCover,
     required this.artworkSource,
     required this.artworkFallbackSource,
     required this.identity,
@@ -1968,7 +1996,8 @@ class _AppleArtworkFullscreenBackground extends StatefulWidget {
     required this.durationHint,
   });
 
-  final Uri url;
+  final Uri? url;
+  final bool fillWithCover;
   final String? artworkSource;
   final String? artworkFallbackSource;
   final String identity;
@@ -1983,12 +2012,37 @@ class _AppleArtworkFullscreenBackground extends StatefulWidget {
 
 class _AppleArtworkFullscreenBackgroundState
     extends State<_AppleArtworkFullscreenBackground> {
-  void _onShowing(bool showing) {
-    if (!mounted && showing) return;
+  bool _videoShowing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _publishLater();
+  }
+
+  @override
+  void didUpdateWidget(covariant _AppleArtworkFullscreenBackground oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // La canción nueva empieza con su carátula hasta que cargue su video.
+    if (widget.url != oldWidget.url) _videoShowing = false;
+    _publishLater();
+  }
+
+  /// Fuera del armado de la pantalla: avisar ahí mismo daría error.
+  void _publishLater() => scheduleMicrotask(() {
+    if (!mounted) return;
+    final showing = _videoShowing || widget.fillWithCover;
     if (ghostCanvasShowing.value != showing) {
       ghostCanvasShowing.value = showing;
     }
-  }
+  });
+
+  void _onShowing(Uri url, bool showing) => scheduleMicrotask(() {
+    // El video de la canción anterior ya no cuenta.
+    if (!mounted || url != widget.url || _videoShowing == showing) return;
+    setState(() => _videoShowing = showing);
+    _publishLater();
+  });
 
   @override
   void dispose() {
@@ -2000,23 +2054,34 @@ class _AppleArtworkFullscreenBackgroundState
 
   @override
   Widget build(BuildContext context) {
+    final url = widget.url;
     return Stack(
       fit: StackFit.expand,
       children: [
-        _BlurredPlayerBackground(
-          url: widget.artworkSource,
-          fallbackUrl: widget.artworkFallbackSource,
-        ),
-        const Positioned.fill(child: ColoredBox(color: Color(0x66000000))),
-        SpotifyCanvasVideo(
-          key: ValueKey('apple-fullscreen-${widget.url}'),
-          url: widget.url,
-          isPlaying: widget.isPlaying,
-          identity: widget.identity,
-          startOffset: widget.startOffset,
-          durationHint: widget.durationHint,
-          onShowingChanged: _onShowing,
-        ),
+        if (widget.fillWithCover)
+          Positioned.fill(
+            child: _MirrorArtworkBackground(
+              source: widget.artworkSource!.trim(),
+              fallbackSource: widget.artworkFallbackSource,
+            ),
+          )
+        else ...[
+          _BlurredPlayerBackground(
+            url: widget.artworkSource,
+            fallbackUrl: widget.artworkFallbackSource,
+          ),
+          const Positioned.fill(child: ColoredBox(color: Color(0x66000000))),
+        ],
+        if (url != null)
+          SpotifyCanvasVideo(
+            key: ValueKey('apple-fullscreen-$url'),
+            url: url,
+            isPlaying: widget.isPlaying,
+            identity: widget.identity,
+            startOffset: widget.startOffset,
+            durationHint: widget.durationHint,
+            onShowingChanged: (showing) => _onShowing(url, showing),
+          ),
         // Oscurece arriba y abajo para que se lean los textos y botones.
         const IgnorePointer(
           child: DecoratedBox(
@@ -2035,7 +2100,132 @@ class _AppleArtworkFullscreenBackgroundState
             ),
           ),
         ),
+        // Las carátulas normales suelen ser más claras que las animadas: un
+        // poco más de sombra debajo, que se quita al esconder los controles.
+        if (widget.fillWithCover)
+          IgnorePointer(
+            child: ValueListenableBuilder<bool>(
+              valueListenable: ghostPlayerChromeHidden,
+              builder: (context, hidden, child) => AnimatedOpacity(
+                opacity: _videoShowing || hidden ? 0 : 1,
+                duration: const Duration(milliseconds: 400),
+                child: child,
+              ),
+              child: const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Color(0x00000000),
+                      Color(0x73000000),
+                      Color(0x99000000),
+                    ],
+                    stops: [0.36, 0.58, 1],
+                  ),
+                ),
+              ),
+            ),
+          ),
       ],
+    );
+  }
+}
+
+/// La carátula de borde a borde y, debajo, la misma volteada como un reflejo
+/// en el agua: nítida donde se juntan y cada vez más borrosa al bajar.
+class _MirrorArtworkBackground extends StatelessWidget {
+  const _MirrorArtworkBackground({
+    required this.source,
+    required this.fallbackSource,
+  });
+
+  final String source;
+  final String? fallbackSource;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 700),
+      switchInCurve: Curves.easeOut,
+      switchOutCurve: Curves.easeIn,
+      layoutBuilder: (current, previous) => Stack(
+        fit: StackFit.expand,
+        children: [...previous, if (current != null) current],
+      ),
+      child: RepaintBoundary(
+        key: ValueKey('mirror-$source'),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final side = constraints.maxWidth;
+            final height = constraints.maxHeight;
+            if (side <= 0 || height <= 0) return const SizedBox.shrink();
+            Widget tile(int index, double top) {
+              final image = SourceImage(
+                source: source,
+                fallbackSource: fallbackSource,
+                fit: BoxFit.cover,
+                fallback: const _FallbackBackground(),
+              );
+              return Positioned(
+                left: 0,
+                right: 0,
+                // Medio punto encima de la anterior: que no se vea la unión.
+                top: top - (index == 0 ? 0 : 0.5),
+                height: side + (index == 0 ? 0 : 0.5),
+                child: index.isOdd
+                    ? Transform.flip(flipY: true, child: image)
+                    : image,
+              );
+            }
+
+            final count = (height / side).ceil();
+            return ClipRect(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  const ColoredBox(color: Color(0xFF0A0A0F)),
+                  for (var i = 0; i < count; i++) tile(i, i * side),
+                  // En modo ligero se queda sin el desenfoque, que es lo
+                  // que más le cuesta al teléfono.
+                  if (count > 1 && !PerformanceGuard.lite.value)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      top: side,
+                      bottom: 0,
+                      child: ShaderMask(
+                        blendMode: BlendMode.dstIn,
+                        shaderCallback: (rect) => const LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Color(0x00FFFFFF), Color(0xFFFFFFFF)],
+                          stops: [0.02, 0.5],
+                        ).createShader(rect),
+                        child: ClipRect(
+                          child: ImageFiltered(
+                            imageFilter: ImageFilter.blur(
+                              sigmaX: 16,
+                              sigmaY: 16,
+                              tileMode: TileMode.clamp,
+                            ),
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                for (var i = 1; i < count; i++)
+                                  tile(i, (i - 1) * side),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
     );
   }
 }
@@ -3135,12 +3325,19 @@ class _AppleMusicTimelineState extends ConsumerState<_AppleMusicTimeline> {
         // The full player stays mounted behind other tabs. Do not rebuild its
         // slider four times a second while the page is invisible.
         if (!timelineVisible) {
-          return (position: Duration.zero, duration: null);
+          return (
+            position: Duration.zero,
+            duration: null,
+            playing: false,
+            track: '',
+          );
         }
         final snapshot = player.value;
         return (
           position: snapshot?.position ?? Duration.zero,
           duration: snapshot?.duration,
+          playing: snapshot?.status == PlayerStatus.playing,
+          track: snapshot?.trackId ?? snapshot?.title ?? '',
         );
       }),
     );
@@ -3316,7 +3513,11 @@ class _AppleMusicTimelineState extends ConsumerState<_AppleMusicTimeline> {
     );
 
     // Mientras se mezcla, la barra se ilumina y la cruza un destello.
-    final glowingSlider = Stack(
+    final pet = timelineVisible
+        ? GhostBarPetScope.of(context)
+        : GhostBarPet.none;
+    final bar = Stack(
+      clipBehavior: Clip.none,
       children: [
         slider,
         Positioned.fill(
@@ -3325,8 +3526,31 @@ class _AppleMusicTimelineState extends ConsumerState<_AppleMusicTimeline> {
             color: foreground,
           ),
         ),
+        if (pet != GhostBarPet.none && canSeek)
+          Positioned.fill(
+            child: GhostBarPetOverlay(
+              pet: pet,
+              progress: shownMilliseconds / durationMilliseconds,
+              position: shownPosition,
+              playing: timeline.playing && _dragMilliseconds == null,
+              track: timeline.track,
+              trackHeight: metal ? 10 : widget.trackHeight,
+              color: activeTrackColor ?? foreground,
+              size: widget.compact ? 26 : 34,
+              inset: metal ? 12 : 0,
+            ),
+          ),
       ],
     );
+    // Con personaje, la barra baja un poco para que él quepa parado.
+    final glowingSlider = GhostBarPetScope.of(context) == GhostBarPet.none
+        ? bar
+        : Padding(
+            padding: EdgeInsets.only(
+              top: widget.compact ? 8 : ghostBarPetRoom,
+            ),
+            child: bar,
+          );
     return Column(
       key: const ValueKey('apple-player-timeline'),
       children: widget.labelsAbove
@@ -7438,16 +7662,23 @@ class _Timeline extends ConsumerWidget {
     final timeline = ref.watch(
       playerControllerProvider.select((player) {
         if (!timelineVisible) {
-          return (position: Duration.zero, duration: null, isPlaying: false);
+          return (
+            position: Duration.zero,
+            duration: null,
+            isPlaying: false,
+            track: '',
+          );
         }
         final snapshot = player.value;
         return (
           position: snapshot?.position ?? Duration.zero,
           duration: snapshot?.duration,
           isPlaying: snapshot?.status == PlayerStatus.playing,
+          track: snapshot?.trackId ?? snapshot?.title ?? '',
         );
       }),
     );
+    final pet = GhostBarPetScope.of(context);
     final position = timeline.position;
     final duration = timeline.duration;
     final progressColor = AppColors.downloadAccentFor(context);
@@ -7526,24 +7757,43 @@ class _Timeline extends ConsumerWidget {
         return Column(
           children: [
             labels,
-            SizedBox(height: lerpDouble(6, 4, spacingCompactness)),
+            SizedBox(
+              height:
+                  lerpDouble(6, 4, spacingCompactness)! +
+                  (pet == GhostBarPet.none ? 0 : 8 * (1 - spacingCompactness)),
+            ),
             SizedBox(
               height: 48,
               child: Stack(
+                clipBehavior: Clip.none,
                 children: [
+                  // Con personaje la barra va lisa: la onda taparía las
+                  // barritas.
                   Positioned.fill(
-                    child: WavyPlaybackSeekBar(
-                      position: position,
-                      duration: duration,
-                      isPlaying: timeline.isPlaying,
-                      waveColor: progressColor,
-                      colorAnimationKey: const ValueKey(
-                        'player-progress-color-animation',
-                      ),
-                      onSeek: (next) => ref
-                          .read(playerControllerProvider.notifier)
-                          .seek(next),
-                    ),
+                    child: pet != GhostBarPet.none
+                        ? UniformPlaybackSeekBar(
+                            position: position,
+                            duration: duration,
+                            activeTrackColor: progressColor,
+                            inactiveTrackColor: progressColor.withValues(
+                              alpha: 0.26,
+                            ),
+                            onSeek: (next) => ref
+                                .read(playerControllerProvider.notifier)
+                                .seek(next),
+                          )
+                        : WavyPlaybackSeekBar(
+                            position: position,
+                            duration: duration,
+                            isPlaying: timeline.isPlaying,
+                            waveColor: progressColor,
+                            colorAnimationKey: const ValueKey(
+                              'player-progress-color-animation',
+                            ),
+                            onSeek: (next) => ref
+                                .read(playerControllerProvider.notifier)
+                                .seek(next),
+                          ),
                   ),
                   // Brillo de "Mezclando".
                   Positioned.fill(
@@ -7552,6 +7802,23 @@ class _Timeline extends ConsumerWidget {
                       color: progressColor,
                     ),
                   ),
+                  if (pet != GhostBarPet.none &&
+                      timelineVisible &&
+                      (duration?.inMilliseconds ?? 0) > 0)
+                    Positioned.fill(
+                      child: GhostBarPetOverlay(
+                        pet: pet,
+                        progress:
+                            (position.inMilliseconds / duration!.inMilliseconds)
+                                .clamp(0.0, 1.0)
+                                .toDouble(),
+                        position: position,
+                        playing: timeline.isPlaying,
+                        track: timeline.track,
+                        trackHeight: appleMusicSliderTrackHeight,
+                        color: progressColor,
+                      ),
+                    ),
                 ],
               ),
             ),

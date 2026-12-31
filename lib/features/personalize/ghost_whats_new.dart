@@ -34,6 +34,49 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.8.0',
+    date: '31 dic 2026',
+    intro: 'Calaverita, consolita y Ajustes más ordenado 👻🐱💀',
+    improvements: <String>[
+      'Ajustes quedó mucho más corto. El Audio Lab ahora se llama GhostLab y '
+          'ahí está todo lo del sonido: calidad, temporizador para dormir y '
+          'saltar silencios.',
+      'El reproductor, su estudio y las letras se mudaron a Apariencia. Las '
+          'descargas, el Recap, tus dispositivos y la tele están en General.',
+      'En iPhone, el fantasmita y el gatito de los widgets bailan en las '
+          'partes movidas y se mecen en las tranquilas.',
+      'Llegó la calaverita 💀 con su propio widget. Mueve los ojos y canta '
+          'con tu música.',
+      'La consolita: un widget como los juegos de antes, con la hora y tu '
+          'canción. A es play, B es la siguiente y con la cruz vas para '
+          'los lados. Hay una para cada personaje.',
+      'También podés cambiar el ícono de la app en tu iPhone. Hay nueve '
+          'nuevos, y están en Apariencia.',
+      'El fantasmita, el gatito y la calaverita ya caben en la pantalla de '
+          'bloqueo del iPhone, chiquitos y con el nombre de la canción. Si '
+          'los tocás, ponen o pausan la música.',
+      'Con las portadas animadas de Apple Music prendidas, si una canción no '
+          'tiene animada, su carátula llena toda la pantalla y se refleja '
+          'abajo como en un espejo.',
+      'Ahí los botones ya no se van solos: tocá la pantalla para esconderlos '
+          'y tocá otra vez para que vuelvan. Con video sigue igual, se '
+          'quitan a los 5 segundos.',
+      'El fantasmita, el gatito o la calaverita ahora bailan en la barra del '
+          'reproductor, con sus barritas siguiéndolos. Elegís uno distinto '
+          'para cada reproductor en Apariencia (Constelación no lleva).',
+      'En el Vinilo es lo más bonito: cuando cambia la canción, el fantasmita '
+          'o el gatito sale de la barra, se lleva el disco, trae el nuevo y '
+          'se regresa a bailar.',
+    ],
+    fixes: <String>[
+      'Si estabas en Apariencia (o en cualquier parte de Ajustes) y abrías el '
+          'reproductor, al cerrarlo te mandaba al principio. Ya volvés a donde '
+          'estabas.',
+      'Al cerrar la app con música, los widgets del iPhone seguían '
+          'moviéndose como si nada. Ya se detienen.',
+    ],
+  ),
+  GhostRelease(
     version: '1.7.9',
     date: '31 dic 2026',
     intro: 'El fantasmita ya tiene compañía 👻🐱 (iPhone)',

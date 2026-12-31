@@ -17,14 +17,19 @@ final class GhostWidgetBridge: NSObject {
   static let shared = GhostWidgetBridge()
   static let group = "group.com.ghostmusic.ghostMusic.52C7KS49N3"
   static let pendingKey = "ghost_widget_pending"
-  /// El fantasmita y el gatito: los que llevan barras.
-  static let pixels = ["GhostPixel", "GhostPixelCat"]
+  static let aliveKey = "alive"
+  /// Los pixelados: se mueven con la canción.
+  static let pixels = [
+    "GhostPixel", "GhostPixelCat", "GhostPixelSkull", "GhostConsole", "GhostConsoleCat",
+    "GhostConsoleSkull",
+  ]
 
   private var channel: FlutterMethodChannel?
   private var ready = false
   private var observing = false
   private var reloadScheduled = false
   private var pixelScheduled = false
+  private var pulse: Timer?
   private let work = DispatchQueue(label: "ghost.widgets", qos: .utility)
   private var state: [String: Any] = [:]
   /// Portadas de la cola que ya se achicaron (ruta → nombre).
@@ -56,6 +61,10 @@ final class GhostWidgetBridge: NSObject {
     if observing { return }
     observing = true
     NotificationCenter.default.addObserver(
+      self, selector: #selector(appClosing), name: UIApplication.willTerminateNotification,
+      object: nil
+    )
+    NotificationCenter.default.addObserver(
       self, selector: #selector(actionArrived(_:)),
       name: Notification.Name("GhostWidgetAction"), object: nil
     )
@@ -66,6 +75,52 @@ final class GhostWidgetBridge: NSObject {
     guard ready, let channel = channel, let action = note.object as? String else { return }
     (note.userInfo?["box"] as? NSMutableDictionary)?["handled"] = true
     DispatchQueue.main.async { channel.invokeMethod("widgetAction", arguments: action) }
+  }
+
+  /// Cerraron la app: la música se corta, así que los widgets pasan a pausa.
+  @objc private func appClosing() {
+    pulse?.invalidate()
+    pulse = nil
+    work.sync {
+      guard state["playing"] as? Bool == true else { return }
+      state["playing"] = false
+      if let data = try? JSONSerialization.data(withJSONObject: state) {
+        defaults?.set(data, forKey: "state")
+      }
+      defaults?.removeObject(forKey: Self.aliveKey)
+      defaults?.synchronize()
+    }
+    WidgetCenter.shared.reloadAllTimelines()
+    GhostLyricsActivity.closeNow()
+    // Un instante para que el aviso le llegue al sistema antes de cerrarse.
+    Thread.sleep(forTimeInterval: 0.3)
+  }
+
+  /// A veces iOS cierra la app sin avisar. Mientras suena, la app deja dicho
+  /// cada 40 segundos que sigue viva; si deja de hacerlo, los widgets se paran
+  /// solos (ver GhostNow.load y GhostPixelProvider en GhostWidgets.swift).
+  private func keepAlive(_ playing: Bool) {
+    if playing { markAlive() }
+    DispatchQueue.main.async {
+      if !playing {
+        self.pulse?.invalidate()
+        self.pulse = nil
+      } else if self.pulse == nil {
+        let timer = Timer(timeInterval: 40, repeats: true) { [weak self] _ in
+          guard let self = self else { return }
+          self.work.async {
+            self.markAlive()
+            self.reloadPixel()
+          }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.pulse = timer
+      }
+    }
+  }
+
+  private func markAlive() {
+    defaults?.set(Date().timeIntervalSince1970, forKey: Self.aliveKey)
   }
 
   private func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -105,6 +160,8 @@ final class GhostWidgetBridge: NSObject {
       result(nil)
     case "wave":
       measure(args, result: result)
+    case "levels":
+      levels(args, result: result)
     case "library":
       let items = args["items"] as? [[String: Any]] ?? []
       work.async { self.storeLibrary(items) }
@@ -152,6 +209,7 @@ final class GhostWidgetBridge: NSObject {
       if let color = state["color"] { next["color"] = color }
     }
     state = next
+    keepAlive(next["playing"] as? Bool ?? false)
     save()
   }
 
@@ -209,6 +267,20 @@ final class GhostWidgetBridge: NSObject {
           }
         }
         DispatchQueue.main.async { result(true) }
+      }
+    }
+  }
+
+  /// Las barritas del reproductor: diez medidas por segundo.
+  private func levels(_ args: [String: Any], result: @escaping FlutterResult) {
+    guard let path = args["path"] as? String else {
+      result(nil)
+      return
+    }
+    DispatchQueue.global(qos: .utility).async {
+      let data = GhostWave.measure(path, step: 0.1, bands: 16, limit: 9000, fine: true)
+      DispatchQueue.main.async {
+        result(data.map { FlutterStandardTypedData(bytes: $0) })
       }
     }
   }
@@ -387,18 +459,20 @@ final class GhostWidgetBridge: NSObject {
 /// Saca de un archivo cuánto suena cada frecuencia, una vez cada 2 segundos.
 /// Tiene que ir igual que GhostPixelSound en GhostWidgets.swift.
 enum GhostWave {
-  private static let step = 2.0
-  private static let bands = 32
   private static let size = 4096
 
-  static func measure(_ path: String) -> Data? {
+  /// Con `fine` cada nivel va de 0 a 255; si no, del 1 al 7.
+  static func measure(
+    _ path: String, step: Double = 2, bands: Int = 32, limit: Int = 900, fine: Bool = false
+  ) -> Data? {
     guard let file = try? AVAudioFile(forReading: URL(fileURLWithPath: path)) else { return nil }
     let format = file.processingFormat
     let rate = format.sampleRate
-    let frames = min(900, Int(Double(file.length) / rate / step) + 1)
+    let frames = min(limit, Int(Double(file.length) / rate / step) + 1)
     let log2n = vDSP_Length(12)
     guard rate > 8000, file.length > AVAudioFramePosition(size), frames > 0,
-      let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(size)),
+      let buffer = AVAudioPCMBuffer(
+        pcmFormat: format, frameCapacity: AVAudioFrameCount(max(size, Int(step * rate)))),
       let setup = vDSP_create_fftsetup(log2n, FFTRadix(kFFTRadix2))
     else { return nil }
     defer { vDSP_destroy_fftsetup(setup) }
@@ -418,13 +492,21 @@ enum GhostWave {
     var real = [Float](repeating: 0, count: size / 2)
     var imag = [Float](repeating: 0, count: size / 2)
     var power = [Float](repeating: 0, count: size / 2)
+    // Medidas seguiditas: se lee todo de corrido, que saltar de punto en
+    // punto en un archivo comprimido es lento.
+    let hop = Int(step * rate)
+    let straight = step < 1 && hop >= size
+    if straight { file.framePosition = 0 }
     for frame in 0..<frames {
       var row = [Float](repeating: -90, count: bands)
-      let position = AVAudioFramePosition(Double(frame) * step * rate)
-      file.framePosition = max(0, min(position, file.length - AVAudioFramePosition(size)))
+      if !straight {
+        let position = AVAudioFramePosition(Double(frame) * step * rate)
+        file.framePosition = max(0, min(position, file.length - AVAudioFramePosition(size)))
+      }
       buffer.frameLength = 0
-      let read = (try? file.read(into: buffer, frameCount: AVAudioFrameCount(size))) != nil
-      if read, let data = buffer.floatChannelData, Int(buffer.frameLength) == size {
+      let count = AVAudioFrameCount(straight ? hop : size)
+      let read = (try? file.read(into: buffer, frameCount: count)) != nil
+      if read, let data = buffer.floatChannelData, Int(buffer.frameLength) >= size {
         for i in 0..<size { samples[i] = data[0][i] * window[i] }
         if format.channelCount > 1 {
           for i in 0..<size { samples[i] = (samples[i] + data[1][i] * window[i]) / 2 }
@@ -462,7 +544,7 @@ enum GhostWave {
       let high = max(low + 9, sorted[min(sorted.count - 1, sorted.count * 95 / 100)])
       for frame in 0..<frames {
         let level = max(0, min(1, (table[frame][band] - low) / (high - low)))
-        wave[frame * bands + band] = UInt8(1 + (level * 6).rounded())
+        wave[frame * bands + band] = UInt8(fine ? (level * 255).rounded() : 1 + (level * 6).rounded())
       }
     }
     return wave
@@ -567,6 +649,19 @@ enum GhostLyricsActivity {
   }
 
   @available(iOS 18.0, *)
+  /// Al cerrar la app no queda la letra colgada en la pantalla de bloqueo.
+  static func closeNow() {
+    guard #available(iOS 16.2, *) else { return }
+    let done = DispatchSemaphore(value: 0)
+    Task.detached {
+      for activity in Activity<GhostLyricsAttributes>.activities {
+        await activity.end(nil, dismissalPolicy: .immediate)
+      }
+      done.signal()
+    }
+    _ = done.wait(timeout: .now() + 1)
+  }
+
   private static func end() {
     for activity in Activity<GhostLyricsAttributes>.activities {
       Task { await activity.end(nil, dismissalPolicy: .immediate) }

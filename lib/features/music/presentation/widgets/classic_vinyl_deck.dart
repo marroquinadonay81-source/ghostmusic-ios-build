@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/animation/frame_rate_ticker_provider.dart';
 
+import '../../../themes/ghost_bar_pet.dart';
+import '../../../themes/ghost_themes.dart' show ghostCanvasShowing;
 import 'source_image.dart';
 import 'spotify_canvas_video.dart';
 
@@ -27,6 +29,7 @@ class ClassicVinylDeck extends StatefulWidget {
     this.trackTransitionsEnabled = true,
     this.expanded = false,
     this.portraitLayout = false,
+    this.pet = GhostBarPet.none,
     super.key,
   });
 
@@ -45,6 +48,9 @@ class ClassicVinylDeck extends StatefulWidget {
   final bool expanded;
   final bool portraitLayout;
 
+  /// Quien cambia el disco. Sin nadie, el disco se cambia solo.
+  final GhostBarPet pet;
+
   @override
   State<ClassicVinylDeck> createState() => _ClassicVinylDeckState();
 }
@@ -60,6 +66,10 @@ class _ClassicVinylDeckState extends State<ClassicVinylDeck>
   late final AnimationController _swapController;
   late final Animation<double> _armLift;
   _OutgoingRecord? _outgoing;
+  static const _plainSwap = Duration(milliseconds: 1500);
+  GhostVinylStageState? _stage;
+  bool _petSwap = false;
+  Rect _recordRect = Rect.zero;
   bool _reducedMotion = false;
   bool _tickerEnabled = true;
   bool _appIsActive = true;
@@ -83,11 +93,15 @@ class _ClassicVinylDeckState extends State<ClassicVinylDeck>
     );
     _swapController = AnimationController(
       vsync: _rotationVsync,
-      duration: const Duration(milliseconds: 1500),
+      duration: _plainSwap,
       debugLabel: 'classic-vinyl-record-swap',
     )..addStatusListener((status) {
         if (status == AnimationStatus.completed && mounted) {
-          setState(() => _outgoing = null);
+          if (_petSwap) _stage?.finish();
+          setState(() {
+            _outgoing = null;
+            _petSwap = false;
+          });
         }
       });
     _armLift = TweenSequence<double>([
@@ -106,6 +120,7 @@ class _ClassicVinylDeckState extends State<ClassicVinylDeck>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _stage = GhostVinylStage.maybeOf(context);
     _reducedMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     _tickerEnabled = TickerMode.valuesOf(context).enabled;
     _rotationVsync.setDisplayRefreshRate(View.of(context).display.refreshRate);
@@ -128,7 +143,24 @@ class _ClassicVinylDeckState extends State<ClassicVinylDeck>
         identity: oldWidget.identity,
         turns: _rotationController.value,
       );
-      _swapController.forward(from: 0);
+      // Con personaje, él sale de la barra y hace el cambio. Si no se ve el
+      // disco (hay un video encima), se cambia solo.
+      final hadPet = _petSwap;
+      _petSwap =
+          widget.pet != GhostBarPet.none &&
+          !ghostCanvasShowing.value &&
+          !_recordRect.isEmpty &&
+          (_stage?.begin(
+                pet: widget.pet,
+                time: _swapController,
+                deck: context,
+                record: () => _recordRect,
+              ) ??
+              false);
+      if (hadPet && !_petSwap) _stage?.finish();
+      _swapController
+        ..duration = _petSwap ? GhostVinylSwap.duration : _plainSwap
+        ..forward(from: 0);
     }
     _synchronizeRotation(restart: trackChanged);
     _synchronizeTonearm(trackChanged: trackChanged);
@@ -203,6 +235,7 @@ class _ClassicVinylDeckState extends State<ClassicVinylDeck>
 
   @override
   void dispose() {
+    if (_petSwap) _stage?.finish();
     WidgetsBinding.instance.removeObserver(this);
     _rotationController.dispose();
     _swapController.dispose();
@@ -325,6 +358,7 @@ class _ClassicVinylDeckState extends State<ClassicVinylDeck>
         );
         final extent = geometry.extent;
         final recordExtent = geometry.recordDiameter;
+        _recordRect = geometry.recordRect;
 
         final current = RotationTransition(
           key: const ValueKey('classic-vinyl-record-rotation'),
@@ -362,6 +396,35 @@ class _ClassicVinylDeckState extends State<ClassicVinylDeck>
             final swapping = outgoing != null && _swapController.isAnimating;
             if (!swapping) {
               return _withShadow(child!, extent, dark, 0);
+            }
+            if (_petSwap) {
+              // Los discos van con los mismos tiempos que el personaje.
+              Widget held(Widget disc, Offset at, double lifted) =>
+                  Transform.translate(
+                    offset: at * recordExtent,
+                    child: Transform.scale(
+                      scale: 1 + 0.05 * lifted,
+                      child: _withShadow(disc, extent, dark, lifted),
+                    ),
+                  );
+              return Stack(
+                clipBehavior: Clip.none,
+                alignment: Alignment.center,
+                children: [
+                  if (GhostVinylSwap.leave(t) < 1)
+                    held(
+                      outgoingDisc!,
+                      GhostVinylSwap.oldDisc(t),
+                      GhostVinylSwap.up(t),
+                    )
+                  else if (GhostVinylSwap.bring(t) > 0)
+                    held(
+                      child!,
+                      GhostVinylSwap.newDisc(t),
+                      (1 - GhostVinylSwap.drop(t)).clamp(0.0, 1.0).toDouble(),
+                    ),
+                ],
+              );
             }
             // Disco viejo: se levanta (0.12-0.32) y sale hacia la izquierda.
             final up = Curves.easeOutCubic.transform(((t - 0.12) / 0.20).clamp(0.0, 1.0));

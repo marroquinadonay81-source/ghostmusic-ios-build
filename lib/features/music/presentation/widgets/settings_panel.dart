@@ -36,13 +36,13 @@ import '../../../../services/storage/library_csv_service.dart';
 import '../providers/live_overlay_controller.dart';
 import '../providers/music_providers.dart';
 import '../providers/youtube_music_auth_controller.dart';
+import '../../../personalize/ghost_app_icon.dart';
 import '../../../personalize/ghost_profile.dart';
 import '../../../personalize/ghost_settings_home.dart';
 import '../../../personalize/ghost_settings_kit.dart';
 import '../../../personalize/ghost_settings_pickers.dart';
 import '../../../personalize/ghost_whats_new.dart' show showGhostWhatsNew;
 import '../../../sound/ghost_offline.dart' show showGhostDiagnostics;
-import '../../../sound/ghost_speed.dart' show GhostSpeedButton;
 import '../../../themes/ghost_aether.dart'
     show GhostAetherPrefs, GhostLyricsStyle, GhostLyricsStylePicker;
 import '../../../themes/ghost_player_controls.dart' show showGhostControlsEditor;
@@ -169,9 +169,7 @@ final settingsSupportedLinksLauncherProvider =
 
 enum _SettingsRoute {
   root,
-  sound,
   player,
-  playback,
   canvas,
   downloads,
   account,
@@ -435,7 +433,10 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
     }
     setState(() {
       _route = switch (_route) {
-        _SettingsRoute.liveWidget => _SettingsRoute.appearance,
+        _SettingsRoute.liveWidget ||
+        _SettingsRoute.player ||
+        _SettingsRoute.lyrics => _SettingsRoute.appearance,
+        _SettingsRoute.downloads => _SettingsRoute.general,
         _SettingsRoute.lyricsProviders => _SettingsRoute.lyrics,
         _SettingsRoute.storage => _SettingsRoute.downloads,
         _SettingsRoute.live => _SettingsRoute.account,
@@ -448,9 +449,7 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
   String _routeTitle(_SettingsRoute route, AppStrings strings) {
     return switch (route) {
       _SettingsRoute.root => strings.settings,
-      _SettingsRoute.sound => 'Sonido y calidad',
       _SettingsRoute.player => 'Reproductor',
-      _SettingsRoute.playback => 'Reproducción',
       _SettingsRoute.canvas => 'Portadas animadas',
       _SettingsRoute.downloads => 'Descargas y almacenamiento',
       _SettingsRoute.account => 'Cuentas e importar',
@@ -473,57 +472,7 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
     required bool csvTransferBusy,
     required AppStrings strings,
   }) {
-    final showSkipSilence = ref.watch(skipSilenceSupportedProvider);
     final content = switch (_route) {
-      _SettingsRoute.sound => const GhostSoundSettingsSection(),
-      _SettingsRoute.playback => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          KeyedSubtree(
-            key: const ValueKey('settings-inline-timer'),
-            child: _SleepTimerSettingsScope(
-              strings: strings,
-              onCustomDuration: _chooseSleepTimerDuration,
-            ),
-          ),
-          // En Android el crossfade y Automix viven en el Audio Lab.
-          if (!GhostAudioLab.available) ...[
-          const SizedBox(height: appCardGap),
-          _CrossfadeSettings(
-            key: const ValueKey('settings-inline-crossfade'),
-            enabled: state.crossfadeEnabled,
-            duration: state.crossfadeDuration,
-            strings: strings,
-            onEnabledChanged: ref
-                .read(settingsControllerProvider.notifier)
-                .setCrossfadeEnabled,
-            onDurationSelected: ref
-                .read(settingsControllerProvider.notifier)
-                .setCrossfadeDuration,
-          ),
-          const SizedBox(height: appCardGap),
-          const _SettingsEntryCard(
-            key: ValueKey('settings-inline-speed'),
-            icon: Icons.speed_rounded,
-            title: 'Velocidad de la música',
-            subtitle: 'De 0.5x a 2x sin cambiar el tono',
-            onTap: null,
-            trailing: GhostSpeedButton(compact: true),
-          ),
-          ],
-          if (showSkipSilence) ...[
-            const SizedBox(height: appCardGap),
-            _SkipSilenceSettings(
-              key: const ValueKey('settings-inline-skip-silence'),
-              enabled: state.skipSilenceEnabled,
-              strings: strings,
-              onEnabledChanged: ref
-                  .read(settingsControllerProvider.notifier)
-                  .setSkipSilenceEnabled,
-            ),
-          ],
-        ],
-      ),
       _SettingsRoute.player => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -690,11 +639,92 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
               strings: strings,
             ),
           ),
+          const SizedBox(height: appSectionGap),
+          const GhostSetSectionTitle('Tu música'),
+          _SettingsEntryCard(
+            key: const ValueKey('settings-card-downloads'),
+            icon: Icons.download_done_rounded,
+            title: 'Descargas y almacenamiento',
+            subtitle: 'Cuánto pesa cada canción · Respaldo',
+            onTap: () => _openRoute(_SettingsRoute.downloads),
+          ),
+          const SizedBox(height: appCardGap),
+          _SettingsEntryCard(
+            key: const ValueKey('settings-card-stats'),
+            icon: Icons.insights_rounded,
+            title: 'Estadísticas y Recap',
+            subtitle: 'Lo que más escuchás, por mes y por año',
+            onTap: () => unawaited(openGhostStats(context)),
+          ),
+          const SizedBox(height: appSectionGap),
+          const GhostSetSectionTitle('Tus equipos'),
+          _SettingsEntryCard(
+            key: const ValueKey('settings-card-link'),
+            icon: Icons.devices_rounded,
+            title: 'Conectar dispositivos',
+            subtitle: 'Controlá la PC desde el cel o mandale lo que suena',
+            onTap: () => unawaited(openGhostLink(context)),
+          ),
+          const SizedBox(height: appCardGap),
+          _SettingsEntryCard(
+            key: const ValueKey('settings-card-devices'),
+            icon: Icons.speaker_group_rounded,
+            title: 'Mis dispositivos',
+            subtitle: 'Elegí en qué equipo suena, aunque estén lejos',
+            onTap: () => unawaited(showGhostDevices(context)),
+          ),
+          const SizedBox(height: appCardGap),
+          _SettingsEntryCard(
+            key: const ValueKey('settings-card-tv'),
+            icon: Icons.tv_rounded,
+            title: 'Auto y TV',
+            subtitle: Platform.isAndroid
+                ? 'Android Auto en el carro · Modo TV para la tele'
+                : 'Modo TV: pantalla grande para el sillón',
+            onTap: () => unawaited(openGhostAutoTv(context)),
+          ),
         ],
       ),
       _SettingsRoute.appearance => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          const GhostSetSectionTitle('Reproductor y letras'),
+          _SettingsEntryCard(
+            key: const ValueKey('settings-card-player'),
+            icon: Icons.album_rounded,
+            title: 'Reproductor',
+            subtitle:
+                '${strings.playerStyleLabel(state.playerStyle)} · Botones · Portadas animadas',
+            onTap: () => _openRoute(_SettingsRoute.player),
+          ),
+          const SizedBox(height: appCardGap),
+          _SettingsEntryCard(
+            key: const ValueKey('settings-card-player-studio'),
+            icon: Icons.dashboard_customize_rounded,
+            title: 'Estudio del reproductor',
+            subtitle: 'Tus atajos, qué se ve y qué no',
+            onTap: () => unawaited(openGhostPlayerStudio(context)),
+          ),
+          const SizedBox(height: appCardGap),
+          _SettingsEntryCard(
+            key: const ValueKey('settings-card-lyrics'),
+            icon: Icons.lyrics_rounded,
+            title: strings.lyrics,
+            subtitle: strings.lyricsAnimationLabel(state.lyricsAnimationStyle),
+            onTap: () => _openRoute(_SettingsRoute.lyrics),
+          ),
+          const SizedBox(height: appSectionGap),
+          const GhostSetSectionTitle('La app'),
+          if (ghostAppIconSupported) ...[
+            _SettingsEntryCard(
+              key: const ValueKey('settings-card-app-icon'),
+              icon: Icons.apps_rounded,
+              title: 'Ícono de la app',
+              subtitle: 'Fantasmita, gatito o calaverita en tu pantalla',
+              onTap: () => unawaited(showGhostAppIcons(context)),
+            ),
+            const SizedBox(height: appCardGap),
+          ],
           const _GhostQuickThemes(),
           const SizedBox(height: appCardGap),
           const _GhostMotionToggles(),
@@ -1015,10 +1045,10 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
           icon: Icons.science_rounded,
           colors: (const Color(0xFF9C7BFF), const Color(0xFF5B3FD9)),
           doodle: GhostSetDoodle.waves,
-          title: 'Audio Lab',
-          subtitle: 'Ecualizador, efectos, escenario, transiciones y calidad',
+          title: 'GhostLab',
+          subtitle: 'Ecualizador, efectos, calidad y temporizador',
           keywords:
-              'ecualizador eq bajos 3d volumen crossfade automix velocidad tono calidad',
+              'audio lab laboratorio ecualizador eq bajos 3d volumen crossfade automix velocidad tono calidad',
           onTap: () => unawaited(openGhostAudioLab(context)),
         )
       else
@@ -1032,6 +1062,77 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
           onTap: () => unawaited(showGhostEqualizer(context)),
         ),
       GhostSettingsCategory(
+        icon: Icons.palette_rounded,
+        colors: (const Color(0xFFFFB347), const Color(0xFFEF6C00)),
+        doodle: GhostSetDoodle.palette,
+        title: strings.appearance,
+        subtitle: 'Reproductor · Letras · Tema · Fuente',
+        keywords: 'tema oscuro claro color acento fondo fuente letra animaciones',
+        onTap: () => _openRoute(_SettingsRoute.appearance),
+      ),
+      GhostSettingsCategory(
+        icon: Icons.account_circle_rounded,
+        colors: (const Color(0xFF1ED760), const Color(0xFF0B8F3E)),
+        doodle: GhostSetDoodle.link,
+        title: 'Cuentas e importar',
+        subtitle: spotify.isLoggedIn
+            ? 'YouTube Music · Spotify conectado'
+            : 'YouTube Music · Spotify · Importar playlists',
+        keywords: 'spotify youtube discord importar playlists deezer apple tiktok enlaces',
+        onTap: () => _openRoute(_SettingsRoute.account),
+      ),
+      GhostSettingsCategory(
+        icon: Icons.groups_rounded,
+        colors: (const Color(0xFF4DD0E1), const Color(0xFF00838F)),
+        doodle: GhostSetDoodle.people,
+        title: 'Escuchar juntos',
+        subtitle: 'La misma canción, al mismo tiempo, con tus amigos',
+        keywords: 'amigos sala juntos',
+        onTap: () => unawaited(showGhostListenTogether(context)),
+      ),
+      GhostSettingsCategory(
+        icon: Icons.tune_rounded,
+        colors: (const Color(0xFFB0BEC5), const Color(0xFF607D8B)),
+        doodle: GhostSetDoodle.gear,
+        title: 'General',
+        subtitle: 'Perfil · Descargas · Dispositivos · Recap',
+        keywords: 'idioma perfil foto personalizar',
+        onTap: () => _openRoute(_SettingsRoute.general),
+      ),
+      GhostSettingsCategory(
+        icon: Icons.shield_moon_rounded,
+        colors: (const Color(0xFF90A4AE), const Color(0xFF455A64)),
+        doodle: GhostSetDoodle.lock,
+        title: 'Privacidad',
+        subtitle: state.recommendationHistoryEnabled
+            ? 'Historial activado'
+            : 'Historial apagado',
+        keywords: 'historial recomendaciones borrar',
+        onTap: () => _openRoute(_SettingsRoute.privacy),
+      ),
+      GhostSettingsCategory(
+        icon: Icons.info_outline_rounded,
+        colors: (const Color(0xFFCE93D8), const Color(0xFF8E24AA)),
+        doodle: GhostSetDoodle.info,
+        title: strings.aboutApplication,
+        subtitle: 'Versión ${AppConstants.appVersion} · Novedades',
+        keywords: 'version novedades diagnostico wifi github actualizar',
+        onTap: () => _openRoute(_SettingsRoute.about),
+      ),
+    ];
+    // Lo que quedó dentro del GhostLab, Apariencia y General: el buscador
+    // lo sigue encontrando directo.
+    final nested = <GhostSettingsCategory>[
+      if (ghostAppIconSupported)
+        GhostSettingsCategory(
+          icon: Icons.apps_rounded,
+          colors: (const Color(0xFFA78BFA), const Color(0xFF5B35C9)),
+          title: 'Ícono de la app',
+          subtitle: 'Fantasmita, gatito o calaverita en tu pantalla',
+          keywords: 'icono logo pantalla inicio cambiar calavera pixel',
+          onTap: () => unawaited(showGhostAppIcons(context)),
+        ),
+      GhostSettingsCategory(
         icon: Icons.graphic_eq_rounded,
         colors: (const Color(0xFF00E5A3), const Color(0xFF00916A)),
         doodle: GhostSetDoodle.notes,
@@ -1040,7 +1141,7 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
             ? 'HiFi / FLAC · Karaoke · Salida de audio'
             : 'Opus · Karaoke · Salida de audio',
         keywords: 'hifi flac opus youtube karaoke dac usb exclusivo realce',
-        onTap: () => _openRoute(_SettingsRoute.sound),
+        onTap: () => unawaited(openGhostAudioLab(context)),
       ),
       GhostSettingsCategory(
         icon: Icons.album_rounded,
@@ -1061,7 +1162,7 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
             ? 'Temporizador para dormir · Saltar silencios'
             : 'Temporizador · Crossfade · Velocidad',
         keywords: 'temporizador dormir silencios crossfade velocidad',
-        onTap: () => _openRoute(_SettingsRoute.playback),
+        onTap: () => unawaited(openGhostAudioLab(context)),
       ),
       GhostSettingsCategory(
         icon: Icons.lyrics_rounded,
@@ -1073,33 +1174,12 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         onTap: () => _openRoute(_SettingsRoute.lyrics),
       ),
       GhostSettingsCategory(
-        icon: Icons.palette_rounded,
-        colors: (const Color(0xFFFFB347), const Color(0xFFEF6C00)),
-        doodle: GhostSetDoodle.palette,
-        title: strings.appearance,
-        subtitle: '${strings.themeModeLabel(state.themeMode)} · '
-            '${strings.accentLabel(state.accent)} · Fuente',
-        keywords: 'tema oscuro claro color acento fondo fuente letra animaciones',
-        onTap: () => _openRoute(_SettingsRoute.appearance),
-      ),
-      GhostSettingsCategory(
         icon: Icons.dashboard_customize_rounded,
         colors: (const Color(0xFFFFB547), const Color(0xFFFF4E9B)),
         title: 'Estudio del reproductor',
         subtitle: 'Tus atajos, qué se ve y qué no',
         keywords: 'reproductor personalizar atajos botones editor estudio volumen calidad',
         onTap: () => unawaited(openGhostPlayerStudio(context)),
-      ),
-      GhostSettingsCategory(
-        icon: Icons.account_circle_rounded,
-        colors: (const Color(0xFF1ED760), const Color(0xFF0B8F3E)),
-        doodle: GhostSetDoodle.link,
-        title: 'Cuentas e importar',
-        subtitle: spotify.isLoggedIn
-            ? 'YouTube Music · Spotify conectado'
-            : 'YouTube Music · Spotify · Importar playlists',
-        keywords: 'spotify youtube discord importar playlists deezer apple tiktok enlaces',
-        onTap: () => _openRoute(_SettingsRoute.account),
       ),
       GhostSettingsCategory(
         icon: Icons.download_done_rounded,
@@ -1109,15 +1189,6 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         subtitle: 'Cuánto pesa cada canción · Respaldo',
         keywords: 'descargas almacenamiento respaldo csv exportar filtros',
         onTap: () => _openRoute(_SettingsRoute.downloads),
-      ),
-      GhostSettingsCategory(
-        icon: Icons.groups_rounded,
-        colors: (const Color(0xFF4DD0E1), const Color(0xFF00838F)),
-        doodle: GhostSetDoodle.people,
-        title: 'Escuchar juntos',
-        subtitle: 'La misma canción, al mismo tiempo, con tus amigos',
-        keywords: 'amigos sala juntos',
-        onTap: () => unawaited(showGhostListenTogether(context)),
       ),
       GhostSettingsCategory(
         icon: Icons.devices_rounded,
@@ -1154,35 +1225,6 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         keywords: 'recap resumen wrapped estadisticas',
         onTap: () => unawaited(openGhostStats(context)),
       ),
-      GhostSettingsCategory(
-        icon: Icons.shield_moon_rounded,
-        colors: (const Color(0xFF90A4AE), const Color(0xFF455A64)),
-        doodle: GhostSetDoodle.lock,
-        title: 'Privacidad',
-        subtitle: state.recommendationHistoryEnabled
-            ? 'Historial activado'
-            : 'Historial apagado',
-        keywords: 'historial recomendaciones borrar',
-        onTap: () => _openRoute(_SettingsRoute.privacy),
-      ),
-      GhostSettingsCategory(
-        icon: Icons.tune_rounded,
-        colors: (const Color(0xFFB0BEC5), const Color(0xFF607D8B)),
-        doodle: GhostSetDoodle.gear,
-        title: 'General',
-        subtitle: '${state.language.label} · Personalizar perfil',
-        keywords: 'idioma perfil foto personalizar',
-        onTap: () => _openRoute(_SettingsRoute.general),
-      ),
-      GhostSettingsCategory(
-        icon: Icons.info_outline_rounded,
-        colors: (const Color(0xFFCE93D8), const Color(0xFF8E24AA)),
-        doodle: GhostSetDoodle.info,
-        title: strings.aboutApplication,
-        subtitle: 'Versión ${AppConstants.appVersion} · Novedades',
-        keywords: 'version novedades diagnostico wifi github actualizar',
-        onTap: () => _openRoute(_SettingsRoute.about),
-      ),
     ];
     final recommended = <GhostSettingsCategory>[
       if (!spotify.isLoggedIn)
@@ -1197,7 +1239,7 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         GhostSettingsCategory(
           icon: Icons.science_rounded,
           colors: (const Color(0xFF9C7BFF), const Color(0xFF5B3FD9)),
-          title: 'Probá el Audio Lab',
+          title: 'Probá el GhostLab',
           subtitle: 'Ecualizador de 10 bandas, bajos, 3D y escenarios',
           onTap: () => unawaited(openGhostAudioLab(context)),
         ),
@@ -1226,6 +1268,7 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                 listenable: Listenable.merge([sound, spotify]),
                 builder: (context, _) => GhostSettingsRootView(
                   categories: categories,
+                  nested: nested,
                   recommended: recommended,
                   version: AppConstants.appVersion,
                 ),
@@ -1328,30 +1371,6 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
     await ref
         .read(settingsControllerProvider.notifier)
         .setLocalMusicFilters(selected);
-  }
-
-  Future<void> _chooseSleepTimerDuration(SleepTimerState timer) async {
-    final strings = ref.read(appStringsProvider);
-    final entered = await showAppDialog<String>(
-      context: context,
-      builder: (_) => _SleepTimerDurationDialog(
-        initialDuration: timer.selectedDuration,
-        strings: strings,
-      ),
-    );
-    if (!mounted || entered == null) {
-      return;
-    }
-    final minutes = int.tryParse(entered.trim());
-    if (minutes == null || minutes < 1 || minutes > 720) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(strings.invalidTimerDuration)));
-      return;
-    }
-    ref
-        .read(sleepTimerControllerProvider.notifier)
-        .selectDuration(Duration(minutes: minutes));
   }
 
   void _syncTikTokController(TikTokLiveState state) {
@@ -4555,10 +4574,78 @@ class _SleepTimerDurationDialogState extends State<_SleepTimerDurationDialog> {
   }
 }
 
+/// Reproducción (temporizador y silencios). Se muestra dentro del GhostLab.
+class GhostPlaybackSettingsSection extends ConsumerStatefulWidget {
+  const GhostPlaybackSettingsSection({super.key});
+
+  @override
+  ConsumerState<GhostPlaybackSettingsSection> createState() =>
+      _GhostPlaybackSettingsSectionState();
+}
+
+class _GhostPlaybackSettingsSectionState
+    extends ConsumerState<GhostPlaybackSettingsSection> {
+  Future<void> _chooseSleepTimerDuration(SleepTimerState timer) async {
+    final strings = ref.read(appStringsProvider);
+    final entered = await showAppDialog<String>(
+      context: context,
+      builder: (_) => _SleepTimerDurationDialog(
+        initialDuration: timer.selectedDuration,
+        strings: strings,
+      ),
+    );
+    if (!mounted || entered == null) {
+      return;
+    }
+    final minutes = int.tryParse(entered.trim());
+    if (minutes == null || minutes < 1 || minutes > 720) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(strings.invalidTimerDuration)));
+      return;
+    }
+    ref
+        .read(sleepTimerControllerProvider.notifier)
+        .selectDuration(Duration(minutes: minutes));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = ref.watch(appStringsProvider);
+    final skipSilence = ref.watch(
+      settingsControllerProvider.select(
+        (settings) => settings.value?.skipSilenceEnabled ?? false,
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _SleepTimerSettingsScope(
+          key: const ValueKey('settings-inline-timer'),
+          strings: strings,
+          onCustomDuration: _chooseSleepTimerDuration,
+        ),
+        if (ref.watch(skipSilenceSupportedProvider)) ...[
+          const SizedBox(height: appCardGap),
+          _SkipSilenceSettings(
+            key: const ValueKey('settings-inline-skip-silence'),
+            enabled: skipSilence,
+            strings: strings,
+            onEnabledChanged: ref
+                .read(settingsControllerProvider.notifier)
+                .setSkipSilenceEnabled,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 class _SleepTimerSettingsScope extends ConsumerWidget {
   const _SleepTimerSettingsScope({
     required this.strings,
     required this.onCustomDuration,
+    super.key,
   });
 
   final AppStrings strings;
@@ -4687,6 +4774,7 @@ class _SleepTimerSettings extends StatelessWidget {
   }
 }
 
+// ignore: unused_element
 class _CrossfadeSettings extends StatelessWidget {
   const _CrossfadeSettings({
     required this.enabled,

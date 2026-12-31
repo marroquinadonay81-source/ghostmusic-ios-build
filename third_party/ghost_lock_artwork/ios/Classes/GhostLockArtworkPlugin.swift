@@ -44,6 +44,7 @@ public class GhostLockArtworkPlugin: NSObject, FlutterPlugin {
     GhostSingController.channel = sing
     GhostWidgetBridge.shared.attach(registrar.messenger())
     GhostShazam.shared.attach(registrar.messenger())
+    GhostAppIcon.attach(registrar.messenger())
     GhostSiriBridge.shared.attach(
       FlutterMethodChannel(name: "ghost_music/siri", binaryMessenger: registrar.messenger())
     )

@@ -11,6 +11,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../music/presentation/providers/music_providers.dart';
+import '../music/presentation/widgets/settings_panel.dart'
+    show GhostPlaybackSettingsSection;
+import '../personalize/ghost_settings_kit.dart' show GhostSetSectionTitle;
 import 'ghost_audio_lab.dart';
 import 'ghost_audio_sources.dart';
 import 'ghost_autoeq.dart';
@@ -19,6 +22,7 @@ import 'ghost_mix_it.dart';
 import 'ghost_song_tuning.dart';
 import 'ghost_usb_dac.dart';
 import 'ghost_sound.dart';
+import 'ghost_sound_widgets.dart' show GhostSoundSettingsSection;
 
 /// Teléfono (iPhone o Android): ahí hay Wi-Fi y datos móviles.
 bool get _isPhone =>
@@ -226,6 +230,7 @@ class GhostAudioLabPage extends ConsumerWidget {
                 art: const _FadeArt(),
                 onTap: () => _showTransitions(context, ref),
               ),
+              const _LabSectionTitle('Sonido y calidad'),
               if (GhostUsbDac.available)
                 ListenableBuilder(
                   listenable: Listenable.merge([GhostUsbDac.instance, GhostSoundSettings.instance]),
@@ -271,6 +276,9 @@ class GhostAudioLabPage extends ConsumerWidget {
                 compact: true,
                 onTap: () => _showQuality(context, ref),
               ),
+              const _LabDark(child: GhostSoundSettingsSection()),
+              const _LabSectionTitle('Reproducción'),
+              const _LabDark(child: GhostPlaybackSettingsSection()),
             ],
           );
         },
@@ -955,6 +963,50 @@ class _Badge extends StatelessWidget {
   );
 }
 
+/// El GhostLab siempre es oscuro, aunque la app esté en tema claro.
+class _LabDark extends StatelessWidget {
+  const _LabDark({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    if (theme.brightness == Brightness.dark) return child;
+    final scheme = ColorScheme.fromSeed(
+      seedColor: theme.colorScheme.primary,
+      brightness: Brightness.dark,
+    );
+    return Theme(
+      data: theme.copyWith(
+        brightness: Brightness.dark,
+        colorScheme: scheme,
+        iconTheme: theme.iconTheme.copyWith(color: scheme.onSurface),
+        textTheme: theme.textTheme.apply(
+          bodyColor: scheme.onSurface,
+          displayColor: scheme.onSurface,
+        ),
+      ),
+      child: DefaultTextStyle.merge(
+        style: TextStyle(color: scheme.onSurface),
+        child: child,
+      ),
+    );
+  }
+}
+
+class _LabSectionTitle extends StatelessWidget {
+  const _LabSectionTitle(this.title);
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 14),
+    child: _LabDark(child: GhostSetSectionTitle(title)),
+  );
+}
+
 class _LabHeader extends StatelessWidget {
   const _LabHeader({required this.subtitle});
 
@@ -973,7 +1025,7 @@ class _LabHeader extends StatelessWidget {
               colors: [Colors.white, Color.lerp(accent, Colors.white, 0.25)!],
             ).createShader(rect),
             child: const Text(
-              'Audio Lab',
+              'GhostLab',
               style: TextStyle(
                 color: Colors.white,
                 fontSize: 40,
@@ -1065,7 +1117,7 @@ class _MasterSwitch extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Audio Lab',
+                  'GhostLab',
                   style: TextStyle(
                     color: Colors.white,
                     fontWeight: FontWeight.w800,
@@ -2532,7 +2584,7 @@ class _DacSheet extends StatelessWidget {
                                 ? (dac.deviceName ?? 'Conectá tu DAC USB')
                                 : (settings.outputDeviceName.isNotEmpty
                                       ? settings.outputDeviceName
-                                      : 'Elegí tu DAC en Ajustes → Salida'),
+                                      : 'Elegí tu DAC más abajo, en Salida de audio'),
                             style: const TextStyle(
                               color: Colors.white,
                               fontWeight: FontWeight.w800,
@@ -2620,7 +2672,7 @@ class _DacSheet extends StatelessWidget {
                   android
                       ? '⚠️ Bajá el volumen antes de prenderlo: en bit-perfect muchos DAC '
                             'suenan al máximo y el volumen se controla en el DAC.\n'
-                            '• El ecualizador, la sala y los efectos del Audio Lab no se '
+                            '• El ecualizador, la sala y los efectos del GhostLab no se '
                             'aplican (el audio va sin tocar).\n'
                             '• Sale a 16 bits (lo que entrega el reproductor).\n'
                             '• Se aplica desde la siguiente canción.\n'
@@ -2628,7 +2680,7 @@ class _DacSheet extends StatelessWidget {
                       : '⚠️ Bajá el volumen antes de prenderlo.\n'
                             '• Nada más GhostMusic suena por el DAC (modo exclusivo).\n'
                             '• Se apagan el ecualizador, la sala, el Modo DJ y la velocidad.\n'
-                            '• Elegí tu DAC en Ajustes → Salida.',
+                            '• Elegí tu DAC más abajo, en Salida de audio.',
                   style: TextStyle(
                     color: Colors.white.withValues(alpha: 0.75),
                     fontSize: 12,

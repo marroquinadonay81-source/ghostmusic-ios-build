@@ -1005,7 +1005,7 @@ class GhostFlacResolver extends ChangeNotifier {
           title: title,
           artist: artist,
           attempts: const [],
-          summary: 'Estás en modo Opus (se cambia en el Audio Lab).',
+          summary: 'Estás en modo Opus (se cambia en el GhostLab).',
         ),
       );
       const yt = GhostTrackQualityInfo(

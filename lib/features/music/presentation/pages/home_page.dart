@@ -3637,9 +3637,21 @@ class _PersistentCurrentViewsState extends State<_PersistentCurrentViews> {
   Timer? _playerTransitionMilestoneTimer;
   int? _playerTransitionOriginIndex;
 
+  /// La última pestaña abierta sin contar el reproductor.
+  late int _lastBrowsingIndex;
+
+  /// Abrir el reproductor no cuenta como salir de Ajustes: al cerrarlo se
+  /// vuelve a la misma página en la que estabas.
+  bool get _settingsActive =>
+      (widget.selectedIndex == widget.playerIndex
+          ? _lastBrowsingIndex
+          : widget.selectedIndex) ==
+      widget.settingsIndex;
+
   @override
   void initState() {
     super.initState();
+    _lastBrowsingIndex = widget.selectedIndex;
     _playerWasInitialDestination = widget.selectedIndex == widget.playerIndex;
     if (!_playerWasInitialDestination &&
         AppPlatform.isMobileTargetPlatform(defaultTargetPlatform)) {
@@ -3659,6 +3671,9 @@ class _PersistentCurrentViewsState extends State<_PersistentCurrentViews> {
   void didUpdateWidget(covariant _PersistentCurrentViews oldWidget) {
     super.didUpdateWidget(oldWidget);
     _visitedIndexes.add(widget.selectedIndex);
+    if (widget.selectedIndex != widget.playerIndex) {
+      _lastBrowsingIndex = widget.selectedIndex;
+    }
     if (widget.selectedIndex != oldWidget.selectedIndex &&
         (widget.selectedIndex == widget.playerIndex ||
             oldWidget.selectedIndex == widget.playerIndex)) {
@@ -3841,12 +3856,12 @@ class _PersistentCurrentViewsState extends State<_PersistentCurrentViews> {
             child: _settingsContent.resolve(
               (
                 widget.contentBottomPadding,
-                widget.selectedIndex == widget.settingsIndex,
+                _settingsActive,
                 widget.settingsNavigationController,
               ),
               () => SettingsPanel(
                 bottomContentPadding: widget.contentBottomPadding,
-                active: widget.selectedIndex == widget.settingsIndex,
+                active: _settingsActive,
                 navigationController: widget.settingsNavigationController,
               ),
             ),

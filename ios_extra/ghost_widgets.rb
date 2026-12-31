@@ -36,6 +36,26 @@ ext.build_configurations.each do |c|
   s['CODE_SIGN_IDENTITY'] = ''
 end
 
+# Íconos para elegir: cada Icono*.png de ios_extra entra como un ícono más.
+icons = Dir['ios_extra/Icono*.png'].sort.map { |f| File.basename(f, '.png') }
+icons.each do |name|
+  dir = "ios/Runner/Assets.xcassets/#{name}.appiconset"
+  FileUtils.mkdir_p(dir)
+  FileUtils.cp("ios_extra/#{name}.png", "#{dir}/#{name}.png")
+  File.write("#{dir}/Contents.json", <<~JSON)
+    {
+      "images" : [
+        { "filename" : "#{name}.png", "idiom" : "universal", "platform" : "ios", "size" : "1024x1024" }
+      ],
+      "info" : { "author" : "xcode", "version" : 1 }
+    }
+  JSON
+end
+runner.build_configurations.each do |c|
+  c.build_settings['ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES'] = icons.join(' ')
+end
+puts "Iconos para elegir: #{icons.join(', ')}"
+
 runner.add_dependency(ext)
 embed = runner.new_copy_files_build_phase('Embed Foundation Extensions')
 embed.symbol_dst_subfolder_spec = :plug_ins

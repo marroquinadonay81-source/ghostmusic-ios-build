@@ -28,6 +28,7 @@ class _GhostFlowPlayerLayout extends ConsumerStatefulWidget {
     required this.animatedArtworkEnabled,
     required this.drawBackground,
     required this.backgroundVideo,
+    required this.autoHideControls,
     required this.trackTransitionsEnabled,
     required this.hasTrack,
     required this.isFavorite,
@@ -55,6 +56,10 @@ class _GhostFlowPlayerLayout extends ConsumerStatefulWidget {
 
   /// Hay un video a pantalla completa detrás (Canvas / Video de YouTube).
   final bool backgroundVideo;
+
+  /// Con video los controles se van solos; con portada animada se quedan
+  /// hasta que tocás la pantalla.
+  final bool autoHideControls;
   final bool trackTransitionsEnabled;
   final bool hasTrack;
   final bool isFavorite;
@@ -148,9 +153,9 @@ class _GhostFlowPlayerLayoutState extends ConsumerState<_GhostFlowPlayerLayout>
 
   void _restartAutoHide() {
     _autoHide?.cancel();
-    if (!_hasVideo) return;
+    if (!_hasVideo || !widget.autoHideControls) return;
     _autoHide = Timer(const Duration(seconds: 5), () {
-      if (!mounted || !_hasVideo) return;
+      if (!mounted || !_hasVideo || !widget.autoHideControls) return;
       if (_lyrics.value > 0.05 || _immersive.value > 0.5) return;
       if (widget.snapshot.status != PlayerStatus.playing) return;
       _immersive.forward();
@@ -188,7 +193,8 @@ class _GhostFlowPlayerLayoutState extends ConsumerState<_GhostFlowPlayerLayout>
     if (!_hasVideo && _immersive.value > 0) {
       _immersive.reverse();
     }
-    if (_hasVideo != _hadVideo) {
+    if (_hasVideo != _hadVideo ||
+        widget.autoHideControls != oldWidget.autoHideControls) {
       _hadVideo = _hasVideo;
       _restartAutoHide();
     }
@@ -284,7 +290,12 @@ class _GhostFlowPlayerLayoutState extends ConsumerState<_GhostFlowPlayerLayout>
         final w = math.min(fullW, 560.0);
         final left = (fullW - w) / 2;
         const headerH = 52.0;
-        final controlsH = _lienzo ? 214.0 : 236.0;
+        // Con personaje en la barra, un poquito más de alto para él.
+        final controlsH =
+            (_lienzo ? 214.0 : 236.0) +
+            (GhostBarPetScope.of(context) == GhostBarPet.none
+                ? 0
+                : ghostBarPetRoom);
         final controlsTop = h - bottomInset - controlsH - 8;
 
         final Rect bigArt;
@@ -1987,6 +1998,7 @@ class _GhostImmersiveChrome extends StatefulWidget {
     required this.enabled,
     required this.child,
     this.overlay,
+    this.autoHide = true,
     this.isPlaying = true,
   });
 
@@ -1995,6 +2007,9 @@ class _GhostImmersiveChrome extends StatefulWidget {
 
   /// Lo mínimo que queda encima del video cuando se esconden los controles.
   final Widget? overlay;
+
+  /// Si no, los controles solo se esconden al tocar la pantalla.
+  final bool autoHide;
   final bool isPlaying;
 
   @override
@@ -2020,9 +2035,14 @@ class _GhostImmersiveChromeState extends State<_GhostImmersiveChrome> {
   /// A los pocos segundos sin tocar nada se esconden los controles.
   void _restartAutoHide() {
     _autoHide?.cancel();
-    if (!widget.enabled || _hidden) return;
+    if (!widget.enabled || !widget.autoHide || _hidden) return;
     _autoHide = Timer(const Duration(seconds: 5), () {
-      if (!mounted || !widget.enabled || !widget.isPlaying) return;
+      if (!mounted ||
+          !widget.enabled ||
+          !widget.autoHide ||
+          !widget.isPlaying) {
+        return;
+      }
       _setHidden(true);
     });
   }
@@ -2034,7 +2054,10 @@ class _GhostImmersiveChromeState extends State<_GhostImmersiveChrome> {
       _hidden = false;
       ghostPlayerChromeHidden.value = false;
     }
-    if (widget.enabled != oldWidget.enabled) _restartAutoHide();
+    if (widget.enabled != oldWidget.enabled ||
+        widget.autoHide != oldWidget.autoHide) {
+      _restartAutoHide();
+    }
   }
 
   @override

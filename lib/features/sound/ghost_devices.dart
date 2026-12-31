@@ -565,7 +565,7 @@ class _DevicesSheetState extends State<_DevicesSheet> {
                   ),
                   Text(
                     'Escribí este código en tus otros equipos (Ajustes › '
-                    'Mis dispositivos). ${store.status}',
+                    'General › Mis dispositivos). ${store.status}',
                     style: muted,
                   ),
                   const SizedBox(height: 10),

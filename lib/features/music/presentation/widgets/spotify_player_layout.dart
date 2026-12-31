@@ -70,7 +70,11 @@ class _SpotifyPlayerLayoutState extends ConsumerState<_SpotifyPlayerLayout> {
         final fullWidth = constraints.maxWidth;
         final width = math.min(fullWidth, 640.0);
         final side = (fullWidth - width) / 2;
-        const controlsHeight = 262.0;
+        final controlsHeight =
+            262.0 +
+            (GhostBarPetScope.of(context) == GhostBarPet.none
+                ? 0
+                : ghostBarPetRoom);
         const headerHeight = 56.0;
         final artworkTop = topInset + headerHeight + 8;
         final artworkSide = math.max(

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../music/presentation/providers/music_providers.dart';
+import 'ghost_bar_pet.dart';
 
 /// Galería en Ajustes con una vista previa animada de cada estilo de
 /// reproductor. Tocar una tarjeta lo activa.
@@ -80,6 +81,16 @@ class _GhostPlayerStyleGalleryState
                 ),
               ),
             ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
+          child: Text(
+            'Los dibujitos de abajo son para que alguien baile en la barra de '
+            'ese reproductor.',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: scheme.onSurface.withValues(alpha: 0.65),
+            ),
           ),
         ),
         LayoutBuilder(
@@ -205,6 +216,7 @@ class _StyleCard extends StatelessWidget {
                 color: scheme.onSurface.withValues(alpha: 0.65),
               ),
             ),
+            GhostBarPetPicker(style: info.style),
           ],
         ),
       ),

@@ -36,7 +36,7 @@ class GhostShortcut {
 }
 
 List<GhostShortcut> ghostShortcutsCatalog() => [
-  const GhostShortcut('lab', 'Audio Lab', Icons.science_rounded, Color(0xFF9C7BFF)),
+  const GhostShortcut('lab', 'GhostLab', Icons.science_rounded, Color(0xFF9C7BFF)),
   const GhostShortcut('tuning', 'Esta canción', Icons.tune_rounded, Color(0xFF4776E6)),
   const GhostShortcut('timer', 'Temporizador', Icons.bedtime_rounded, Color(0xFF64B5F6)),
   const GhostShortcut('video', 'Video', Icons.smart_display_rounded, Color(0xFFFF3D77)),

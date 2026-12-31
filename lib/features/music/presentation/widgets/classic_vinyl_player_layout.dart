@@ -59,7 +59,8 @@ class _ClassicVinylPlayerLayout extends StatelessWidget {
       MediaQuery.viewPaddingOf(context).bottom,
       MediaQuery.paddingOf(context).bottom,
     );
-    return Stack(
+    // Por si hay un personaje: sale de la barra y cambia el disco.
+    return GhostVinylStage(child: Stack(
       key: const ValueKey('classic-vinyl-player-layout'),
       fit: StackFit.expand,
       children: [
@@ -169,7 +170,11 @@ class _ClassicVinylPlayerLayout extends StatelessWidget {
                     560.0,
                   )
                 : availableWidth;
-            const minimumRoomyControlsHeight = 285.0;
+            final minimumRoomyControlsHeight =
+                285.0 +
+                (GhostBarPetScope.of(context) == GhostBarPet.none
+                    ? 0
+                    : ghostBarPetRoom);
             final regularPortraitDeckExtent = expandedPortrait
                 ? math
                       .min(
@@ -435,7 +440,7 @@ class _ClassicVinylPlayerLayout extends StatelessWidget {
           },
         ),
       ],
-    );
+    ));
   }
 }
 
@@ -494,6 +499,7 @@ class _ClassicVinylPlaybackDeck extends ConsumerWidget {
       videoStartOffset: videoStartOffset,
       videoDurationHint: videoDurationHint,
       progress: progress,
+      pet: GhostBarPetScope.of(context),
       trackTransitionsEnabled: trackTransitionsEnabled,
       expanded: expanded,
       portraitLayout: portraitLayout,

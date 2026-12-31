@@ -150,10 +150,14 @@ class GhostSettingsRootView extends ConsumerStatefulWidget {
     required this.categories,
     required this.recommended,
     required this.version,
+    this.nested = const [],
     super.key,
   });
 
   final List<GhostSettingsCategory> categories;
+
+  /// Lo que vive dentro de otra tarjeta: solo sale al buscar.
+  final List<GhostSettingsCategory> nested;
   final List<GhostSettingsCategory> recommended;
   final String version;
 
@@ -277,7 +281,7 @@ class _GhostSettingsRootViewState extends ConsumerState<GhostSettingsRootView>
     final q = _query.trim().toLowerCase();
     final searching = q.isNotEmpty;
     final results = searching
-        ? widget.categories
+        ? [...widget.nested, ...widget.categories]
               .where(
                 (c) => '${c.title} ${c.subtitle} ${c.keywords}'
                     .toLowerCase()
