@@ -56,6 +56,7 @@ import '../../../sound/ghost_autoplay.dart';
 import '../../../sound/ghost_sleep_timer.dart';
 import '../../../sound/ghost_sound.dart' show GhostSoundSettings, GhostWatchMode;
 import '../../../personalize/ghost_personalize_page.dart';
+import '../../../personalize/ghost_my_theme.dart';
 import '../../../themes/ghost_themes.dart';
 import 'app_update_dialog.dart';
 import 'library_csv_import_dialog.dart';
@@ -865,6 +866,18 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
   }
 
 
+  /// "Mi tema" tapa el modo, el color y el fondo. Si elegís algo aquí, manda lo
+  /// de aquí: se apaga, pero queda guardado por si lo querés de vuelta.
+  void _appearanceWins() {
+    final mine = ref.read(ghostMyThemeProvider);
+    if (!mine.colorsOn) return;
+    unawaited(
+      ref
+          .read(ghostMyThemeProvider.notifier)
+          .update(mine.copyWith(colorsOn: false)),
+    );
+  }
+
   Widget _buildAppearance(
     SettingsState state,
     AppStrings strings, {
@@ -892,17 +905,28 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         miniPlayerMode: state.miniPlayerMode,
         miniPlayerBackgroundMode: state.miniPlayerBackgroundMode,
         strings: strings,
-        onThemeModeChanged: (mode) =>
+        onThemeModeChanged: (mode) {
+          _appearanceWins();
+          unawaited(
             ref.read(settingsControllerProvider.notifier).setThemeMode(mode),
-        onAccentChanged: (accent) =>
+          );
+        },
+        onAccentChanged: (accent) {
+          _appearanceWins();
+          unawaited(
             ref.read(settingsControllerProvider.notifier).setAccent(accent),
+          );
+        },
         onSurfaceBackgroundModeChanged: (mode) => ref
             .read(settingsControllerProvider.notifier)
             .setSurfaceBackgroundMode(mode),
         onPickAppBackgroundPhoto: ref.read(appBackgroundPhotoPickerProvider),
-        onAppBackgroundPhotoSelected: (file) => ref
-            .read(settingsControllerProvider.notifier)
-            .setAppBackgroundPhoto(file),
+        onAppBackgroundPhotoSelected: (file) {
+          _appearanceWins();
+          return ref
+              .read(settingsControllerProvider.notifier)
+              .setAppBackgroundPhoto(file);
+        },
         onAppBackgroundCleared: () => ref
             .read(settingsControllerProvider.notifier)
             .clearAppBackgroundPhoto(),
@@ -910,9 +934,12 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
             ref.read(settingsControllerProvider.notifier).setPlayerFont(font),
         onPlayerStyleChanged: (style) =>
             ref.read(settingsControllerProvider.notifier).setPlayerStyle(style),
-        onGhostAppLookSelected: (look) => ref
-            .read(settingsControllerProvider.notifier)
-            .applyGhostAppLook(look),
+        onGhostAppLookSelected: (look) {
+          _appearanceWins();
+          return ref
+              .read(settingsControllerProvider.notifier)
+              .applyGhostAppLook(look);
+        },
         onShowAudioQualityChanged: (enabled) => ref
             .read(settingsControllerProvider.notifier)
             .setShowAudioQuality(enabled),
@@ -3419,6 +3446,13 @@ class _AppearanceSettings extends StatelessWidget {
             ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 10),
+          if (GhostVisualTheme.of(context).isActive)
+            Text(
+              'El tema que tenés puesto trae sus propios colores. Quitalo para '
+              'escoger claro u oscuro.',
+              style: Theme.of(context).textTheme.bodySmall,
+            )
+          else
           Row(
             children: [
               Expanded(

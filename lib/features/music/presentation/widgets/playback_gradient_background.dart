@@ -5,13 +5,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/platform/app_platform.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_theme.dart';
 import '../providers/music_providers.dart';
 import 'app_background_photo.dart';
 import 'source_image.dart';
 import 'track_change_transition.dart';
 
-/// Neutral background used by the browsing tabs. Artwork belongs to the player
-/// surface and should not tint navigation screens behind their content cards.
+/// Fondo de las pestañas. En claro es blanco; en oscuro lleva el color que se
+/// escogió en Apariencia, más negro arriba y más vivo abajo.
 class BrowsingTabBackground extends ConsumerWidget {
   const BrowsingTabBackground({required this.showCustomPhoto, super.key});
 
@@ -54,14 +55,30 @@ class BrowsingTabBackground extends ConsumerWidget {
       key: const ValueKey('browsing-tab-background-surface'),
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [colors.surface, colors.surfaceContainerLowest],
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: _colorsFor(context),
         ),
       ),
       child: ColoredBox(color: AppColors.tabBackgroundOverlayFor(context)),
     );
   }
+}
+
+List<Color> _colorsFor(BuildContext context) {
+  final colors = Theme.of(context).colorScheme;
+  if (colors.brightness == Brightness.light) {
+    return const [Colors.white, Colors.white];
+  }
+  final chosen =
+      Theme.of(context).extension<AppAccentTheme>()?.dark ?? colors.primary;
+  // Los colores claros van más suaves, para que las letras blancas se lean.
+  final strength = chosen.computeLuminance() > 0.2 ? 0.7 : 1.0;
+  Color tinted(double amount) => Color.alphaBlend(
+    chosen.withValues(alpha: amount * strength),
+    const Color(0xFF07070C),
+  );
+  return [tinted(0.2), tinted(0.5)];
 }
 
 class PlayerPlaybackGradientBackground extends ConsumerWidget {

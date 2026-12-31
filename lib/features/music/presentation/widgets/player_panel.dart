@@ -3318,7 +3318,9 @@ class _AppleMusicTimelineState extends ConsumerState<_AppleMusicTimeline> {
 
   @override
   Widget build(BuildContext context) {
-    final metal = ghostHasCustomSlider(context);
+    // Con personaje, la línea son las barritas: no va la de los temas.
+    final hasPet = GhostBarPetScope.of(context) != GhostBarPet.none;
+    final metal = !hasPet && ghostHasCustomSlider(context);
     final timelineVisible = TickerMode.valuesOf(context).enabled;
     final timeline = ref.watch(
       playerControllerProvider.select((player) {
@@ -3404,8 +3406,9 @@ class _AppleMusicTimelineState extends ConsumerState<_AppleMusicTimeline> {
                 : SliderTheme.of(context).copyWith(
               trackHeight: widget.trackHeight,
               trackShape: const UniformPlaybackSliderTrackShape(),
-              activeTrackColor:
-                  activeTrackColor ?? foreground.withValues(alpha: 0.88),
+              activeTrackColor: hasPet
+                  ? Colors.transparent
+                  : activeTrackColor ?? foreground.withValues(alpha: 0.88),
               inactiveTrackColor: foreground.withValues(alpha: 0.28),
               disabledActiveTrackColor:
                   activeTrackColor?.withValues(alpha: 0.38) ??
@@ -3534,20 +3537,19 @@ class _AppleMusicTimelineState extends ConsumerState<_AppleMusicTimeline> {
               position: shownPosition,
               playing: timeline.playing && _dragMilliseconds == null,
               track: timeline.track,
-              trackHeight: metal ? 10 : widget.trackHeight,
+              trackHeight: widget.trackHeight,
               color: activeTrackColor ?? foreground,
               size: widget.compact ? 26 : 34,
-              inset: metal ? 12 : 0,
             ),
           ),
       ],
     );
-    // Con personaje, la barra baja un poco para que él quepa parado.
-    final glowingSlider = GhostBarPetScope.of(context) == GhostBarPet.none
+    // Con personaje, un poquito de aire arriba y abajo para que quepa.
+    final glowingSlider = !hasPet
         ? bar
         : Padding(
-            padding: EdgeInsets.only(
-              top: widget.compact ? 8 : ghostBarPetRoom,
+            padding: EdgeInsets.symmetric(
+              vertical: widget.compact ? 4 : ghostBarPetRoom / 2,
             ),
             child: bar,
           );
@@ -5617,7 +5619,48 @@ class _PlayerShareButton extends ConsumerWidget {
   }
 }
 
-class _PlayerFavoriteButton extends ConsumerWidget {
+/// Para los botones de me gusta: mientras dura la animación, el corazón cambia
+/// justo cuando el personaje lo toca. La canción se guarda (o se quita) desde
+/// el primer momento.
+mixin _GhostHeartHost<T extends ConsumerStatefulWidget> on ConsumerState<T> {
+  int _heartTurn = 0;
+  bool? _heartShown;
+  String? _heartTrack;
+  bool _heartGone = false;
+
+  bool heartShown(bool isFavorite, PlayerSnapshot snapshot) =>
+      _heartTrack == _heartIdentity(snapshot)
+      ? _heartShown ?? isFavorite
+      : isFavorite;
+
+  static String _heartIdentity(PlayerSnapshot snapshot) =>
+      '${snapshot.trackId}|${snapshot.sourceUrl}';
+
+  void playHeart(bool wasFavorite, PlayerSnapshot snapshot) {
+    final turn = ++_heartTurn;
+    setState(() {
+      _heartTrack = _heartIdentity(snapshot);
+      _heartShown = wasFavorite;
+      _heartGone = false;
+    });
+    void change(VoidCallback apply) {
+      if (mounted && turn == _heartTurn) setState(apply);
+    }
+
+    GhostHeartShow.play(
+      context,
+      pet: GhostBarPetScope.peek(context),
+      liked: !wasFavorite,
+      onGrab: () => change(() => _heartGone = true),
+      onTouch: () => change(() {
+        _heartShown = null;
+        _heartGone = false;
+      }),
+    );
+  }
+}
+
+class _PlayerFavoriteButton extends ConsumerStatefulWidget {
   const _PlayerFavoriteButton({
     required this.snapshot,
     required this.isFavorite,
@@ -5635,7 +5678,22 @@ class _PlayerFavoriteButton extends ConsumerWidget {
   final bool compact;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_PlayerFavoriteButton> createState() =>
+      _PlayerFavoriteButtonState();
+}
+
+class _PlayerFavoriteButtonState extends ConsumerState<_PlayerFavoriteButton>
+    with _GhostHeartHost<_PlayerFavoriteButton> {
+  @override
+  Widget build(BuildContext context) {
+    final _PlayerFavoriteButton(
+      :snapshot,
+      :savedTrackId,
+      :strings,
+      :appleStyle,
+      :compact,
+    ) = widget;
+    final isFavorite = heartShown(widget.isFavorite, snapshot);
     final hasIdentity =
         (snapshot.trackId?.trim().isNotEmpty ?? false) ||
         (snapshot.sourceUrl?.trim().isNotEmpty ?? false);
@@ -5660,8 +5718,13 @@ class _PlayerFavoriteButton extends ConsumerWidget {
       child: SizedBox.square(
         dimension: compact ? 36 : 40,
         child: Center(
-          child: Icon(
-            isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+          child: Opacity(
+            opacity: _heartGone ? 0 : 1,
+            child: Icon(
+              isFavorite
+                  ? Icons.favorite_rounded
+                  : Icons.favorite_border_rounded,
+            ),
           ),
         ),
       ),
@@ -5681,22 +5744,28 @@ class _PlayerFavoriteButton extends ConsumerWidget {
       iconSize: appleStyle ? (compact ? 20 : 22) : 30,
       icon: appleStyle
           ? appleIcon
-          : Icon(
-              isFavorite
-                  ? Icons.favorite_rounded
-                  : Icons.favorite_border_rounded,
+          : Opacity(
+              opacity: _heartGone ? 0 : 1,
+              child: Icon(
+                isFavorite
+                    ? Icons.favorite_rounded
+                    : Icons.favorite_border_rounded,
+              ),
             ),
       onPressed: hasIdentity
-          ? () => unawaited(
-              _toggleFavoriteForSnapshot(
-                context: context,
-                ref: ref,
-                snapshot: snapshot,
-                isFavorite: isFavorite,
-                savedTrackId: savedTrackId,
-                strings: strings,
-              ),
-            )
+          ? () {
+              playHeart(widget.isFavorite, snapshot);
+              unawaited(
+                _toggleFavoriteForSnapshot(
+                  context: context,
+                  ref: ref,
+                  snapshot: snapshot,
+                  isFavorite: widget.isFavorite,
+                  savedTrackId: savedTrackId,
+                  strings: strings,
+                ),
+              );
+            }
           : null,
     );
     if (!appleStyle) {
@@ -7757,24 +7826,19 @@ class _Timeline extends ConsumerWidget {
         return Column(
           children: [
             labels,
-            SizedBox(
-              height:
-                  lerpDouble(6, 4, spacingCompactness)! +
-                  (pet == GhostBarPet.none ? 0 : 8 * (1 - spacingCompactness)),
-            ),
+            SizedBox(height: lerpDouble(6, 4, spacingCompactness)),
             SizedBox(
               height: 48,
               child: Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  // Con personaje la barra va lisa: la onda taparía las
-                  // barritas.
+                  // Con personaje, lo que ya sonó lo pintan las barritas.
                   Positioned.fill(
                     child: pet != GhostBarPet.none
                         ? UniformPlaybackSeekBar(
                             position: position,
                             duration: duration,
-                            activeTrackColor: progressColor,
+                            activeTrackColor: Colors.transparent,
                             inactiveTrackColor: progressColor.withValues(
                               alpha: 0.26,
                             ),

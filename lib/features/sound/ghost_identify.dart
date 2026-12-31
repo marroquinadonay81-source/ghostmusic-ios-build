@@ -16,6 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../services/player/player_service.dart';
 import '../music/presentation/providers/music_providers.dart';
 import '../music/presentation/widgets/source_image.dart';
+import '../themes/ghost_bar_pet.dart';
 import 'ghost_android_auto.dart';
 import 'ghost_tv.dart';
 
@@ -402,12 +403,9 @@ class _GhostIdentifyPageState extends State<_GhostIdentifyPage>
                 level: _level,
                 active: listening,
               ),
-              child: const Center(
-                child: SizedBox(
-                  width: 126,
-                  height: 126,
-                  child: CustomPaint(painter: _PixelGhostPainter()),
-                ),
+              // La mascota del reproductor, bailando con lo que oye.
+              child: Center(
+                child: GhostListeningPet(level: _level, listening: listening),
               ),
             ),
           ),
@@ -619,7 +617,7 @@ class _Backdrop extends StatelessWidget {
   }
 }
 
-/// Aros que salen del fantasmita y crecen con el volumen.
+/// Aros que salen de la mascota y crecen con el volumen.
 class _PulsePainter extends CustomPainter {
   _PulsePainter({
     required this.pulse,
@@ -659,59 +657,4 @@ class _PulsePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_PulsePainter old) => old.active != active;
-}
-
-/// El mismo fantasmita del widget, cuadrito por cuadrito.
-class _PixelGhostPainter extends CustomPainter {
-  const _PixelGhostPainter();
-
-  static const _rows = [
-    '.....ddddddd......',
-    '...ddppppppddd....',
-    '..ddkkkkkkkkkdd...',
-    '..dkwwwwwwwwwkd...',
-    '.dkwwwwwwwwwwskd..',
-    'ddkwwwwwwwwwwskdd.',
-    'dpkwwwkwwwwkwskdd.',
-    'dpkwwkkwwwkkwskdd.',
-    'ddkwwkkwwwkkwskdd.',
-    '.dkwrrwkwkwrrskd..',
-    '..kwwwwwkwwwwsk...',
-    '.kwwkwwwwwwwkwsk..',
-    '.kwwkwwwwwwwkssk..',
-    '..kkwwwwwwwwwkkkk.',
-    '...kwwwwwwwwwssswk',
-    '...kwwwwwwwwwwssk.',
-    '....kwwwswwwsskk..',
-    '.....kkkkkkkkk....',
-  ];
-
-  static const _colors = {
-    'k': Color(0xFF231C30),
-    'd': Color(0xFF3A2E56),
-    'p': Color(0xFF8374BE),
-    'w': Color(0xFFFFFFFF),
-    's': Color(0xFFCECBE6),
-    'r': Color(0xFFF0A3B7),
-  };
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final cell = size.shortestSide / _rows.length;
-    final paint = Paint()..isAntiAlias = false;
-    for (var y = 0; y < _rows.length; y++) {
-      for (var x = 0; x < _rows[y].length; x++) {
-        final color = _colors[_rows[y][x]];
-        if (color == null) continue;
-        paint.color = color;
-        canvas.drawRect(
-          Rect.fromLTWH(x * cell, y * cell, cell + 0.3, cell + 0.3),
-          paint,
-        );
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_PixelGhostPainter old) => false;
 }

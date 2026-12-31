@@ -34,6 +34,32 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
+    version: '1.8.1',
+    date: '31 dic 2026',
+    intro: 'Tu mascota ya anda por todos lados 👻🐱💀',
+    improvements: <String>[
+      'Las barritas ahora son la línea del reproductor: suben y bajan con la '
+          'música, y tu mascota va metida en medio.',
+      'Cuando la pantalla se queda limpia para ver el video, tu mascota y sus '
+          'barritas se quedan bailando abajo.',
+      'Dale corazón a una canción: tu mascota sale de la barra, lo toca y '
+          'brotan corazoncitos. Si se lo quitás... lo estira hasta que lo '
+          'rompe 💔',
+      'Al compartir una canción, tu mascota sale junto al nombre de '
+          'GhostMusic.',
+      'En ¿Qué está sonando?, tu mascota baila con la música que está '
+          'oyendo mientras busca la canción (iPhone).',
+      'La consolita ahora trae una paleta para cambiarle el color. También '
+          'cambia si tocás al personaje, y cada consolita guarda el suyo '
+          '(iPhone).',
+      'En oscuro, el fondo de la app se pinta del color que escojás.',
+    ],
+    fixes: <String>[
+      'Si tenías prendido "Mi tema", escoger Claro, Oscuro o un color en '
+          'Apariencia no hacía nada. Ya cambia, y Claro es blanco de verdad.',
+    ],
+  ),
+  GhostRelease(
     version: '1.8.0',
     date: '31 dic 2026',
     intro: 'Calaverita, consolita y Ajustes más ordenado 👻🐱💀',

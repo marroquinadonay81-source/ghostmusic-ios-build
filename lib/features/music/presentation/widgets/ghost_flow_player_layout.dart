@@ -2097,7 +2097,11 @@ class _GhostImmersiveChromeState extends State<_GhostImmersiveChrome> {
                 opacity: _hidden ? 1 : 0,
                 duration: const Duration(milliseconds: 320),
                 curve: Curves.easeInOutCubic,
-                child: IgnorePointer(ignoring: !_hidden, child: overlay),
+                // Escondida no gasta: sus animaciones se quedan quietas.
+                child: TickerMode(
+                  enabled: _hidden,
+                  child: IgnorePointer(ignoring: !_hidden, child: overlay),
+                ),
               ),
           ],
         ),
@@ -2295,6 +2299,9 @@ class _GhostVideoMiniChrome extends ConsumerWidget {
                       ],
                     ),
                     const SizedBox(height: 14),
+                    if (GhostBarPetScope.of(context) != GhostBarPet.none)
+                      const _GhostMiniPetBar()
+                    else
                     ClipRRect(
                       borderRadius: BorderRadius.circular(2),
                       child: SizedBox(
@@ -2325,9 +2332,50 @@ class _GhostVideoMiniChrome extends ConsumerWidget {
   }
 }
 
+/// La barrita de la pantalla limpia cuando hay personaje: él también se queda,
+/// con sus barritas.
+class _GhostMiniPetBar extends ConsumerWidget {
+  const _GhostMiniPetBar();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final visible = TickerMode.valuesOf(context).enabled;
+    final now = ref.watch(
+      playerControllerProvider.select((player) {
+        final snapshot = visible ? player.value : null;
+        return (
+          position: snapshot?.position ?? Duration.zero,
+          duration: snapshot?.duration ?? Duration.zero,
+          playing: snapshot?.status == PlayerStatus.playing,
+          track: snapshot?.trackId ?? snapshot?.title ?? '',
+        );
+      }),
+    );
+    final total = now.duration.inMilliseconds;
+    return SizedBox(
+      height: 34,
+      child: total <= 0
+          ? null
+          : GhostBarPetOverlay(
+              pet: GhostBarPetScope.of(context),
+              progress: (now.position.inMilliseconds / total)
+                  .clamp(0.0, 1.0)
+                  .toDouble(),
+              position: now.position,
+              playing: now.playing,
+              track: now.track,
+              trackHeight: 3,
+              color: Colors.white,
+              size: 32,
+              restColor: Colors.white.withValues(alpha: 0.28),
+            ),
+    );
+  }
+}
+
 /// El "+" de Spotify: agrega a favoritos (y se vuelve un check verde si ya
 /// está).
-class _GhostMiniAddButton extends ConsumerWidget {
+class _GhostMiniAddButton extends ConsumerStatefulWidget {
   const _GhostMiniAddButton({
     required this.snapshot,
     required this.isFavorite,
@@ -2341,7 +2389,16 @@ class _GhostMiniAddButton extends ConsumerWidget {
   final AppStrings strings;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_GhostMiniAddButton> createState() =>
+      _GhostMiniAddButtonState();
+}
+
+class _GhostMiniAddButtonState extends ConsumerState<_GhostMiniAddButton>
+    with _GhostHeartHost<_GhostMiniAddButton> {
+  @override
+  Widget build(BuildContext context) {
+    final _GhostMiniAddButton(:snapshot, :savedTrackId, :strings) = widget;
+    final isFavorite = heartShown(widget.isFavorite, snapshot);
     final hasIdentity =
         (snapshot.trackId?.trim().isNotEmpty ?? false) ||
         (snapshot.sourceUrl?.trim().isNotEmpty ?? false);
@@ -2352,19 +2409,22 @@ class _GhostMiniAddButton extends ConsumerWidget {
       onPressed: hasIdentity
           ? () {
               unawaited(HapticFeedback.selectionClick());
+              playHeart(widget.isFavorite, snapshot);
               unawaited(
                 _toggleFavoriteForSnapshot(
                   context: context,
                   ref: ref,
                   snapshot: snapshot,
-                  isFavorite: isFavorite,
+                  isFavorite: widget.isFavorite,
                   savedTrackId: savedTrackId,
                   strings: strings,
                 ),
               );
             }
           : null,
-      icon: AnimatedSwitcher(
+      icon: Opacity(
+        opacity: _heartGone ? 0 : 1,
+        child: AnimatedSwitcher(
         duration: const Duration(milliseconds: 220),
         child: isFavorite
             ? const Icon(
@@ -2382,6 +2442,7 @@ class _GhostMiniAddButton extends ConsumerWidget {
                   Shadow(color: Color(0x99000000), blurRadius: 10),
                 ],
               ),
+        ),
       ),
     );
   }

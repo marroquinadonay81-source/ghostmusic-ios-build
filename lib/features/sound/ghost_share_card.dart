@@ -5,12 +5,14 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../core/utils/image_source.dart';
 import '../../services/spotify_canvas/youtube_clip_canvas.dart';
+import '../themes/ghost_bar_pet.dart';
 import 'ghost_share_video.dart';
 
 export 'ghost_share_video.dart' show GhostShareCanvas;
@@ -444,7 +446,9 @@ class _GhostShareSheetState extends State<_GhostShareSheet> {
                           ),
                         RepaintBoundary(
                       key: _cardKey,
-                      child: _ShareCard(
+                      child: Consumer(
+                        builder: (context, ref, _) => _ShareCard(
+                        pet: ref.watch(ghostCurrentBarPetProvider),
                         opaque: _opaqueCard,
                         style: _style,
                         shape: _shape,
@@ -459,6 +463,7 @@ class _GhostShareSheetState extends State<_GhostShareSheet> {
                                   if (_lines.contains(i)) widget.lyrics[i],
                               ]
                             : const [],
+                        ),
                       ),
                     ),
                       ],
@@ -592,8 +597,12 @@ class _ShareCard extends StatelessWidget {
     required this.colorA,
     required this.colorB,
     required this.lyrics,
+    this.pet = GhostBarPet.none,
     this.opaque = false,
   });
+
+  /// La mascota del reproductor va junto al nombre de la app.
+  final GhostBarPet pet;
 
   /// Estilo "Video": con fondo (para la imagen) o transparente (para que se
   /// vea el video detrás).
@@ -654,8 +663,15 @@ class _ShareCard extends StatelessWidget {
         final brand = Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.graphic_eq_rounded, color: Colors.white, size: w * 0.05),
-            SizedBox(width: w * 0.015),
+            if (pet == GhostBarPet.none)
+              Icon(
+                Icons.graphic_eq_rounded,
+                color: Colors.white,
+                size: w * 0.05,
+              )
+            else
+              GhostPetIcon(pet: pet, size: w * 0.09),
+            SizedBox(width: w * (pet == GhostBarPet.none ? 0.015 : 0.02)),
             Text(
               'GhostMusic',
               style: TextStyle(

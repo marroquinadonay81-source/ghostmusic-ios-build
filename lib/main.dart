@@ -568,6 +568,8 @@ ThemeData _buildLightTheme({
         primaryContainer: accent.seedColor.withValues(alpha: 0.18),
         secondary: accent.darkColor,
         tertiary: accent.seedColor,
+        // Claro es blanco de verdad; el color va en botones y detalles.
+        surface: Colors.white,
       );
   final menuForeground = Color.alphaBlend(
     accent.darkColor.withValues(alpha: 0.12),
@@ -591,7 +593,7 @@ ThemeData _buildLightTheme({
       AppAccentTheme.fromAccent(accent),
       AppSurfaceTheme(backgroundMode: surfaceBackgroundMode),
     ],
-    scaffoldBackgroundColor: const Color(0xFFF5F8F6),
+    scaffoldBackgroundColor: Colors.white,
     navigationRailTheme: NavigationRailThemeData(
       backgroundColor: Colors.white,
       indicatorColor: accent.seedColor.withValues(alpha: 0.21),

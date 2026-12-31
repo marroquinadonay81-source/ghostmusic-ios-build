@@ -1689,7 +1689,21 @@ class _HomePageState extends ConsumerState<HomePage>
             _handleSystemBack();
           }
         },
-        child: LiquidGlassEffectsScope(
+        // La hora y la batería: negras sobre blanco y blancas sobre oscuro,
+        // aunque el teléfono ande en el otro modo.
+        child: AnnotatedRegion<SystemUiOverlayStyle>(
+          value:
+              _isPlayerSelected ||
+                  Theme.of(context).brightness == Brightness.dark
+              ? const SystemUiOverlayStyle(
+                  statusBarBrightness: Brightness.dark,
+                  statusBarIconBrightness: Brightness.light,
+                )
+              : const SystemUiOverlayStyle(
+                  statusBarBrightness: Brightness.light,
+                  statusBarIconBrightness: Brightness.dark,
+                ),
+          child: LiquidGlassEffectsScope(
           enabled: _keyboardGlassEffectsEnabled,
           child: Scaffold(
             // Keep the body edge-to-edge on Android. The bottom chrome is hosted
@@ -2047,6 +2061,7 @@ class _HomePageState extends ConsumerState<HomePage>
                 ],
               ),
             ),
+          ),
           ),
         ),
       ),

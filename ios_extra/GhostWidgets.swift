@@ -2141,11 +2141,11 @@ struct GhostConsoleView: View {
   /// Acostada: cruz, pantallita y botones.
   private func wide(_ size: CGSize) -> some View {
     HStack(spacing: 14) {
-      VStack(spacing: 14) {
+      VStack(spacing: 10) {
         GhostConsoleCross(size: 62, flat: flat, light: theme.halo)
-        VStack(spacing: 7) {
-          pill("Color") { GhostPixelThemeIntent(entry.slot) }
-          pill("Favorito", on: now.favorite) { GhostActionIntent("favorite") }
+        VStack(spacing: 6) {
+          pill("Cambiar el color", icon: "paintpalette.fill") { GhostPixelThemeIntent(entry.slot) }
+          pill("Favorito", icon: "heart.fill", on: now.favorite) { GhostActionIntent("favorite") }
         }
       }
       .frame(width: 66)
@@ -2171,8 +2171,8 @@ struct GhostConsoleView: View {
         GhostConsoleCross(size: 84, flat: flat, light: theme.halo)
         Spacer(minLength: 0)
         VStack(spacing: 9) {
-          pill("Color") { GhostPixelThemeIntent(entry.slot) }
-          pill("Favorito", on: now.favorite) { GhostActionIntent("favorite") }
+          pill("Cambiar el color", icon: "paintpalette.fill") { GhostPixelThemeIntent(entry.slot) }
+          pill("Favorito", icon: "heart.fill", on: now.favorite) { GhostActionIntent("favorite") }
         }
         .frame(width: 58)
         Spacer(minLength: 0)
@@ -2194,11 +2194,17 @@ struct GhostConsoleView: View {
     VStack(spacing: 4) {
       GhostPixelClock(date: entry.date, color: night)
         .frame(height: time)
-      GhostPixelImage(image: entry.slot.pet.green(mood))
-        .rotationEffect(.degrees(mood.tilt), anchor: .bottom)
-        .offset(y: -mood.hop)
-        .animation(.easeInOut(duration: 1.4), value: mood)
-        .frame(maxHeight: .infinity)
+      // Tocar al personaje también cambia el color de la consolita.
+      Button(intent: GhostPixelThemeIntent(entry.slot)) {
+        GhostPixelImage(image: entry.slot.pet.green(mood))
+          .rotationEffect(.degrees(mood.tilt), anchor: .bottom)
+          .offset(y: -mood.hop)
+          .animation(.easeInOut(duration: 1.4), value: mood)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel("Cambiar el color")
       GhostPixelGround(color: night)
       Text(now.isEmpty ? "GhostMusic" : now.title)
         .font(.system(size: family == .systemLarge ? 14 : 10, weight: .bold, design: .monospaced))
@@ -2237,15 +2243,20 @@ struct GhostConsoleView: View {
     .accessibilityLabel(label)
   }
 
-  /// Los botoncitos largos: uno cambia el color y el otro es el corazón.
+  /// Los botoncitos largos: la paleta cambia el color y el otro es el corazón.
   private func pill<Action: AppIntent>(
-    _ label: String, on: Bool = false, _ action: () -> Action
+    _ label: String, icon: String, on: Bool = false, _ action: () -> Action
   ) -> some View {
     Button(intent: action()) {
       Capsule()
         .fill(on ? Color(ghost: 0xFF5C8A) : Color(ghost: theme.dark))
-        .frame(height: 11)
+        .frame(height: 17)
         .overlay { Capsule().strokeBorder(.white.opacity(0.35), lineWidth: 1) }
+        .overlay {
+          Image(systemName: icon)
+            .font(.system(size: 9, weight: .bold))
+            .foregroundStyle(.white)
+        }
         .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
@@ -2267,7 +2278,7 @@ struct GhostConsoleWidget: Widget {
       GhostConsoleView(entry: $0)
     }
     .configurationDisplayName("Consolita del fantasmita")
-    .description("La hora y tu canción. A es play, B la siguiente y la cruz va para los lados.")
+    .description("La hora y tu canción. Tocá la paleta o al personaje para cambiarle el color.")
     .supportedFamilies([.systemMedium, .systemLarge])
     .contentMarginsDisabled()
   }
@@ -2279,7 +2290,7 @@ struct GhostConsoleCatWidget: Widget {
       GhostConsoleView(entry: $0)
     }
     .configurationDisplayName("Consolita del gatito")
-    .description("La hora y tu canción. A es play, B la siguiente y la cruz va para los lados.")
+    .description("La hora y tu canción. Tocá la paleta o al personaje para cambiarle el color.")
     .supportedFamilies([.systemMedium, .systemLarge])
     .contentMarginsDisabled()
   }
@@ -2293,7 +2304,7 @@ struct GhostConsoleSkullWidget: Widget {
       GhostConsoleView(entry: $0)
     }
     .configurationDisplayName("Consolita de la calavera")
-    .description("La hora y tu canción. A es play, B la siguiente y la cruz va para los lados.")
+    .description("La hora y tu canción. Tocá la paleta o al personaje para cambiarle el color.")
     .supportedFamilies([.systemMedium, .systemLarge])
     .contentMarginsDisabled()
   }
