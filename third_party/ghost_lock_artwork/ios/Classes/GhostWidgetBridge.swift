@@ -648,7 +648,6 @@ enum GhostLyricsActivity {
     Task { await activity.update(ActivityContent(state: state, staleDate: stale)) }
   }
 
-  @available(iOS 18.0, *)
   /// Al cerrar la app no queda la letra colgada en la pantalla de bloqueo.
   static func closeNow() {
     guard #available(iOS 16.2, *) else { return }
@@ -662,6 +661,7 @@ enum GhostLyricsActivity {
     _ = done.wait(timeout: .now() + 1)
   }
 
+  @available(iOS 18.0, *)
   private static func end() {
     for activity in Activity<GhostLyricsAttributes>.activities {
       Task { await activity.end(nil, dismissalPolicy: .immediate) }
