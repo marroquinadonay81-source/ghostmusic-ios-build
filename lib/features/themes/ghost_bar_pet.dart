@@ -23,17 +23,18 @@ enum GhostBarPet {
   none('Ninguno'),
   ghost('Fantasmita'),
   cat('Gatito'),
-  skull('Calaverita');
+  skull('Calaverita'),
+  spike('Spike');
 
   const GhostBarPet(this.label);
 
   final String label;
 
-  /// Los que se pueden elegir en cada reproductor. En el Vinilo solo van los
-  /// que saben cambiar el disco.
+  /// Los que se pueden elegir en cada reproductor. En el Vinilo van los que
+  /// saben cambiar el disco (fantasmita, gatito y Spike).
   static List<GhostBarPet> choicesFor(PlayerStyle style) => switch (style) {
     PlayerStyle.aether => const [],
-    PlayerStyle.classicVinyl => const [none, ghost, cat],
+    PlayerStyle.classicVinyl => const [none, ghost, cat, spike],
     _ => values,
   };
 }
@@ -66,12 +67,16 @@ class GhostBarPetsNotifier extends Notifier<Map<PlayerStyle, GhostBarPet>> {
       };
       // Lo que se haya tocado mientras cargaba manda.
       state = {...loaded, ...state};
+      if (state.values.contains(GhostBarPet.spike)) {
+        GhostPetArt.ensureLoaded();
+      }
     } on Object catch (error) {
       debugPrint('Personaje de la barra: $error');
     }
   }
 
   Future<void> choose(PlayerStyle style, GhostBarPet pet) async {
+    if (pet == GhostBarPet.spike) GhostPetArt.ensureLoaded();
     state = {...state, style: pet};
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -234,6 +239,90 @@ abstract final class GhostPetArt {
 
   static final Map<List<String>, ui.Picture> _cache = Map.identity();
 
+  /// Notifica cuando las imágenes de Spike terminan de cargar.
+  static final ValueNotifier<int> ready = ValueNotifier<int>(0);
+  static ui.Image? _spikeSit;
+  static final List<ui.Image?> _spikeDance = List<ui.Image?>.filled(6, null);
+  static bool _spikeLoading = false;
+  static bool _spikeLoaded = false;
+  static const List<int> _spikeSwayFrames = <int>[0, 1, 3, 4];
+
+  /// Carga los sprites de Spike una sola vez desde `assets/pets/`.
+  static void ensureLoaded() {
+    if (_spikeLoaded || _spikeLoading) return;
+    _spikeLoading = true;
+    unawaited(_loadSpike());
+  }
+
+  static Future<void> _loadSpike() async {
+    try {
+      final sit = await _decodeAsset('assets/pets/spike_sit.png');
+      final frames = <ui.Image?>[];
+      for (var i = 0; i < 6; i++) {
+        frames.add(await _decodeAsset('assets/pets/spike_dance_$i.png'));
+      }
+      _spikeSit = sit;
+      for (var i = 0; i < 6; i++) {
+        _spikeDance[i] = frames[i];
+      }
+      _spikeLoaded = true;
+      ready.value++;
+    } on Object catch (error) {
+      debugPrint('Spike sprites: $error');
+      _spikeLoading = false;
+    }
+  }
+
+  static Future<ui.Image> _decodeAsset(String path) async {
+    final data = await rootBundle.load(path);
+    final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
+    final frame = await codec.getNextFrame();
+    codec.dispose();
+    return frame.image;
+  }
+
+  /// Dibuja a Spike usando sus sprites pixel-art de 6 poses de baile.
+  static void _paintSpike(
+    Canvas canvas, {
+    required Offset foot,
+    required double size,
+    required GhostPetMood mood,
+    required bool flip,
+    required int? frame,
+    required double tilt,
+  }) {
+    ensureLoaded();
+    final ui.Image? image = switch (mood) {
+      GhostPetMood.still => _spikeSit,
+      GhostPetMood.sway =>
+        _spikeDance[frame != null
+                ? _spikeSwayFrames[frame.abs() % _spikeSwayFrames.length]
+                : (flip ? 3 : 0)] ??
+            _spikeSit,
+      GhostPetMood.dance =>
+        _spikeDance[frame != null ? frame.abs() % 6 : (flip ? 5 : 2)] ??
+            _spikeSit,
+    };
+    if (image == null) return;
+    final drawSize = size * 1.12;
+    final src = Rect.fromLTWH(
+      0,
+      0,
+      image.width.toDouble(),
+      image.height.toDouble(),
+    );
+    final dst = Rect.fromLTWH(-drawSize / 2, -drawSize, drawSize, drawSize);
+    final paint = Paint()
+      ..filterQuality = FilterQuality.none
+      ..isAntiAlias = false;
+    canvas
+      ..save()
+      ..translate(foot.dx, foot.dy)
+      ..rotate(tilt)
+      ..drawImageRect(image, src, dst, paint)
+      ..restore();
+  }
+
   /// Cuadro según lo que hace. [flip] alterna entre los dos de cada paso.
   static List<String> _rows(GhostBarPet pet, GhostPetMood mood, bool flip) =>
       switch ((pet, mood)) {
@@ -298,9 +387,22 @@ abstract final class GhostPetArt {
     required double size,
     GhostPetMood mood = GhostPetMood.sway,
     bool flip = false,
+    int? frame,
     double tilt = 0,
   }) {
     if (pet == GhostBarPet.none) return;
+    if (pet == GhostBarPet.spike) {
+      _paintSpike(
+        canvas,
+        foot: foot,
+        size: size,
+        mood: mood,
+        flip: flip,
+        frame: frame,
+        tilt: tilt,
+      );
+      return;
+    }
     final scale = size / cells;
     canvas
       ..save()
@@ -323,12 +425,14 @@ class GhostPetIcon extends StatelessWidget {
   final double size;
 
   @override
-  Widget build(BuildContext context) =>
-      CustomPaint(size: Size.square(size), painter: _PetIconPainter(pet));
+  Widget build(BuildContext context) {
+    if (pet == GhostBarPet.spike) GhostPetArt.ensureLoaded();
+    return CustomPaint(size: Size.square(size), painter: _PetIconPainter(pet));
+  }
 }
 
 class _PetIconPainter extends CustomPainter {
-  const _PetIconPainter(this.pet);
+  _PetIconPainter(this.pet) : super(repaint: GhostPetArt.ready);
 
   final GhostBarPet pet;
 
@@ -338,6 +442,7 @@ class _PetIconPainter extends CustomPainter {
     pet,
     foot: Offset(size.width / 2, size.height),
     size: size.height,
+    mood: pet == GhostBarPet.spike ? GhostPetMood.still : GhostPetMood.sway,
   );
 
   @override
@@ -429,6 +534,7 @@ class _GhostListeningPetState extends ConsumerState<GhostListeningPet>
 class _ListeningDance extends ChangeNotifier {
   GhostPetMood mood = GhostPetMood.sway;
   bool flip = false;
+  int step = 0;
   double hop = 0;
   double tilt = 0;
 
@@ -454,6 +560,7 @@ class _ListeningDance extends ChangeNotifier {
         _since = 0;
         _side = -_side;
         flip = !flip;
+        step++;
         // Un golpe fuerte es un salto más alto.
         _power = beat
             ? (0.6 + level * 0.6).clamp(0.0, 1.0).toDouble()
@@ -479,7 +586,7 @@ class _ListeningDance extends ChangeNotifier {
 
 class _ListeningPetPainter extends CustomPainter {
   _ListeningPetPainter({required this.pet, required this.steps})
-    : super(repaint: steps);
+    : super(repaint: Listenable.merge([steps, GhostPetArt.ready]));
 
   final GhostBarPet pet;
   final _ListeningDance steps;
@@ -492,6 +599,7 @@ class _ListeningPetPainter extends CustomPainter {
     size: size.height,
     mood: steps.mood,
     flip: steps.flip,
+    frame: steps.step,
     tilt: steps.tilt,
   );
 
@@ -642,6 +750,7 @@ class _PetDance extends ChangeNotifier {
 
   GhostPetMood mood = GhostPetMood.still;
   bool flip = false;
+  int step = 0;
   double hop = 0;
   double tilt = 0;
 
@@ -682,11 +791,13 @@ class _PetDance extends ChangeNotifier {
         _sinceHop = 0;
         _side = -_side;
         flip = !flip;
+        step++;
         _sinceStep = 0;
-      } else if (_sinceStep > 0.7) {
+      } else if (_sinceStep > 0.55) {
         _sinceStep = 0;
         _side = -_side;
         flip = !flip;
+        step++;
       }
       _bassFloor += (bass - _bassFloor) * math.min(1.0, dt * 6);
       mood = _energy > (mood == GhostPetMood.dance ? 0.4 : 0.47)
@@ -718,7 +829,14 @@ class _BarPetPainter extends CustomPainter {
     required this.restColor,
     required this.away,
     required this.onFoot,
-  }) : super(repaint: Listenable.merge([dance, away, _PetSpot.away]));
+  }) : super(
+         repaint: Listenable.merge([
+           dance,
+           away,
+           _PetSpot.away,
+           GhostPetArt.ready,
+         ]),
+       );
 
   final GhostBarPet pet;
   final _PetDance dance;
@@ -795,6 +913,7 @@ class _BarPetPainter extends CustomPainter {
       size: size,
       mood: dance.mood,
       flip: dance.flip,
+      frame: dance.step,
       tilt: dance.tilt,
     );
   }
@@ -1286,6 +1405,7 @@ class _HeartPainter extends CustomPainter {
       size: size,
       mood: GhostPetMood.dance,
       flip: (t * 14).floor().isOdd,
+      frame: (t * 12).floor(),
       tilt: tilt,
     );
   }
@@ -1537,6 +1657,7 @@ class _VinylActPainter extends CustomPainter {
       size: scale,
       mood: GhostPetMood.dance,
       flip: step.isOdd,
+      frame: step,
       tilt: tilt,
     );
   }

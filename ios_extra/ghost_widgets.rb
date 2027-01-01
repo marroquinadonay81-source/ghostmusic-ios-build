@@ -14,6 +14,13 @@ runner = project.targets.find { |t| t.name == 'Runner' }
 ext = project.new_target(:app_extension, 'GhostWidgets', :ios, '18.0', nil, :swift)
 group = project.main_group.new_group('GhostWidgets', 'GhostWidgets')
 ext.add_file_references(%w[GhostShared.swift GhostWidgets.swift].map { |f| group.new_file(f) })
+# Sprites pixel-art de Spike para los widgets de iPhone.
+spike_files = Dir['ios_extra/spike*.png'].sort.map { |f| File.basename(f) }
+spike_files.each do |f|
+  FileUtils.cp("ios_extra/#{f}", "ios/GhostWidgets/#{f}")
+  ext.resources_build_phase.add_file_reference(group.new_file(f))
+end
+puts "Sprites de Spike en GhostWidgets: #{spike_files.size}"
 group.new_file('Info.plist')
 
 ext.build_configurations.each do |c|

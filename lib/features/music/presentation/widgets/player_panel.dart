@@ -15,6 +15,7 @@ import '../../../sound/ghost_lyrics_translate_kit.dart';
 import '../../../sound/ghost_swipe_skip.dart';
 import '../../../themes/ghost_aether.dart';
 import '../../../themes/ghost_bar_pet.dart';
+import '../../../themes/ghost_nube.dart';
 import '../../../sound/ghost_speed.dart';
 import '../../../sound/ghost_mini_window.dart';
 import '../../../sound/ghost_video_audio.dart';

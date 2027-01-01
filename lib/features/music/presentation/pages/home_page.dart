@@ -4953,8 +4953,7 @@ class _HomeView extends ConsumerWidget {
               16,
               14,
             ),
-            child: GhostLookTitle(
-              strings.home,
+            child: GhostHomeTitle(
               actions: [
                 IconButton(
                   tooltip: 'Recap ${DateTime.now().year}',

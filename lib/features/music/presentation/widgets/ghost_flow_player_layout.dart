@@ -212,6 +212,7 @@ class _GhostFlowPlayerLayoutState extends ConsumerState<_GhostFlowPlayerLayout>
     _lyrics.dispose();
     _immersive.dispose();
     _lyricsChrome.dispose();
+    _nubeMotion.dispose();
     ghostPlayerChromeHidden.value = false;
     ghostPlayerLyricsOpen.value = false;
     super.dispose();
@@ -219,9 +220,13 @@ class _GhostFlowPlayerLayoutState extends ConsumerState<_GhostFlowPlayerLayout>
 
   bool get _lienzo => widget.style == PlayerStyle.lienzo;
 
-  /// Nube: portada redonda con un anillo de onda que marca el avance y
-  /// letra que crece y se apaga según la distancia (idea de Cloudy, MIT).
+  /// Nube: la portada es una nube, el cielo amanece y anochece con la
+  /// canción, y la letra crece y se apaga según la distancia (idea de
+  /// Cloudy, MIT).
   bool get _nube => widget.style == PlayerStyle.nube;
+
+  /// Lo que se mueve en Nube: el cielo, el sol y el golpe de los bajos.
+  final _nubeMotion = GhostNubeMotion();
 
   bool get _hasVideo =>
       widget.backgroundVideo ||
@@ -352,17 +357,20 @@ class _GhostFlowPlayerLayoutState extends ConsumerState<_GhostFlowPlayerLayout>
               final controlsShown =
                   1 - t * (1 - _lyricsChromeCurve.value);
               final controlsGone = 1 - controlsShown;
-              // Nube: la portada redonda deja espacio para el anillo.
-              final ringInset = _nube ? bigArt.width * 0.12 * (1 - t) : 0.0;
+              // Nube: la portada deja espacio para el camino del sol.
+              final ringInset = _nube
+                  ? bigArt.width * ghostNubeInset * (1 - t)
+                  : 0.0;
+              final videoFills =
+                  widget.canvasUrl != null && !widget.backgroundVideo;
+              final puff = (1 - t) * (videoFills ? 1 - im : 1);
               final artRect = Rect.lerp(
                 Rect.lerp(bigArt, smallArt, t)!.deflate(ringInset),
                 fullScreen,
                 widget.canvasUrl != null && !widget.backgroundVideo ? im : 0,
               )!;
               final radius = lerpDouble(
-                _nube
-                    ? lerpDouble(bigArt.width / 2, 12, t)!
-                    : lerpDouble(_lienzo ? 0 : 24, 12, t)!,
+                lerpDouble(_lienzo ? 0 : 24, 12, t)!,
                 0,
                 im,
               )!;
@@ -374,7 +382,31 @@ class _GhostFlowPlayerLayoutState extends ConsumerState<_GhostFlowPlayerLayout>
               return Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  if (widget.drawBackground && !widget.backgroundVideo)
+                  if (_nube) ...[
+                    Positioned(
+                      width: 0,
+                      height: 0,
+                      child: GhostNubeDriver(
+                        motion: _nubeMotion,
+                        playing: snapshot.status == PlayerStatus.playing,
+                        artwork:
+                            widget.artworkSource ??
+                            widget.artworkFallbackSource,
+                      ),
+                    ),
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: GhostNubeSky(
+                          motion: _nubeMotion,
+                          art: bigArt,
+                          sky:
+                              widget.drawBackground && !widget.backgroundVideo,
+                          orbit: (1 - t / 0.6).clamp(0.0, 1.0) * chrome,
+                          veil: t,
+                        ),
+                      ),
+                    ),
+                  ] else if (widget.drawBackground && !widget.backgroundVideo)
                     Positioned.fill(
                       child: _FlowBackground(
                         source: widget.artworkSource,
@@ -400,19 +432,6 @@ class _GhostFlowPlayerLayoutState extends ConsumerState<_GhostFlowPlayerLayout>
                         ),
                       ),
                     ),
-                  // Nube: anillo de onda alrededor de la portada.
-                  if (_nube && t < 0.6 && im < 0.98)
-                    Positioned.fromRect(
-                      rect: Rect.lerp(bigArt, smallArt, t)!,
-                      child: IgnorePointer(
-                        child: Opacity(
-                          opacity: ((1 - t / 0.6) * chrome).clamp(0.0, 1.0),
-                          child: _NubeWavyRing(
-                            playing: snapshot.status == PlayerStatus.playing,
-                          ),
-                        ),
-                      ),
-                    ),
                   // Carátula (o video) que se mueve entre los dos modos.
                   Positioned.fromRect(
                     rect: artRect,
@@ -427,7 +446,7 @@ class _GhostFlowPlayerLayoutState extends ConsumerState<_GhostFlowPlayerLayout>
                       // portada grande, no con la letra abierta).
                       child: GhostSwipeToSkip(
                         enabled: t < 0.3 && im < 0.02,
-                        child: _FlowArtwork(
+                        child: _inCloud(puff, _FlowArtwork(
                         source: widget.artworkSource,
                         fallbackSource: widget.artworkFallbackSource,
                         identity: widget.visualIdentity,
@@ -441,11 +460,27 @@ class _GhostFlowPlayerLayoutState extends ConsumerState<_GhostFlowPlayerLayout>
                         lienzo: _lienzo,
                         lienzoFade: _lienzo ? (1 - t) * chrome : 0,
                         shadow: !_lienzo && !_nube && t < 0.98,
+                        puff: _nube ? puff : null,
                         trackTransitionsEnabled: widget.trackTransitionsEnabled,
-                      ),
+                      )),
                       ),
                     ),
                   ),
+                  // Nube: el sol y las nubes que pasan por delante.
+                  if (_nube && t < 0.98 && im < 0.98)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: Opacity(
+                          opacity: ((1 - t) * chrome).clamp(0.0, 1.0),
+                          child: GhostNubeFront(
+                            motion: _nubeMotion,
+                            art: bigArt,
+                            ground: widget.drawBackground ||
+                                widget.backgroundVideo,
+                          ),
+                        ),
+                      ),
+                    ),
                   // Encabezado.
                   Positioned(
                     top: topInset,
@@ -577,6 +612,7 @@ class _GhostFlowPlayerLayoutState extends ConsumerState<_GhostFlowPlayerLayout>
                       _FlowControls(
                         snapshot: snapshot,
                         lienzo: _lienzo,
+                        cloud: _nube,
                         hasTrack: widget.hasTrack,
                         isFavorite: widget.isFavorite,
                         savedTrackId: widget.savedTrackId,
@@ -618,6 +654,11 @@ class _GhostFlowPlayerLayoutState extends ConsumerState<_GhostFlowPlayerLayout>
       },
     );
   }
+
+  /// En Nube la portada flota con su borde; en los demás va tal cual.
+  Widget _inCloud(double puff, Widget artwork) => _nube
+      ? GhostNubeFloat(motion: _nubeMotion, puff: puff, child: artwork)
+      : artwork;
 
   Widget _fade(double opacity, Widget child) {
     final o = opacity.clamp(0.0, 1.0);
@@ -678,8 +719,11 @@ class _FlowArtwork extends StatelessWidget {
     required this.lienzoFade,
     required this.shadow,
     required this.trackTransitionsEnabled,
+    this.puff,
   });
 
+  /// Nube: qué tanto es una nube la portada (null en los demás).
+  final double? puff;
   final String? source;
   final String? fallbackSource;
   final String identity;
@@ -748,7 +792,13 @@ class _FlowArtwork extends StatelessWidget {
           ),
       ],
     );
-    Widget content = ClipRRect(
+    final cloud = puff;
+    Widget content = cloud != null
+        ? ClipPath(
+            clipper: GhostNubeClipper(puff: cloud, radius: radius),
+            child: stack,
+          )
+        : ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: lienzoFade > 0.01
           ? ShaderMask(
@@ -947,10 +997,12 @@ class _FlowControls extends ConsumerWidget {
     required this.onToggleLyrics,
     required this.onToggleQueue,
     required this.strings,
+    this.cloud = false,
   });
 
   final PlayerSnapshot snapshot;
   final bool lienzo;
+  final bool cloud;
   final bool hasTrack;
   final bool isFavorite;
   final String? savedTrackId;
@@ -1059,12 +1111,12 @@ class _FlowControls extends ConsumerWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(28),
+          borderRadius: BorderRadius.circular(cloud ? 36 : 28),
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: [
-              Colors.white.withValues(alpha: 0.13),
+              Colors.white.withValues(alpha: cloud ? 0.18 : 0.13),
               Colors.white.withValues(alpha: 0.05),
             ],
           ),
@@ -2485,9 +2537,9 @@ class _FlowSleepChip extends ConsumerWidget {
 
 // ---------------------------------------------------------------- Nube ----
 // Ideas de Cloudy (cloudy-music-player, licencia MIT): letra que crece y se
-// apaga según la distancia a la línea que se canta, barrido por palabra y
-// un anillo de onda alrededor de la portada que marca el avance. Escrito
-// de nuevo para GhostMusic en Flutter.
+// apaga según la distancia a la línea que se canta y barrido por palabra.
+// Escrito de nuevo para GhostMusic en Flutter. El cielo, el sol y la portada
+// en forma de nube son propios (ghost_nube.dart).
 
 /// Una línea de la letra Nube.
 class _NubeLine extends StatelessWidget {
@@ -2614,194 +2666,4 @@ class _NubeWord extends StatelessWidget {
       },
     );
   }
-}
-
-/// Anillo de onda alrededor de la portada (Nube). La onda se mueve mientras
-/// suena, se calma al pausar, late con el ritmo (si el Modo DJ ya lo midió)
-/// y la parte llena marca cuánto va de la canción.
-class _NubeWavyRing extends ConsumerStatefulWidget {
-  const _NubeWavyRing({required this.playing});
-
-  final bool playing;
-
-  @override
-  ConsumerState<_NubeWavyRing> createState() => _NubeWavyRingState();
-}
-
-class _NubeWavyRingState extends ConsumerState<_NubeWavyRing>
-    with SingleTickerProviderStateMixin {
-  late final Ticker _ticker = createTicker(_onTick);
-  final ValueNotifier<int> _frame = ValueNotifier<int>(0);
-  final Stopwatch _clock = Stopwatch()..start();
-  Duration _last = Duration.zero;
-  int _anchorMs = 0;
-  int _durationMs = 0;
-  int _lastBeat = -1;
-
-  double phase = 0;
-  double level = 0;
-  double scale = 1;
-  double _velocity = 0;
-
-  double get progress {
-    if (_durationMs <= 0) return 0;
-    final ms = _anchorMs + (widget.playing ? _clock.elapsedMilliseconds : 0);
-    return (ms / _durationMs).clamp(0.0, 1.0).toDouble();
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    final snap = ref.read(playerControllerProvider).value;
-    _anchorMs = snap?.position.inMilliseconds ?? 0;
-    _durationMs = snap?.duration?.inMilliseconds ?? 0;
-    if (widget.playing) _ticker.start();
-  }
-
-  @override
-  void didUpdateWidget(covariant _NubeWavyRing oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.playing && !_ticker.isActive) {
-      _last = Duration.zero;
-      _ticker.start();
-    }
-  }
-
-  @override
-  void dispose() {
-    _ticker.dispose();
-    _frame.dispose();
-    super.dispose();
-  }
-
-  void _onTick(Duration elapsed) {
-    final dt = _last == Duration.zero
-        ? 0.016
-        : math.min(0.05, (elapsed - _last).inMicroseconds / 1e6);
-    _last = elapsed;
-    // "Bajo" de mentira: un golpe en cada tiempo si se conoce el ritmo, o
-    // una respiración suave si no.
-    final bpm = GhostDjMode.instance.bpm;
-    final seconds =
-        (_anchorMs + (widget.playing ? _clock.elapsedMilliseconds : 0)) / 1000;
-    double bass;
-    if (bpm != null && bpm > 0) {
-      final beats = seconds * bpm / 60;
-      final beat = beats.floor();
-      final frac = beats - beat;
-      bass = math.exp(-frac * 6) * 0.6;
-      if (widget.playing && beat != _lastBeat) {
-        _lastBeat = beat;
-        _velocity += 0.5;
-      }
-    } else {
-      bass = 0.15 + 0.1 * math.sin(seconds * 2);
-    }
-    if (!widget.playing) bass = 0;
-    if (widget.playing) phase += dt * (1.1 + bass * 2.4);
-    final double target = widget.playing
-        ? (0.3 + bass * 1.05).clamp(0.0, 1.0).toDouble()
-        : 0.0;
-    level += (target - level) * math.min(1.0, dt * 6);
-    // Resorte del latido.
-    final accel = -130 * (scale - 1) - 13 * _velocity;
-    _velocity += accel * dt;
-    scale = (scale + _velocity * dt).clamp(0.97, 1.06).toDouble();
-    _frame.value++;
-    final settled =
-        level < 0.004 && (scale - 1).abs() < 0.001 && _velocity.abs() < 0.01;
-    if (!widget.playing && settled) {
-      _ticker.stop();
-      _last = Duration.zero;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    ref.listen(
-      playerControllerProvider.select(
-        (p) => (
-          p.value?.position ?? Duration.zero,
-          p.value?.duration,
-        ),
-      ),
-      (_, next) {
-        _anchorMs = next.$1.inMilliseconds;
-        _durationMs = next.$2?.inMilliseconds ?? 0;
-        _clock
-          ..reset()
-          ..start();
-        // En pausa se redibuja solo el avance.
-        if (!_ticker.isActive) _frame.value++;
-      },
-    );
-    return RepaintBoundary(
-      child: CustomPaint(
-        painter: _NubeRingPainter(this, _frame),
-        size: Size.infinite,
-      ),
-    );
-  }
-}
-
-class _NubeRingPainter extends CustomPainter {
-  _NubeRingPainter(this.ring, Listenable repaint) : super(repaint: repaint);
-
-  final _NubeWavyRingState ring;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final side = math.min(size.width, size.height);
-    if (side <= 0) return;
-    final center = size.center(Offset.zero);
-    final thickness = (side * 0.035).clamp(2.5, 12.0).toDouble();
-    final maxAmplitude = math.max(2.2, side * 0.032);
-    final radius = math.max(2.0, side / 2 - thickness / 2 - maxAmplitude - 1);
-    final amplitude = ring.level * maxAmplitude;
-    final phase = ring.phase;
-
-    Path outline(double sweep) {
-      final path = Path();
-      const segments = 200;
-      final count = math.max(2, (segments * sweep).ceil());
-      for (var i = 0; i <= count; i += 1) {
-        final theta = -math.pi / 2 + 2 * math.pi * sweep * i / count;
-        final wobble = (0.55 * math.sin(3 * theta + phase) +
-                0.3 * math.sin(5 * theta - 1.4 * phase) +
-                0.25 * math.sin(2 * theta + 0.6 * phase)) /
-            1.1;
-        final r = radius + amplitude * wobble;
-        final point = center + Offset(math.cos(theta), math.sin(theta)) * r;
-        if (i == 0) {
-          path.moveTo(point.dx, point.dy);
-        } else {
-          path.lineTo(point.dx, point.dy);
-        }
-      }
-      return path;
-    }
-
-    canvas.save();
-    canvas.translate(center.dx, center.dy);
-    canvas.scale(ring.scale);
-    canvas.translate(-center.dx, -center.dy);
-    final stroke = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = thickness
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    canvas.drawPath(
-      outline(1),
-      stroke..color = Colors.white.withValues(alpha: 0.2),
-    );
-    final progress = ring.progress;
-    if (progress > 0.002) {
-      canvas.drawPath(outline(progress), stroke..color = Colors.white);
-    }
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(covariant _NubeRingPainter oldDelegate) =>
-      oldDelegate.ring != ring;
 }

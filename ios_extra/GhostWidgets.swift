@@ -790,9 +790,12 @@ enum GhostPixelPet {
   case ghost
   case cat
   case skull
+  case spike
 
-  /// El gatito y la calavera se duermen cuando no hay música.
-  func image(_ mood: GhostPixelMood) -> UIImage {
+  private static let swayFrames = [0, 1, 3, 4]
+
+  /// El gatito, la calavera y Spike descansan cuando no hay música.
+  func image(_ mood: GhostPixelMood, beat: Int = 0) -> UIImage {
     switch (self, mood) {
     case (.ghost, .dance(let left)): return left ? GhostPixels.ghostDance : GhostPixels.ghostSing
     case (.ghost, _): return GhostPixels.ghost
@@ -802,11 +805,16 @@ enum GhostPixelPet {
     case (.skull, .still): return GhostPixels.skullAsleep
     case (.skull, .sway(let left)): return left ? GhostPixels.skullLeft : GhostPixels.skullRight
     case (.skull, .dance(let left)): return left ? GhostPixels.skullDance : GhostPixels.skullSing
+    case (.spike, .still): return GhostPixels.spikeSit
+    case (.spike, .sway):
+      return GhostPixels.spikeDance[Self.swayFrames[abs(beat) % Self.swayFrames.count]]
+    case (.spike, .dance):
+      return GhostPixels.spikeDance[abs(beat) % GhostPixels.spikeDance.count]
     }
   }
 
   /// En blanco y transparente, para la pantalla de bloqueo.
-  func lock(_ mood: GhostPixelMood) -> UIImage {
+  func lock(_ mood: GhostPixelMood, beat: Int = 0) -> UIImage {
     switch (self, mood) {
     case (.ghost, .dance(let left)): return left ? GhostLock.ghostDance : GhostLock.ghostSing
     case (.ghost, _): return GhostLock.ghost
@@ -816,11 +824,16 @@ enum GhostPixelPet {
     case (.skull, .still): return GhostLock.skullAsleep
     case (.skull, .sway(let left)): return left ? GhostLock.skullLeft : GhostLock.skullRight
     case (.skull, .dance(let left)): return left ? GhostLock.skullDance : GhostLock.skullSing
+    case (.spike, .still): return GhostLock.spikeSit
+    case (.spike, .sway):
+      return GhostLock.spikeDance[Self.swayFrames[abs(beat) % Self.swayFrames.count]]
+    case (.spike, .dance):
+      return GhostLock.spikeDance[abs(beat) % GhostLock.spikeDance.count]
     }
   }
 
   /// El mismo dibujo en los cuatro verdes de la consolita.
-  func green(_ mood: GhostPixelMood) -> UIImage {
+  func green(_ mood: GhostPixelMood, beat: Int = 0) -> UIImage {
     switch (self, mood) {
     case (.ghost, .dance(let left)): return left ? GhostGreen.ghostDance : GhostGreen.ghostSing
     case (.ghost, _): return GhostGreen.ghost
@@ -830,6 +843,11 @@ enum GhostPixelPet {
     case (.skull, .still): return GhostGreen.skullAsleep
     case (.skull, .sway(let left)): return left ? GhostGreen.skullLeft : GhostGreen.skullRight
     case (.skull, .dance(let left)): return left ? GhostGreen.skullDance : GhostGreen.skullSing
+    case (.spike, .still): return GhostGreen.spikeSit
+    case (.spike, .sway):
+      return GhostGreen.spikeDance[Self.swayFrames[abs(beat) % Self.swayFrames.count]]
+    case (.spike, .dance):
+      return GhostGreen.spikeDance[abs(beat) % GhostGreen.spikeDance.count]
     }
   }
 }
@@ -839,9 +857,11 @@ enum GhostPixelSlot: String {
   case ghost = "GhostPixel"
   case cat = "GhostPixelCat"
   case skull = "GhostPixelSkull"
+  case spike = "GhostPixelSpike"
   case ghostConsole = "GhostConsole"
   case catConsole = "GhostConsoleCat"
   case skullConsole = "GhostConsoleSkull"
+  case spikeConsole = "GhostConsoleSpike"
 
   var kind: String { rawValue }
 
@@ -850,12 +870,13 @@ enum GhostPixelSlot: String {
     case .ghost, .ghostConsole: return .ghost
     case .cat, .catConsole: return .cat
     case .skull, .skullConsole: return .skull
+    case .spike, .spikeConsole: return .spike
     }
   }
 
   var isConsole: Bool {
     switch self {
-    case .ghost, .cat, .skull: return false
+    case .ghost, .cat, .skull, .spike: return false
     default: return true
     }
   }
@@ -1249,6 +1270,18 @@ enum GhostPixels {
   static let ghost = draw(ghostRows, ghostColors)
   static let ghostDance = draw(ghostDanceRows, ghostColors)
   static let ghostSing = draw(ghostSingRows, ghostColors)
+  static let spikeSit = sprite("spike_sit")
+  static let spikeDance = (0..<6).map { sprite("spike_dance_\($0)") }
+
+  static func sprite(_ name: String) -> UIImage {
+    if let img = UIImage(named: name, in: .main, with: nil) { return img }
+    if let path = Bundle.main.path(forResource: name, ofType: "png"),
+      let img = UIImage(contentsOfFile: path)
+    {
+      return img
+    }
+    return ghost
+  }
   static let heart = draw(
     heartRows, ["k": 0x231C30, "l": 0xF1EDFB, "w": 0xFFFFFF, "s": 0xCFC7E2])
   static let heartOn = draw(
@@ -1300,6 +1333,8 @@ enum GhostGreen {
   static let skullDance = GhostPixels.draw(GhostPixels.skullDanceRows, pale)
   static let skullSing = GhostPixels.draw(GhostPixels.skullSingRows, pale)
   static let skullAsleep = GhostPixels.draw(GhostPixels.skullAsleepRows, pale)
+  static let spikeSit = GhostPixels.sprite("spike_green_sit")
+  static let spikeDance = (0..<6).map { GhostPixels.sprite("spike_green_dance_\($0)") }
 }
 
 /// La pantalla de bloqueo no usa colores: solo cuenta qué tan claro es cada
@@ -1326,6 +1361,8 @@ enum GhostLock {
   static let skullDance = GhostPixels.draw(GhostPixels.skullDanceRows, pale)
   static let skullSing = GhostPixels.draw(GhostPixels.skullSingRows, pale)
   static let skullAsleep = GhostPixels.draw(GhostPixels.skullAsleepRows, pale)
+  static let spikeSit = GhostPixels.sprite("spike_lock_sit")
+  static let spikeDance = (0..<6).map { GhostPixels.sprite("spike_lock_dance_\($0)") }
 }
 
 struct GhostPixelImage: View {
@@ -1368,6 +1405,7 @@ struct GhostPixelBuddy: View {
   let theme: GhostPixelTheme
   let selected: Int
   let swatch: CGFloat
+  var beat = 0
   /// En el cuadrito no caben los colores: ahí se cambia tocando al personaje.
   var chips = true
 
@@ -1375,7 +1413,7 @@ struct GhostPixelBuddy: View {
     VStack(spacing: 6) {
       Button(intent: GhostPixelThemeIntent(slot)) {
         VStack(spacing: 2) {
-          GhostPixelImage(image: slot.pet.image(mood))
+          GhostPixelImage(image: slot.pet.image(mood, beat: beat))
             .shadow(color: .white.opacity(theme.halo ? 0.55 : 0), radius: 1.2)
             .rotationEffect(.degrees(mood.tilt), anchor: .bottom)
             .offset(y: -mood.hop)
@@ -1767,7 +1805,7 @@ struct GhostPixelView: View {
     GhostPixelBuddy(
       slot: entry.slot,
       mood: GhostPixelMood(playing: now.playing, levels: entry.levels, beat: entry.beat),
-      theme: theme, selected: entry.theme, swatch: swatch,
+      theme: theme, selected: entry.theme, swatch: swatch, beat: entry.beat,
       chips: chips)
   }
 
@@ -1950,7 +1988,7 @@ struct GhostPixelLock: View {
 
   private var buddy: some View {
     Button(intent: GhostActionIntent(now.isEmpty ? "favorites" : "toggle")) {
-      GhostPixelImage(image: entry.slot.pet.lock(mood))
+      GhostPixelImage(image: entry.slot.pet.lock(mood, beat: entry.beat))
         .rotationEffect(.degrees(mood.tilt), anchor: .bottom)
         .offset(y: -mood.hop / 2)
         .animation(.easeInOut(duration: 1.4), value: mood)
@@ -1995,6 +2033,20 @@ struct GhostPixelSkullWidget: Widget {
     }
     .configurationDisplayName("Calaverita")
     .description("Mueve los ojos y la mandíbula con tu música. Tocala y cambia el fondo.")
+    .supportedFamilies([
+      .systemSmall, .systemMedium, .systemLarge, .accessoryRectangular, .accessoryCircular,
+    ])
+    .contentMarginsDisabled()
+  }
+}
+
+struct GhostPixelSpikeWidget: Widget {
+  var body: some WidgetConfiguration {
+    StaticConfiguration(kind: "GhostPixelSpike", provider: GhostPixelProvider(slot: .spike)) {
+      GhostPixelView(entry: $0)
+    }
+    .configurationDisplayName("Spike")
+    .description("Baila con tus canciones y descansa en pausa. Tocalo y cambia el fondo.")
     .supportedFamilies([
       .systemSmall, .systemMedium, .systemLarge, .accessoryRectangular, .accessoryCircular,
     ])
@@ -2196,7 +2248,7 @@ struct GhostConsoleView: View {
         .frame(height: time)
       // Tocar al personaje también cambia el color de la consolita.
       Button(intent: GhostPixelThemeIntent(entry.slot)) {
-        GhostPixelImage(image: entry.slot.pet.green(mood))
+        GhostPixelImage(image: entry.slot.pet.green(mood, beat: entry.beat))
           .rotationEffect(.degrees(mood.tilt), anchor: .bottom)
           .offset(y: -mood.hop)
           .animation(.easeInOut(duration: 1.4), value: mood)
@@ -2304,6 +2356,20 @@ struct GhostConsoleSkullWidget: Widget {
       GhostConsoleView(entry: $0)
     }
     .configurationDisplayName("Consolita de la calavera")
+    .description("La hora y tu canción. Tocá la paleta o al personaje para cambiarle el color.")
+    .supportedFamilies([.systemMedium, .systemLarge])
+    .contentMarginsDisabled()
+  }
+}
+
+struct GhostConsoleSpikeWidget: Widget {
+  var body: some WidgetConfiguration {
+    StaticConfiguration(
+      kind: "GhostConsoleSpike", provider: GhostPixelProvider(slot: .spikeConsole)
+    ) {
+      GhostConsoleView(entry: $0)
+    }
+    .configurationDisplayName("Consolita de Spike")
     .description("La hora y tu canción. Tocá la paleta o al personaje para cambiarle el color.")
     .supportedFamilies([.systemMedium, .systemLarge])
     .contentMarginsDisabled()
@@ -2525,9 +2591,11 @@ struct GhostPixelBundle: WidgetBundle {
     GhostPixelWidget()
     GhostPixelCatWidget()
     GhostPixelSkullWidget()
+    GhostPixelSpikeWidget()
     GhostConsoleWidget()
     GhostConsoleCatWidget()
     GhostConsoleSkullWidget()
+    GhostConsoleSpikeWidget()
   }
 }
 

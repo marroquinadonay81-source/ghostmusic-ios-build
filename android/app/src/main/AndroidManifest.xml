@@ -131,6 +131,30 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/ghost_widget_wide" />
         </receiver>
+        <receiver
+            android:name=".GhostSpikeWidget"
+            android:label="GhostMusic Spike"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.ghost.ghost_music.SPIKE_NEXT_THEME" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/ghost_widget_spike" />
+        </receiver>
+        <receiver
+            android:name=".GhostSpikeConsoleWidget"
+            android:label="GhostMusic Consolita Spike"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.ghost.ghost_music.SPIKE_NEXT_THEME" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/ghost_widget_spike_console" />
+        </receiver>
         <service
             android:name=".GhostMusicQueueWidgetService"
             android:exported="true"

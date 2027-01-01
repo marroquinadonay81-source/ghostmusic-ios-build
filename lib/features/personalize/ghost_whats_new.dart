@@ -34,29 +34,45 @@ class GhostRelease {
 /// en AppConstants.appVersion se agrega una entrada nueva arriba.
 const List<GhostRelease> ghostReleases = <GhostRelease>[
   GhostRelease(
-    version: '1.8.1',
-    date: '31 dic 2026',
-    intro: 'Tu mascota ya anda por todos lados 👻🐱💀',
+    version: '1.8.2',
+    date: '1 ene 2027',
+    intro: 'Llegó Spike 🐶 y el nuevo reproductor Nube ✨',
     improvements: <String>[
-      'Las barritas ahora son la línea del reproductor: suben y bajan con la '
-          'música, y tu mascota va metida en medio.',
-      'Cuando la pantalla se queda limpia para ver el video, tu mascota y sus '
-          'barritas se quedan bailando abajo.',
-      'Dale corazón a una canción: tu mascota sale de la barra, lo toca y '
-          'brotan corazoncitos. Si se lo quitás... lo estira hasta que lo '
-          'rompe 💔',
-      'Al compartir una canción, tu mascota sale junto al nombre de '
-          'GhostMusic.',
-      'En ¿Qué está sonando?, tu mascota baila con la música que está '
-          'oyendo mientras busca la canción (iPhone).',
-      'La consolita ahora trae una paleta para cambiarle el color. También '
-          'cambia si tocás al personaje, y cada consolita guarda el suyo '
-          '(iPhone).',
-      'En oscuro, el fondo de la app se pinta del color que escojás.',
+      'Nueva mascota: Spike, con 6 poses de baile en la barra, Inicio, '
+          'corazones, tarjetas para compartir y el Vinilo clásico.',
+      'Widgets de Spike (normal y consolita) para Android y iPhone, que '
+          'bailan mientras suena tu música y cambian de color al tocarlos.',
+      'Rediseñamos Nube por completo: portada flotante en cristal líquido, '
+          'cielo vivo con aurora boreal, estrellas, arco celestial y luna '
+          'creciente real.',
+      'Inicio ahora dice GhostMusic con tu mascota a la par. Tocala, a ver '
+          'qué hace.',
     ],
     fixes: <String>[
-      'Si tenías prendido "Mi tema", escoger Claro, Oscuro o un color en '
-          'Apariencia no hacía nada. Ya cambia, y Claro es blanco de verdad.',
+      'En iPhone ya podés cambiar la salida de audio desde el reproductor: '
+          'AirPods, parlantes, AirPlay, lo que tengás a mano.',
+    ],
+  ),
+  GhostRelease(
+    version: '1.8.1',
+    date: '31 dic 2026',
+    intro: 'Feliz año 🎆 Las mascotas se soltaron 👻🐱💀',
+    improvements: <String>[
+      'Dale corazón a una canción y mirá lo que hace tu mascota. Después '
+          'quitáselo... pobre corazón 💔',
+      'La barra del reproductor ahora son puras barritas subiendo y bajando, '
+          'y la mascota va en medio.',
+      'Si dejás el video solo en la pantalla, ella se queda abajo bailando.',
+      'También sale cuando compartís una canción, a la par de GhostMusic.',
+      'En ¿Qué está sonando? se pone a bailar mientras busca la canción '
+          '(iPhone).',
+      'A la consolita ya le podés cambiar el color: tocá la paleta, o a la '
+          'mascota (iPhone).',
+      'En Oscuro, el fondo agarra el color que escojás.',
+    ],
+    fixes: <String>[
+      'Con "Mi tema" prendido, escoger Claro, Oscuro o un color no hacía '
+          'nada. Ya jala, y Claro ahora sí es blanco.',
     ],
   ),
   GhostRelease(

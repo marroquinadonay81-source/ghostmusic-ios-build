@@ -5,4 +5,7 @@
     <string name="ghost_widget_pill_description">GhostMusic Píldora: barra delgada con controles</string>
     <string name="ghost_widget_mini_description">GhostMusic Mini: la portada con play, cuadradito</string>
     <string name="ghost_widget_wide_description">GhostMusic Ancho: portada grande, nombre y controles</string>
+    <string name="ghost_widget_spike_description">GhostMusic Spike: baila con tus canciones. Tocalo para cambiar el color</string>
+    <string name="ghost_widget_spike_console_description">Consolita de Spike: pantallita retro verde con Spike bailando</string>
+    <string name="ghost_widget_spike_tap">Cambiar el color de Spike</string>
 </resources>

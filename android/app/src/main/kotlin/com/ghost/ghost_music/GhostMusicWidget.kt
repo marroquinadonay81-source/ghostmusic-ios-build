@@ -189,6 +189,8 @@ class GhostMusicWidget : AppWidgetProvider() {
             }
             // Widgets extra de GhostMusic (Tarjeta, Vinilo, Píldora).
             runCatching { GhostStyledWidgets.refreshAll(context) }
+            // Widgets pixelados de Spike (normal y consolita).
+            runCatching { GhostSpikeWidgets.refreshAll(context) }
         }
 
         private fun render(context: Context, manager: AppWidgetManager, id: Int): RemoteViews {

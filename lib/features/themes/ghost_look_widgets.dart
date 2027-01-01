@@ -2,8 +2,10 @@
 // Código propio de GhostMusic.
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../music/presentation/widgets/ghost_library_browser.dart';
@@ -14,6 +16,7 @@ import '../music/domain/entities/local_track.dart';
 import '../personalize/ghost_personalize_page.dart';
 import '../personalize/ghost_profile.dart';
 import '../sound/ghost_online_artwork.dart';
+import 'ghost_bar_pet.dart';
 
 /// Título grande de cada pestaña, con lo que haga falta y tu foto a la
 /// derecha.
@@ -50,6 +53,160 @@ class GhostLookTitle extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Arriba en Inicio: GhostMusic con tu mascota a la par.
+class GhostHomeTitle extends StatelessWidget {
+  const GhostHomeTitle({this.actions = const [], super.key});
+
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'GhostMusic',
+                    maxLines: 1,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurface,
+                      fontSize: 34,
+                      height: 1.15,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.8,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  const _GhostHomePet(),
+                ],
+              ),
+            ),
+          ),
+        ),
+        ...actions,
+      ],
+    );
+  }
+}
+
+/// La mascota que tenés en el reproductor (o el fantasmita, si no hay). Al
+/// tocarla pega un brinco con vuelta y te lleva a personalizar.
+class _GhostHomePet extends ConsumerStatefulWidget {
+  const _GhostHomePet();
+
+  @override
+  ConsumerState<_GhostHomePet> createState() => _GhostHomePetState();
+}
+
+class _GhostHomePetState extends ConsumerState<_GhostHomePet>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _jump = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 620),
+  );
+
+  Future<void> _tap() async {
+    if (_jump.isAnimating) return;
+    unawaited(HapticFeedback.lightImpact());
+    if (!(MediaQuery.maybeDisableAnimationsOf(context) ?? false)) {
+      try {
+        await _jump.forward(from: 0).orCancel;
+      } on TickerCanceled {
+        return;
+      }
+      if (!mounted) return;
+      _jump.value = 0;
+    }
+    await openGhostPersonalizePage(context);
+  }
+
+  @override
+  void dispose() {
+    _jump.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final chosen = ref.watch(ghostCurrentBarPetProvider);
+    final pet = chosen == GhostBarPet.none ? GhostBarPet.ghost : chosen;
+    return Semantics(
+      button: true,
+      label: '${pet.label}. Personalizar',
+      child: GestureDetector(
+        key: const ValueKey('home-pet'),
+        behavior: HitTestBehavior.opaque,
+        onTap: () => unawaited(_tap()),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          child: RepaintBoundary(
+            child: CustomPaint(
+              size: const Size.square(44),
+              painter: _HomePetPainter(pet, _jump),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HomePetPainter extends CustomPainter {
+  _HomePetPainter(this.pet, this.jump)
+    : super(repaint: Listenable.merge([jump, GhostPetArt.ready]));
+
+  final GhostBarPet pet;
+  final Animation<double> jump;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final t = jump.value;
+    final tall = size.height * 0.92;
+    final foot = Offset(size.width / 2, size.height);
+    // Se agacha, brinca dando la vuelta y cae apachurrándose un poquito.
+    var up = 0.0;
+    var turn = 0.0;
+    var squash = 0.0;
+    if (t < 0.18) {
+      squash = math.sin(t / 0.18 * math.pi / 2) * 0.2;
+    } else if (t < 0.76) {
+      final air = (t - 0.18) / 0.58;
+      up = math.sin(air * math.pi) * size.height * 0.62;
+      turn = Curves.easeInOut.transform(air) * 2 * math.pi;
+      squash = -math.sin(air * math.pi) * 0.1;
+    } else if (t < 1) {
+      squash = math.sin((t - 0.76) / 0.24 * math.pi) * 0.18;
+    }
+    final middle = Offset(0, -tall / 2);
+    canvas
+      ..save()
+      ..translate(foot.dx, foot.dy - up)
+      ..translate(middle.dx, middle.dy)
+      ..rotate(turn)
+      ..translate(-middle.dx, -middle.dy)
+      ..scale(1 + squash * 0.7, 1 - squash);
+    GhostPetArt.paint(
+      canvas,
+      pet,
+      foot: Offset.zero,
+      size: tall,
+      mood: t > 0 && t < 1 ? GhostPetMood.dance : GhostPetMood.sway,
+      frame: t > 0 && t < 1 ? (t * 12).floor() : 0,
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _HomePetPainter old) =>
+      old.pet != pet || old.jump != jump;
 }
 
 /// Botones de un álbum o playlist: aleatorio, reproducir en grande y
